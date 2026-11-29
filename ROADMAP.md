@@ -122,9 +122,9 @@ and C13's product integration is complete (#29). Next:
   2. Pore-volume-weighted average pressure on both sides (both are arithmetic cell means today).
      Then the scorecard row and bands against the JutulDarcy fixture, through the earlier stop:
      oil rate, GOR, pressure and stop time.
-  3. Published Killough–Kossack compositional participants' curves, digitized and banded on the
-     quantities the paper plots (cumulative oil and pore-volume-weighted pressure, per the PR #158
-     review; confirm from the figures).
+  3. Published Killough–Kossack compositional participants' Scenario One curves, digitized and
+     banded on the quantities the paper plots: cumulative oil (SPE 16000 Figure 9) and
+     pore-volume-weighted average reservoir pressure (Figure 12).
   4. [#155 — Browser runtime budget](https://github.com/sergeyfarin/ressim/issues/155). The final
      case is measured to its stop through the production worker in a named browser, against
      wall-time and peak-memory limits; Node runs are profiling only.

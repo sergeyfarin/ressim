@@ -1352,10 +1352,24 @@ Before any of these is proposed for approval, the evaluation must include:
   excludes this diagnostic until the reference coverage, pressure averaging convention, shut-in
   agreement and acceptance bands are settled. The fixture supplies spatial samples for cell 33,
   so it supports a local comparison. Whole-grid scoring would need a per-cell reference export.
-3. State the oil-rate, GOR and average-pressure bands against JutulDarcy and the published
-  **compositional** participants' curves. Digitize those curves under the SPE1 precedent
-  (`publishedReferenceSeries`); do not hand-copy a number from prose.
-4. Only then move `comp_spe5_wag` out of `WITHHELD_SCENARIOS`.
+3. Run Case 1 to its shut-in at a sub-monthly interval, with the policy checked after every
+  accepted step, against a separate sub-monthly JutulDarcy fixture. Compare each simulator's
+  independently detected stop time and reason
+  ([#154](https://github.com/sergeyfarin/ressim/issues/154)). Report average pressure
+  pore-volume weighted on both sides. Both sides currently use an arithmetic cell mean, which
+  differs on the 20/30/50 ft layers.
+4. State bands against the JutulDarcy fixture for oil rate, GOR, pore-volume-weighted pressure and
+  the stop time, through the earlier stop.
+5. State bands against the published **compositional** participants' Scenario One curves, on the
+  quantities they plot. Killough & Kossack (SPE 16000) Figure 9 plots cumulative oil production,
+  and Figure 12 plots pore-volume-weighted average reservoir pressure. Oil rate is not a published
+  comparison. Digitize those curves under the SPE1 precedent (`publishedReferenceSeries`); do not
+  hand-copy a number from prose.
+6. Meet the release gates: the browser runtime and peak-memory budget, measured through the
+  production worker in a named browser
+  ([#155](https://github.com/sergeyfarin/ressim/issues/155)), and compositional native/WASM
+  execution parity ([#156](https://github.com/sergeyfarin/ressim/issues/156)).
+7. Only then move `comp_spe5_wag` out of `WITHHELD_SCENARIOS`.
 
 ## Reproducer and gates
 
