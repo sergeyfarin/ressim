@@ -123,7 +123,7 @@ run_thermo() {
     run_filter comp_matched_      1   # C12 at the reference's own timestep - see the forensics doc
     run_filter comp_oracle_       3   # the oracle convergence census, and the band rule it enforces
     run_filter comp_injection_    1   # surface-rate control on a MIXTURE, against OPM's own flash
-    run_filter comp_spe3_        10   # #51/#52: fluid/separator/CVD/1D gates and the authored payload
+    run_filter comp_spe3_        11   # #51/#52/#157: fluid/separator/CVD/1D gates, the authored payload, its datum convention
     run_filter comp_spe5_         9   # #52: payload, EOS gradient, closed-well equilibrium, seed states, #154 shut-in policy
     run_filter comp_water_       18   # #46: immiscible water, Stone II, FD Jacobian, conservation, JutulDarcy
     run_filter comp_schedule_    10   # #50: WAG, both short boundaries, restore policy, mass ledger and restart

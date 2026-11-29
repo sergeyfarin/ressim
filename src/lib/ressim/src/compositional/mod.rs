@@ -68,6 +68,8 @@ mod schedule_tests;
 #[cfg(test)]
 mod spe3_case_tests;
 #[cfg(test)]
+mod spe3_full_horizon_tests;
+#[cfg(test)]
 mod spe3_tests;
 #[cfg(test)]
 mod spe5_cross_flash_tests;
