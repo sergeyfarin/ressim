@@ -31,7 +31,7 @@ import {
 const enabled = process.env.SPE5_WASM_REPLAY === '1';
 const MONTH_DAYS = 30.4375;
 /** The window the native acceptance replay asserts (`spe5_shut_in_tests.rs`). */
-const EXPECTED_STOP_WINDOW_DAYS: [number, number] = [205 * MONTH_DAYS, 209 * MONTH_DAYS];
+const EXPECTED_STOP_WINDOW_DAYS: [number, number] = [206 * MONTH_DAYS, 208 * MONTH_DAYS];
 
 /** The worker's factory (`sim.worker.ts`), without the worker. */
 const wasmFactory: CompositionalEngineFactory = {

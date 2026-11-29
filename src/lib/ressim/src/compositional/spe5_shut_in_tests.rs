@@ -49,9 +49,11 @@ const WATER_CUT_LIMIT: f64 = 5.0 / 6.0;
 /// The start of year 17, the gas year in which the water slug of year 16 reaches the producer.
 const DEFAULT_PEAK_FROM_DAY: f64 = 17.0 * 365.25;
 
-/// The window the acceptance replay asserts the stop falls in, from its own measurement on the
-/// committed head (`docs/SPE5_VALIDATION.md`, "Case 1 to its published shut-in").
-const EXPECTED_STOP_WINDOW_DAYS: (f64, f64) = (205.0 * MONTH_DAYS, 209.0 * MONTH_DAYS);
+/// The window the acceptance replay asserts the stop falls in: months 206-208, one month either
+/// side of the measured stop at 6285.34375 d (report 1239, in month 207). The matched JutulDarcy
+/// fixture stops on the same report (`docs/SPE5_VALIDATION.md`, "Case 1 to its published
+/// shut-in"). A stop outside it is a change to re-measure, not a tolerance to widen.
+const EXPECTED_STOP_WINDOW_DAYS: (f64, f64) = (206.0 * MONTH_DAYS, 208.0 * MONTH_DAYS);
 
 fn spe5_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../opm/compositional/spe5")
