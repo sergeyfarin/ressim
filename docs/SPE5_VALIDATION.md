@@ -89,7 +89,11 @@ snapshot interval, and the batch ends through the normal `completed` path with t
 in its summary rather than as a solver failure. The run record keeps the completed step count and
 the termination summary, so the stopping report is part of the result, not only a UI warning. The
 stop ends the whole batch rather than shutting in only the producer; SPE5 has one producer, so its
-producer curves are unchanged, but injection and pressure history stop at that report.
+producer curves are unchanged, but injection and pressure history stop at that report. The check
+runs once per requested interval, after the interval completes, not after each accepted engine
+step inside it. A crossing on an intermediate halved step can therefore be missed, or lost when a
+later step in the same interval fails.
+[#154](https://github.com/sergeyfarin/ressim/issues/154) moves the check to every accepted step.
 
 **ResSim has not reached the stop on a monthly report; the independent reference has.** The
 from-scratch ResSim replay reaches month 217 at **6604.938 d** and fails month 218 at
@@ -102,8 +106,10 @@ JutulDarcy first crosses the water-cut limit at month 207 (**6300.5625 d**) with
 **0.839027** and GOR **973.06 m³/m³**. ResSim reports water cut **0.827546** and reaches neither
 limit by that report. The shared Case 1 comparison ends at month 207. In the unrestricted stall
 replays, the month-208 water cuts are **0.848665** in JutulDarcy and **0.830951** in ResSim.
-The monthly ResSim trajectory still needs an end-to-end shut-in check for #98, tracked with the
-solver stall in #116.
+The end-to-end shut-in check for #98 is now
+[#154](https://github.com/sergeyfarin/ressim/issues/154), not #116. #154 is a sub-monthly run to
+the stop, with per-accepted-step evaluation and a matched-interval JutulDarcy fixture, so both
+stops are compared.
 
 The stop is scenario metadata, not part of `case.json`, so the native replays and the committed
 JutulDarcy reference run without it. A comparison must either apply the same stop or truncate both

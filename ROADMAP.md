@@ -114,14 +114,20 @@ and C13's product integration is complete (#29). Next:
   (`docs/SPE5_VALIDATION.md`). Bands use a matched sub-monthly resolution, because at monthly steps
   both simulators are 24–33% from their own 0.5 d runs in oil rate, and at matched caps they agree
   to within 1.0%. SPE5 order from here:
-  1. [#154 — Run Case 1 to its shut-in at a sub-monthly interval](https://github.com/sergeyfarin/ressim/issues/154),
-     with a matched-interval JutulDarcy reference. It closes
-     [#98](https://github.com/sergeyfarin/ressim/issues/98), whose policy is already implemented.
-  2. The scorecard row and oil-rate/GOR/pressure bands against that reference, through the earlier
-     stop.
-  3. Published Killough–Kossack compositional participants' curves, digitized, with bands.
-  4. [#155 — Browser runtime budget](https://github.com/sergeyfarin/ressim/issues/155), with SPE5
-     measured on WASM. #52 accepts on time as well as memory.
+  1. [#154 — Run Case 1 to its shut-in at a sub-monthly interval](https://github.com/sergeyfarin/ressim/issues/154).
+     The worker checks the policy after every accepted engine step (today it checks once per
+     report interval). The reference is a separate sub-monthly JutulDarcy fixture, and each
+     simulator's stop time and reason is compared. It closes
+     [#98](https://github.com/sergeyfarin/ressim/issues/98).
+  2. Pore-volume-weighted average pressure on both sides (both are arithmetic cell means today).
+     Then the scorecard row and bands against the JutulDarcy fixture, through the earlier stop:
+     oil rate, GOR, pressure and stop time.
+  3. Published Killough–Kossack compositional participants' curves, digitized and banded on the
+     quantities the paper plots (cumulative oil and pore-volume-weighted pressure, per the PR #158
+     review; confirm from the figures).
+  4. [#155 — Browser runtime budget](https://github.com/sergeyfarin/ressim/issues/155). The final
+     case is measured to its stop through the production worker in a named browser, against
+     wall-time and peak-memory limits; Node runs are profiling only.
   5. [#156 — Compositional native/WASM execution parity](https://github.com/sergeyfarin/ressim/issues/156).
   6. Remove `comp_spe5_wag` from `WITHHELD_SCENARIOS`.
 
@@ -130,9 +136,10 @@ and C13's product integration is complete (#29). Next:
 
   SPE3 starts with [#157 — a full-horizon native replay of the authored payload](https://github.com/sergeyfarin/ressim/issues/157).
   That replay has never been run. It shows whether SPE3 meets a #116-class wall near its dew point,
-  and whether its pressure crosses the 2500 psia separator rule. That decides how much of
-  [#96 — Switchable separator train](https://github.com/sergeyfarin/ressim/issues/96) the first
-  offered case needs. SPE3 then needs
+  and whether pressure at the 7500 ft datum crosses the 2500 psia separator rule. That decides
+  how much of [#96 — Switchable separator train](https://github.com/sergeyfarin/ressim/issues/96)
+  the **fixed-recycle variant** needs. Published Case 1 needs the same evidence from the
+  produced-gas recycle path before #96 can be waived for it. SPE3 then needs
   [#97 — Produced-gas recycling](https://github.com/sergeyfarin/ressim/issues/97), or an owner
   decision to offer the labelled modified fixed-recycle case first. After that come its own 3-D
   JutulDarcy reference, #155's budget and #156's parity.

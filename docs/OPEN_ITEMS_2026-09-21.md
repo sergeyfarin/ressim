@@ -85,8 +85,9 @@ Deliberately not done:
   on it, and `scripts/validate-compositional.sh` owns its native check. Binding a second engine
   class is its own piece of work, with no consumer asking for it yet. **Superseded 2026-11-29:**
   SPE5 and SPE3 (#52) are now that consumer. Their late-life results depend on Float64 evaluation
-  near critical points, and no gate executes compositional code on WASM (`validate-compositional.sh
-  wasm` is compile-only). Execution parity is now
+  near critical points. Compositional WASM already executes in the product suite
+  (`src/lib/compositional/checkpoint.test.ts` steps and restores a `CompositionalSimulator`), but no
+  gate compares its results with native. Cross-target parity is now
   [#156](https://github.com/sergeyfarin/ressim/issues/156).
 - **The eight FIM experiment toggles are not bound** (`setFimOpmAlignedNonlinear`,
   `setFimNestedWellSolve`, `setFimTrueFgmres`, `setFimFlowLifecycle`, `setFimFlowResvInjector`,
