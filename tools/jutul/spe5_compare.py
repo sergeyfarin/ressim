@@ -593,9 +593,12 @@ def shut_in_peaks(paths):
             "no" if not data.get("failed") else f"{data['failed']['day']:.4f}",
         ]
         print("| ResSim | " + " | ".join(cells) + " |")
-    changes = [f"{b - a:+.4f}" for a, b in zip(peaks, peaks[1:]) if a is not None and b is not None]
+    # Between successive runs that have a peak; a failed run is skipped, not counted as zero.
+    present = [p for p in peaks if p is not None]
+    changes = [f"{b - a:+.4f}" for a, b in zip(present, present[1:])]
     if changes:
-        print(f"\nPeak change between successive runs: {', '.join(changes)}; limit 5/6 = {5 / 6:.6f}")
+        print(f"\nPeak change between successive runs with a peak: {', '.join(changes)}; "
+              f"limit 5/6 = {5 / 6:.6f}")
 
 
 def format_stop(stop):

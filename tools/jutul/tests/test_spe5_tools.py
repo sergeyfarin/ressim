@@ -294,6 +294,27 @@ class Spe5ShutInConvergenceTests(unittest.TestCase):
         self.assertIn("a run never stopped", out)
 
 
+class Spe5ShutInPeakTests(unittest.TestCase):
+    def test_a_failed_run_is_skipped_in_the_peak_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for i, (days, failed) in enumerate((([INTERVAL, 2 * INTERVAL], None),
+                                                ([INTERVAL], {"day": 3.0}),
+                                                ([INTERVAL, 2 * INTERVAL, 3 * INTERVAL], None))):
+                data = shut_in_replay(days, failed=failed)
+                if failed:
+                    data["peak_watercut"] = None
+                path = os.path.join(tmp, f"p{i}.json")
+                with open(path, "w") as f:
+                    json.dump(data, f)
+                paths.append(path)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                spe5_compare.shut_in_peaks(paths)
+        self.assertIn("| 3.0000 |", out.getvalue())
+        self.assertIn("with a peak: +0.1000;", out.getvalue())
+
+
 class TimestepConvergenceTests(unittest.TestCase):
     def run_tool(self, runs, last=None):
         original = spe5_compare.reference_reports
