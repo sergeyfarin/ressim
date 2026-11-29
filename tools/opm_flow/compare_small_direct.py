@@ -22,7 +22,11 @@ The same record and scorecard also carry compositional trajectories graded again
         --comp-reference-dir opm/compositional [--case 1d_comp] [--json out.json] [--markdown]
 
 For the diagnostic comparison with the committed SPE5 JutulDarcy fixture, select `--case spe5`
-with `--comp-reference-dir`. See docs/SPE5_VALIDATION.md for replay and record export commands.
+with `--comp-reference-dir`. `--case spe5_shut_in` compares Case 1 at the scenario's 5.0729 d
+reports against the matched sub-monthly fixture: each simulator's shut-in is detected over its own
+record, the two stop times and reasons are compared as their own observable, and the trajectory is
+compared through the earlier stop (#154). See docs/SPE5_VALIDATION.md for replay and record export
+commands.
 
 A committed scorecard turns both families into one ratchet:
 
@@ -70,6 +74,8 @@ CUM_KEYS = ("FOPT", "FWPT", "FWIT", "FGPT", "FGIT")
 # Fields a case's reference can carry, in table order.
 FIELD_KEYS = ("p", "sw", "sg", "z")
 SPE5_CELL = 33  # zero-based in both simulators' case ordering
+SPE5_MONTH_DAYS = 30.4375
+SPE5_INTERVAL_DAYS = SPE5_MONTH_DAYS / 6  # the scenario's report interval (#154)
 
 # Regression bands for `--check`: a metric fails when `new > base * (1 + rel) + abs`, and counts
 # as an improvement when `new < base * (1 - rel) - abs`. The absolute floor keeps a near-zero
@@ -505,6 +511,48 @@ def compare_spe5_diagnostic(entry: dict, ressim_dir: Path) -> dict:
     window = reference_reports[:count]
     times = reference_times[:count]
     check_comp_report_times(case, reports, times)
+    cells, ref_cells, differences = spe5_window_errors(case, path, reports, window)
+
+    return {
+        "comparison_scope": {
+            "reports": count, "reference_reports": len(reference_reports),
+            "through_day": times[-1], "cell": SPE5_CELL, "stop_limits": limits,
+            "reference_stop": {"report": reference_count, "day": stop["day"], "reason": stop["reason"]},
+            "ressim_stop": ressim_stop,
+            "water_cut_at_cutoff": {"ressim": float(reports[-1]["surface"]["water_cut"]),
+                                    "reference": float(window[-1]["producer_watercut"])},
+        },
+        "flow": {
+            "source": "fixture",
+            "name": "JutulDarcy",
+            "conv": {"substeps": None, "newton": None, "retries": None},
+            "wall_ms": None,
+        },
+        "runs": {
+            "comp": {
+                "solver": "compositional",
+                "conv": ressim_convergence({"reports": reports}),
+                "wall_ms": sum(report["wall_ms"] for report in reports),
+                "warnings": [],
+                "vs_flow": field_error(cells, ref_cells, ("p", "sw", "sg")),
+                "cum_rel_vs_flow": {},
+                "summary_errors": {
+                    "worst": {k: float(np.max(v)) for k, v in differences.items()},
+                    "final": {k: float(v[-1]) for k, v in differences.items()},
+                },
+            }
+        },
+        "pairs": {},
+    }
+
+
+def spe5_window_errors(case: str, path: Path, reports: list[dict], window: list[dict],
+                       pore_volume_pressure: bool = False):
+    """Cell-33 fields and producer summary differences over matched ResSim/JutulDarcy reports.
+
+    Oil rate and GOR differences are relative to the larger magnitude of the two. With
+    `pore_volume_pressure`, both sides' pore-volume-weighted mean pressure is compared as well.
+    """
     samples = {"p": "cell33_p_bar", "sw": "cell33_sw", "sg": "cell33_sg"}
     fields = checked_fields([{k: report[k] for k in samples} for report in reports], f"{case}/comp")
     if any(len(report["p"]) != 147 for report in fields):
@@ -520,27 +568,122 @@ def compare_spe5_diagnostic(entry: dict, ressim_dir: Path) -> dict:
         "producer_gor_m3_m3": [report["surface"]["gas_liquid_ratio"] for report in reports],
         "producer_watercut": [report["surface"]["water_cut"] for report in reports],
     }
+    reference_keys = {key: key for key in summary}
+    if pore_volume_pressure:
+        summary["pv_mean_p_bar"] = [report["pv_average_pressure_bar"] for report in reports]
+        reference_keys["pv_mean_p_bar"] = "pv_mean_p_bar"
     actual, expected = checked_fields(
-        [summary, {k: [report[k] for report in window] for k in summary}], f"{case} summary"
+        [summary, {k: [report[name] for report in window] for k, name in reference_keys.items()}],
+        f"{case} summary",
     )
     differences = {
         "mean_p_bar": np.abs(actual["mean_p_bar"] - expected["mean_p_bar"]),
         "producer_water_cut": np.abs(actual["producer_watercut"] - expected["producer_watercut"]),
     }
+    if pore_volume_pressure:
+        differences["pv_mean_p_bar"] = np.abs(actual["pv_mean_p_bar"] - expected["pv_mean_p_bar"])
     for key, metric in (("producer_oil_m3_day", "producer_oil_relative"),
                         ("producer_gor_m3_m3", "producer_gor_relative")):
         a, b = actual[key], expected[key]
         scale = np.maximum(np.abs(a), np.abs(b))
         differences[metric] = np.divide(np.abs(a - b), scale, out=np.zeros_like(scale), where=scale > 0)
+    return cells, ref_cells, differences
+
+
+def spe5_first_stop(reports: list[dict], limits: dict, day, gor, water_cut) -> dict | None:
+    """The first report that meets either declared shut-in condition, GOR first, as the scenario
+    declares them; `None` when no report does."""
+    for index, report in enumerate(reports):
+        g, w = gor(report), water_cut(report)
+        gor_hit = g is not None and g >= limits["gor"]
+        water_cut_hit = w is not None and w >= limits["watercut"]
+        if gor_hit or water_cut_hit:
+            return {"report": index + 1, "day": day(report), "reason": "gor" if gor_hit else "watercut",
+                    "water_cut": w, "gor": g}
+    return None
+
+
+def on_spe5_interval(day: float) -> bool:
+    return abs(day - round(day / SPE5_INTERVAL_DAYS) * SPE5_INTERVAL_DAYS) <= 1e-6 * max(1.0, day)
+
+
+def compare_spe5_shut_in(entry: dict, ressim_dir: Path) -> dict:
+    """Compare SPE5 Case 1 at the scenario interval against the matched sub-monthly fixture (#154).
+
+    Each simulator's shut-in is found over its own whole record, not searched for only up to the
+    other's: a ResSim stop one report after JutulDarcy's is still seen. The two stops are their own
+    observable (time, reason and difference). The trajectory is compared at the shared report
+    times through the earlier stop. ResSim checks its policy after every accepted step, so its stop
+    can fall between reports; that report is used for the stop and not for the trajectory.
+    """
+    case = entry["case"]
+    path = REPO / entry["reference"]
+    reference = json.loads(path.read_text())
+    reference_reports = reference["reports"]
+    if (reference.get("schema") != "ressim-spe5-reference/1"
+            or reference.get("completed") is not True or reference.get("failed_at") is not None
+            or not reference_reports):
+        raise SystemExit(f"{path}: expected a completed SPE5 reference")
+    reference_times = [report["day"] for report in reference_reports]
+    expected_times = [i * SPE5_INTERVAL_DAYS for i in range(1, len(reference_reports) + 1)]
+    if any(abs(a - b) > 1e-6 * max(1.0, b) for a, b in zip(reference_times, expected_times)):
+        raise SystemExit(f"{path}: reference times are not every 30.4375/6 d from day 0")
+    limits = {"gor": reference["gor_limit_m3_m3"], "watercut": reference["watercut_limit"]}
+
+    reference_stop = spe5_first_stop(
+        reference_reports, limits, lambda r: r["day"],
+        lambda r: r["producer_gor_m3_m3"], lambda r: r["producer_watercut"])
+    if reference_stop is None:
+        raise SystemExit(f"{path}: the JutulDarcy reference never reaches a declared shut-in")
+    recorded = reference.get("stopped") or {}
+    if (recorded.get("day") != reference_stop["day"]
+            or recorded.get("reason") != reference_stop["reason"]):
+        raise SystemExit(f"{path}: recorded stop {recorded.get('day')} d / {recorded.get('reason')} "
+                         f"differs from the first firing report {reference_stop['day']} d / "
+                         f"{reference_stop['reason']}")
+
+    run = read_comp_record(case, ressim_dir)
+    if run.get("case") != case or run.get("run") != "comp":
+        raise SystemExit(f"{case}: expected a {case} compositional run record")
+    run_reports = run["reports"]
+    ressim_stop = spe5_first_stop(
+        run_reports, limits, lambda r: r["t"],
+        lambda r: r["surface"]["gas_liquid_ratio"], lambda r: r["surface"]["water_cut"])
+    if ressim_stop is None:
+        raise SystemExit(f"{case}: the ResSim record never reaches a declared shut-in "
+                         f"(last report {run_reports[-1]['t'] if run_reports else 'none'} d)")
+    replay_stop = run.get("stop")
+    if replay_stop is not None and (
+            abs(replay_stop.get("day", float("nan")) - ressim_stop["day"]) > 1e-9
+            or replay_stop.get("reason") != ressim_stop["reason"]):
+        raise SystemExit(f"{case}: the replay stopped at {replay_stop.get('day')} d / "
+                         f"{replay_stop.get('reason')}, but its first firing report is "
+                         f"{ressim_stop['day']} d / {ressim_stop['reason']}")
+    ressim_stop["on_report_time"] = on_spe5_interval(ressim_stop["day"])
+
+    through = min(ressim_stop["day"], reference_stop["day"])
+    window = [r for r in reference_reports if r["day"] <= through + 1e-9]
+    reports = [r for r in run_reports if on_spe5_interval(r["t"]) and r["t"] <= through + 1e-9]
+    if len(reports) < len(window):
+        raise SystemExit(f"{case}: ResSim has {len(reports)} reports through day {through:.4f}, "
+                         f"the reference {len(window)}")
+    check_comp_report_times(case, reports, [r["day"] for r in window])
+    cells, ref_cells, differences = spe5_window_errors(case, path, reports, window, True)
 
     return {
         "comparison_scope": {
-            "reports": count, "reference_reports": len(reference_reports),
-            "through_day": times[-1], "cell": SPE5_CELL, "stop_limits": limits,
-            "reference_stop": {"report": reference_count, "day": stop["day"], "reason": stop["reason"]},
-            "ressim_stop": ressim_stop,
-            "water_cut_at_cutoff": {"ressim": float(actual["producer_watercut"][-1]),
-                                    "reference": float(expected["producer_watercut"][-1])},
+            "kind": "shut-in",
+            "reports": len(window), "reference_reports": len(reference_reports),
+            "interval_days": SPE5_INTERVAL_DAYS, "through_day": window[-1]["day"],
+            "cell": SPE5_CELL, "stop_limits": limits,
+            "stops": {
+                "ressim": ressim_stop,
+                "reference": reference_stop,
+                "difference_days": ressim_stop["day"] - reference_stop["day"],
+                "same_reason": ressim_stop["reason"] == reference_stop["reason"],
+            },
+            "water_cut_at_cutoff": {"ressim": float(reports[-1]["surface"]["water_cut"]),
+                                    "reference": float(window[-1]["producer_watercut"])},
         },
         "flow": {
             "source": "fixture",
@@ -554,7 +697,7 @@ def compare_spe5_diagnostic(entry: dict, ressim_dir: Path) -> dict:
                 "conv": ressim_convergence({"reports": reports}),
                 "wall_ms": sum(report["wall_ms"] for report in reports),
                 "warnings": [],
-                "vs_flow": field_error(cells, ref_cells, tuple(samples)),
+                "vs_flow": field_error(cells, ref_cells, ("p", "sw", "sg")),
                 "cum_rel_vs_flow": {},
                 "summary_errors": {
                     "worst": {k: float(np.max(v)) for k, v in differences.items()},
@@ -564,6 +707,12 @@ def compare_spe5_diagnostic(entry: dict, ressim_dir: Path) -> dict:
         },
         "pairs": {},
     }
+
+
+DIAGNOSTIC_FORMATS = {
+    "spe5-summary-v1": compare_spe5_diagnostic,
+    "spe5-shut-in-v1": compare_spe5_shut_in,
+}
 
 
 def compare_case(case: str, args: argparse.Namespace) -> dict:
@@ -806,9 +955,36 @@ def wall_text(entry: dict) -> str:
     return "(cached)" if wall is None else f"{wall:.1f}"
 
 
+def print_shut_in_scope(case: str, entry: dict) -> None:
+    scope = entry["comparison_scope"]
+    worst = entry["runs"]["comp"]["summary_errors"]["worst"]
+    stops = scope["stops"]
+    labels = {"gor": "GOR", "watercut": "water-cut"}
+
+    def stop_text(stop: dict) -> str:
+        gor = "—" if stop["gor"] is None else f"{stop['gor']:.1f}"
+        return (f"{labels[stop['reason']]} shut-in at day {stop['day']:.4f} "
+                f"(water cut {stop['water_cut']:.6f}, GOR {gor} m3/m3)")
+
+    print(f"{case} diagnostic over {scope['reports']} reports every {scope['interval_days']:.6f} d "
+          f"through day {scope['through_day']:.4f}, the earlier stop. Field differences are for "
+          f"cell {scope['cell']} (zero-based).")
+    print(f"JutulDarcy: {stop_text(stops['reference'])}. ResSim: {stop_text(stops['ressim'])}"
+          f"{'' if stops['ressim']['on_report_time'] else ', between reports'}. ResSim - JutulDarcy "
+          f"= {stops['difference_days']:+.4f} d; "
+          f"{'same' if stops['same_reason'] else 'different'} condition.")
+    print(f"Worst differences vs {entry['flow']['name']}: mean pressure {worst['mean_p_bar']:.4g} bar, "
+          f"pore-volume-weighted pressure {worst['pv_mean_p_bar']:.4g} bar, "
+          f"producer oil rate {worst['producer_oil_relative']:.2%}, GOR {worst['producer_gor_relative']:.2%}, "
+          f"water cut {worst['producer_water_cut']:.5f} absolute.\n")
+
+
 def print_diagnostic_scope(case: str, entry: dict) -> None:
     scope = entry.get("comparison_scope")
     if scope is None:
+        return
+    if scope.get("kind") == "shut-in":
+        print_shut_in_scope(case, entry)
         return
     worst = entry["runs"]["comp"]["summary_errors"]["worst"]
     water_cut = scope["water_cut_at_cutoff"]
@@ -958,9 +1134,10 @@ def main() -> int:
         if len(cases) == 1 and cases[0] in diagnostics:
             case = cases[0]
             entry = diagnostics[case]
-            if entry.get("format") != "spe5-summary-v1":
+            compare = DIAGNOSTIC_FORMATS.get(entry.get("format"))
+            if compare is None:
                 raise SystemExit(f"{case}: unsupported diagnostic format {entry.get('format')!r}")
-            report = {case: compare_spe5_diagnostic(entry, args.ressim_dir)}
+            report = {case: compare(entry, args.ressim_dir)}
         else:
             report = {case: compare_comp_case(case, manifest[case], args) for case in cases}
     else:

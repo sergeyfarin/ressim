@@ -10,6 +10,7 @@
     {"case": "quarter_five_spot", "reference": "opm/compositional/quarter_five_spot/reference.json"}
   ],
   "diagnostics": [
-    {"case": "spe5", "reference": "opm/compositional/spe5/reference.json", "format": "spe5-summary-v1"}
+    {"case": "spe5", "reference": "opm/compositional/spe5/reference.json", "format": "spe5-summary-v1"},
+    {"case": "spe5_shut_in", "reference": "opm/compositional/spe5/shut_in/reference.json", "format": "spe5-shut-in-v1"}
   ]
 }
