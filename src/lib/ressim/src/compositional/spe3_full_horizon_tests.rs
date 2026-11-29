@@ -30,7 +30,7 @@
 //! | Variable | Meaning |
 //! |---|---|
 //! | `SPE3_REPLAY_OUT` | write the record (schema `ressim-spe3-full-horizon/1`) to this path |
-//! | `SPE3_SEED_OUT` | on a failure, write the checkpoint at the start of the failing interval here |
+//! | `SPE3_SEED_OUT` | on a failure, write the checkpoint at the start of the failing call here; the record gives the call's request |
 //! | `SPE3_LAST_DAY` | stop at this report time instead of 15 years |
 use super::api::{CaseConfig, Checkpoint, CompositionalCase, Snapshot, WellControlConfig};
 use serde_json::{Value, json};
@@ -54,8 +54,6 @@ const ENDPOINT_AVERAGE_BAR: f64 = 1000.0 * PSI_TO_BAR;
 const RECORDED_REACH_DAYS: f64 = 4109.0625;
 /// The injector shuts at year 10 (`comp_spe3_gas_cycling.ts` → `schedule`).
 const CYCLING_END_DAYS: f64 = 3652.5;
-/// A rate below its target by more than this relative amount means the well left rate control.
-const RATE_CONTROL_SLACK: f64 = 1e-6;
 
 fn spe3_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../opm/compositional/spe3")
@@ -197,6 +195,15 @@ impl Counts {
     }
 }
 
+/// The first accepted step at which a well ran at its BHP limit in the accepted solve.
+fn bhp_limited(day: f64, interval: usize, snapshot: &Snapshot, well: usize) -> Value {
+    json!({
+        "day": day, "year": day / 365.25, "interval": interval,
+        "gas_m3_day": well_rates(snapshot, well).1.abs(),
+        "bhp_bar": snapshot.well_bhp_bar.get(well),
+    })
+}
+
 /// The first accepted step at which a monitored quantity crossed its threshold.
 fn crossing(day: f64, value: f64) -> Value {
     json!({ "day": day, "year": day / 365.25, "value_bar": value, "value_psia": value / PSI_TO_BAR })
@@ -232,18 +239,27 @@ fn run(last_day: f64) -> Outcome {
     let mut years: Vec<Counts> = vec![Counts::default(); intervals.div_ceil(12)];
     let mut datum_crossing: Option<Value> = None;
     let mut endpoint_crossing: Option<Value> = None;
+    // The control each accepted solve used, from the engine (`WellResult::on_bhp_limit`), not
+    // inferred from the rate: a well at its BHP limit can still deliver its target within the
+    // switching deadband.
     let mut producer_left_rate: Option<Value> = None;
     let mut injector_left_rate: Option<Value> = None;
     let mut worst_relative_balance = 0.0_f64;
 
     'intervals: for interval in 0..intervals {
         let interval_clock = Instant::now();
-        let seed: Checkpoint = case.checkpoint();
+        let interval_start = case.time_days();
         let target = start + (interval + 1) as f64 * MONTH_DAYS;
         let mut counts = Counts::default();
+        // Accepted steps in this interval on which each well ran at its BHP limit.
+        let mut limited = [0_usize; 2];
         let mut remaining = target - case.time_days();
         while remaining > tolerance {
-            let outcome = case.step(remaining);
+            // The failing call's own starting state and request, not the interval's: a cut step
+            // can succeed and the next call fail on the remainder.
+            let seed: Checkpoint = case.checkpoint();
+            let request = remaining;
+            let outcome = case.step(request);
             counts.failed_attempts += outcome
                 .attempts
                 .saturating_sub(usize::from(outcome.succeeded()));
@@ -253,7 +269,8 @@ fn run(last_day: f64) -> Outcome {
                     "attempts": outcome.attempts,
                     "kind": outcome.failure.as_ref().map(|f| f.kind.clone()),
                     "message": outcome.failure.as_ref().map(|f| f.message.clone()),
-                    "interval_start_day": seed.time_days,
+                    "call_start_day": seed.time_days, "request_days": request,
+                    "interval_start_day": interval_start,
                     "interval_accepted_steps": counts.steps,
                     "interval_failed_attempts": counts.failed_attempts,
                 }));
@@ -275,24 +292,22 @@ fn run(last_day: f64) -> Outcome {
             if endpoint_crossing.is_none() && p.average_pv_bar < ENDPOINT_AVERAGE_BAR {
                 endpoint_crossing = Some(crossing(day, p.average_pv_bar));
             }
-            let (_, producer_gas, _) = well_rates(&snapshot, 0);
-            if producer_left_rate.is_none()
-                && -producer_gas < producer_target * (1.0 - RATE_CONTROL_SLACK)
-            {
-                producer_left_rate = Some(json!({
-                    "day": day, "year": day / 365.25, "gas_m3_day": -producer_gas,
-                    "bhp_bar": snapshot.well_bhp_bar.first(),
-                }));
-            }
-            let (_, injector_gas, _) = well_rates(&snapshot, 1);
-            if injector_left_rate.is_none()
-                && day < 3652.5
-                && injector_gas < injector_target * (1.0 - RATE_CONTROL_SLACK)
-            {
-                injector_left_rate = Some(json!({
-                    "day": day, "year": day / 365.25, "gas_m3_day": injector_gas,
-                    "bhp_bar": snapshot.well_bhp_bar.get(1),
-                }));
+            // Every accepted substep closes its balance, including those of a failing interval.
+            let balance = component_balance(&initial, &snapshot);
+            let worst = balance.iter().map(|(_, r)| r.abs()).fold(0.0, f64::max);
+            worst_relative_balance = worst_relative_balance.max(worst);
+            // The accepted solve's control, attributed to this interval. A shut-in well reports
+            // `false`, and the step that ends on the injector's shut-in event still ran the
+            // cycling control, so no step is excluded by its time.
+            let on_limit = case.well_on_bhp_limit();
+            assert_eq!(on_limit.len(), 2, "one control flag per well");
+            for (well, slot) in [(0, &mut producer_left_rate), (1, &mut injector_left_rate)] {
+                if on_limit[well] {
+                    limited[well] += 1;
+                    if slot.is_none() {
+                        *slot = Some(bhp_limited(day, interval + 1, &snapshot, well));
+                    }
+                }
             }
             remaining = target - case.time_days();
         }
@@ -301,8 +316,6 @@ fn run(last_day: f64) -> Outcome {
         let (prod_liquid, prod_gas, prod_water) = well_rates(&snapshot, 0);
         let (_, inj_gas, _) = well_rates(&snapshot, 1);
         let balance = component_balance(&initial, &snapshot);
-        let worst = balance.iter().map(|(_, r)| r.abs()).fold(0.0, f64::max);
-        worst_relative_balance = worst_relative_balance.max(worst);
         let two_phase = snapshot
             .phase_state
             .iter()
@@ -322,6 +335,8 @@ fn run(last_day: f64) -> Outcome {
             "producer_bhp_bar": snapshot.well_bhp_bar.first(),
             "injector_gas_m3_day": inj_gas,
             "injector_bhp_bar": snapshot.well_bhp_bar.get(1),
+            "producer_bhp_limited_steps": limited[0],
+            "injector_bhp_limited_steps": limited[1],
             "two_phase_cells": two_phase,
             "component_balance_mol": balance.iter().map(|(e, _)| *e).collect::<Vec<_>>(),
             "component_balance_relative": balance.iter().map(|(_, r)| *r).collect::<Vec<_>>(),
@@ -366,8 +381,8 @@ fn run(last_day: f64) -> Outcome {
         "failed": failure,
         "datum_below_2500_psia": datum_crossing,
         "average_below_1000_psia": endpoint_crossing,
-        "producer_left_rate_control": producer_left_rate,
-        "injector_left_rate_control": injector_left_rate,
+        "producer_first_bhp_limited_step": producer_left_rate,
+        "injector_first_bhp_limited_step": injector_left_rate,
         "worst_relative_component_balance": worst_relative_balance,
         "final_cumulative_well_moles": final_snapshot.cumulative_well_moles,
         "final_cumulative_surface_volumes": final_snapshot.cumulative_well_surface_volumes,
@@ -384,8 +399,9 @@ fn run(last_day: f64) -> Outcome {
     });
     println!(
         "SPE3 full horizon: reached {reached_day:.4} d; failure {failure:?}; datum < 2500 psia \
-         {datum_crossing:?}; average < 1000 psia {endpoint_crossing:?}; producer left rate \
-         {producer_left_rate:?}; injector left rate {injector_left_rate:?}; worst balance \
+         {datum_crossing:?}; average < 1000 psia {endpoint_crossing:?}; producer first at its BHP \
+         limit {producer_left_rate:?}; injector first at its BHP limit {injector_left_rate:?}; \
+         worst balance \
          {worst_relative_balance:e}; {} steps, {} failed attempts, {} Newton; wall {wall_s:.0} s",
         totals.steps, totals.failed_attempts, totals.newton
     );
@@ -440,8 +456,10 @@ fn comp_spe3_datum_pressure_is_the_initial_datum_pressure() {
 ///
 /// On `976e2afa` it fails at 4109.0625 d, in the blowdown, on the separator stability trial
 /// (#164). Until that is fixed the test is a no-regression contract, not a completion check: the
-/// run must get at least that far, close every component balance, and keep the datum pressure above
-/// 2500 psia through the ten years of cycling. When #164 lands, require completion instead.
+/// run must get at least that far, close every component balance after every accepted step, and
+/// keep the datum pressure above 2500 psia through the ten years of cycling. When #164 lands,
+/// require completion instead. A prefix run (`SPE3_LAST_DAY` before 4109.0625 d) must instead reach
+/// its own last report with no failure.
 #[test]
 #[ignore = "SPE3 Case 1 (modified) over 15 years at monthly reports; minutes; run with --release"]
 fn comp_spe3_full_horizon_replay() {
@@ -457,12 +475,22 @@ fn comp_spe3_full_horizon_replay() {
         "reached {:.4} d, worst relative component balance {:e}",
         outcome.reached_day, outcome.worst_relative_balance
     );
-    assert!(
-        outcome.reached_day >= RECORDED_REACH_DAYS,
-        "the replay stopped at {:.4} d, before the recorded {RECORDED_REACH_DAYS} d: {:?}",
-        outcome.reached_day,
-        outcome.failure
-    );
+    if last_day < RECORDED_REACH_DAYS {
+        // An explicit prefix must reach its own last report with no failure.
+        assert!(
+            outcome.failure.is_none() && (outcome.reached_day - last_day).abs() < 1e-6,
+            "the {last_day} d prefix stopped at {:.4} d: {:?}",
+            outcome.reached_day,
+            outcome.failure
+        );
+    } else {
+        assert!(
+            outcome.reached_day >= RECORDED_REACH_DAYS,
+            "the replay stopped at {:.4} d, before the recorded {RECORDED_REACH_DAYS} d: {:?}",
+            outcome.reached_day,
+            outcome.failure
+        );
+    }
     assert!(
         outcome.worst_relative_balance < 1e-9,
         "component balance {:e}",
