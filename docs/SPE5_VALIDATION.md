@@ -187,7 +187,7 @@ recorded but not stopping (`SPE5_SHUT_IN_STOP=0`), through 6391.875 d; printed b
 | Run | Max dt (d) | Peak water cut | Day | First firing step | Reached day | Work | Failed |
 |---|---|---|---|---|---|---|---|
 | ResSim | 5 | 0.871339 | 6325.9271 | 6285.2708 (watercut) | 6391.8750 | 2,520 steps / 5 failed, 2,211 s | no |
-| ResSim | 2.5 | — | — | none | 4377.8638 | 2,586 steps / 0 failed, 1,862 s | 4377.8638 |
+| ResSim | 2.5 | — | — | none | 4377.8638 | 2,590 steps / 20 failed, 1,366 s | 4377.8638 |
 | ResSim | 2 | 0.877382 | 6331.0000 | 6282.2708 (watercut) | 6391.8750 | 3,781 steps / 1 failed, 2,889 s | no |
 | ResSim | 1 | 0.878907 | 6333.0000 | 6281.2708 (watercut) | 6391.8750 | 7,560 steps / 2 failed, 5,814 s | no |
 
@@ -205,7 +205,10 @@ Peak change between successive runs with a peak: +0.0060, +0.0015; limit 5/6 = 0
   injector cell, where the dependent component (C20, absent from the injection gas) sits at
   roundoff and the trial state's `1 - Σz` is −2.2e-16. That is an engine defect independent of
   this case's timing, filed as [#159](https://github.com/sergeyfarin/ressim/issues/159). The 2 d
-  run stands in for it; no 2.5 d number is claimed. The scenario interval and the 5, 2 and 1 d runs
+  run stands in for it; no 2.5 d number is claimed. Its row is the rerun on `e0e22fee`, which
+  counts the failing interval's work (4 accepted steps, 20 failed attempts, 10 of them in the
+  failing call); the first run's totals left that interval out. The failure is the same: same
+  day, same message, identical last report. The scenario interval and the 5, 2 and 1 d runs
   did not meet it.
 - These runs and the 0.5 d runs below used a release build of `66235cdc` (engine identical to
   `master` at `612dc78a`) with up to seven runs sharing an eight-core box, so wall times are
