@@ -1,0 +1,37 @@
+{
+  "generator": "bash tools/opm_compositional/run-spe5.sh --shut-in",
+  "verify": "bash tools/opm_compositional/run-spe5.sh --shut-in --check",
+  "generated_from_commit": "5f3e6b8b2873a776b4f3901824b34ec6c38a55ec",
+  "worktree_clean_at_generation": true,
+  "configuration": {
+    "horizon": "first declared shut-in",
+    "julia": "1.12.7",
+    "jutuldarcy": "0.3.7",
+    "max_timestep_days": "jutuldarcy-default (1 year)",
+    "report_step_days": 5.072916666666667,
+    "simple_well": true,
+    "tolerances": {
+      "tol_cnv": 0.001,
+      "tol_mb": 1e-07
+    },
+    "well_volume_setting": "jutuldarcy-default",
+    "well_volumes_m3": {
+      "INJG": [
+        0.1915114881628338
+      ],
+      "INJW": [
+        0.1915114881628338
+      ],
+      "PROD": [
+        0.4787787204070845
+      ]
+    }
+  },
+  "sha256": {
+    "opm/compositional/spe5/shut_in/reference.json": "7e636ff5da0bfefd88d0b387a0499ea94b55566e2e2ce9f73e11979fa7eb5422",
+    "opm/compositional/spe5/case.json": "0ba75d88905ec2803969e73d1111afc89279e6c5a8d4ae06e948c3e103bf2efe",
+    "tools/jutul/spe5_reference.jl": "db6e00697aeafb8f712b452fc3c98ae57823ef816073967071a1f6096331436c",
+    "tools/jutul/Project.toml": "3e4b448dc50a9baf5c9c5d93ad222f585ca7aa0f7bc24636450f6215df99da04",
+    "tools/jutul/Manifest.toml": "b9314ca17ea48264ae08322809adfe80a89b52baa73736266b0cf180ade955a6"
+  }
+}
