@@ -140,7 +140,7 @@ and C13's product integration is complete (#29). Next:
   [#162](https://github.com/sergeyfarin/ressim/issues/162), a Jacobian fix for multi-completion rate
   wells, and it fails in the blowdown at 4109 d on a separator stability trial
   ([#164](https://github.com/sergeyfarin/ressim/issues/164)). The datum pressure stays above 2500 psia
-  through cycling and crosses it at 3774.25 d. That decides
+  through cycling and crosses it between the reports at 3743.8125 d and 3774.25 d. That decides
   how much of [#96 — Switchable separator train](https://github.com/sergeyfarin/ressim/issues/96)
   the **fixed-recycle variant** needs. Published Case 1 needs the same evidence from the
   produced-gas recycle path before #96 can be waived for it. SPE3 then needs

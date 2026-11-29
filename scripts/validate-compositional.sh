@@ -116,7 +116,7 @@ run_thermo() {
     run_filter comp_newton_      10   # C10 Newton solve and update policy
     run_filter comp_rollback_    10   # C10 timestep lifecycle, retry and commit
     run_filter comp_linear_      11   # C10 block-sparse Jacobian, sparse LU and CPR (#49)
-    run_filter comp_well_        35   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur
+    run_filter comp_well_        36   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern
     run_filter comp_reference_   11   # C12 on 1D_COMP and #47's 2-D quarter five spot, against OPM
     run_filter comp_skin_         3   # C12's well-conditioned 1D variant: the cumulative target
     run_filter comp_depletion_    9   # C12's second fixture: single-cell depletion, rate and BHP
