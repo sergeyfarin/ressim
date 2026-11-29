@@ -12,8 +12,10 @@ for the same payload is committed at `opm/compositional/spe5/reference.json` (24
 until the comparator and published-curve work in the reference plan lands. Since 2026-11-29 the
 path to offering it runs through
 [#154](https://github.com/sergeyfarin/ressim/issues/154), not #116. #154 runs Case 1 to its
-published shut-in at a sub-monthly interval, against a matched-interval JutulDarcy reference,
-because every ResSim failure measured so far comes after month 207. Browser runtime is
+published shut-in at the scenario's 5.0729 d interval, against the matched-interval JutulDarcy
+fixture `opm/compositional/spe5/shut_in/reference.json`: both simulators stop on water cut at
+**6285.34375 d** (report 1239, month 207), native and WASM alike ("Case 1 to its published
+shut-in" below). Browser runtime is
 [#155](https://github.com/sergeyfarin/ressim/issues/155) and native/WASM parity
 [#156](https://github.com/sergeyfarin/ressim/issues/156).
 
@@ -83,19 +85,21 @@ in `terminationPolicy`:
 - `watercut-threshold` at **5/6**, because WOR 5 STB/STB is the same surface condition as water cut
   `5 / (5 + 1)`.
 
-The compositional session evaluates the policy after every report step from the snapshot's per-well
-surface ledger. A matching report is always emitted, even when it falls between the requested
-snapshot interval, and the batch ends through the normal `completed` path with the matched condition
-in its summary rather than as a solver failure. The run record keeps the completed step count and
-the termination summary, so the stopping report is part of the result, not only a UI warning. The
-stop ends the whole batch rather than shutting in only the producer; SPE5 has one producer, so its
-producer curves are unchanged, but injection and pressure history stop at that report. The check
-runs once per requested interval, after the interval completes, not after each accepted engine
-step inside it. A crossing on an intermediate halved step can therefore be missed, or lost when a
-later step in the same interval fails.
-[#154](https://github.com/sergeyfarin/ressim/issues/154) moves the check to every accepted step.
+The compositional session evaluates the policy after every **accepted engine step** from that
+step's snapshot surface ledger (#154), as Eclipse evaluates `WECON` every timestep. A report
+interval holds several accepted steps when the engine cuts one; a crossing on an intermediate step
+stops the batch there, before any later step in the interval is attempted, so neither a value that
+falls back by the report time nor a later failing step can hide it. The matching state is always
+emitted, even when it falls between reports or between the requested snapshot interval, and the
+batch ends through the normal `completed` path with the matched condition and its time
+(`terminatedAtDays`) rather than as a solver failure. The run record keeps the completed step count
+and the termination summary, so the stopping report is part of the result, not only a UI warning.
+The stop ends the whole batch rather than shutting in only the producer; SPE5 has one producer, so
+its producer curves are unchanged, but injection and pressure history stop at that step. Until
+#154 the check ran once per report interval, after the interval completed.
 
-**ResSim has not reached the stop on a monthly report; the independent reference has.** The
+**At monthly steps** (the scenario's interval before #154, kept here as #116's record) **ResSim had
+not reached the stop on a monthly report; the independent reference had.** The
 from-scratch ResSim replay reaches month 217 at **6604.938 d** and fails month 218 at
 **6612.703 d** (`scaled residual 1.36e-7`, #116). The frozen month-192 checkpoint with the scenario's
 monthly steps follows the same path and fails at month 218 (`1.86e-8`). The existing 5-day-step
@@ -106,10 +110,10 @@ JutulDarcy first crosses the water-cut limit at month 207 (**6300.5625 d**) with
 **0.839027** and GOR **973.06 m³/m³**. ResSim reports water cut **0.827546** and reaches neither
 limit by that report. The shared Case 1 comparison ends at month 207. In the unrestricted stall
 replays, the month-208 water cuts are **0.848665** in JutulDarcy and **0.830951** in ResSim.
-The end-to-end shut-in check for #98 is now
-[#154](https://github.com/sergeyfarin/ressim/issues/154), not #116. #154 is a sub-monthly run to
-the stop, with per-accepted-step evaluation and a matched-interval JutulDarcy fixture, so both
-stops are compared.
+The end-to-end shut-in check for #98 moved from #116 to
+[#154](https://github.com/sergeyfarin/ressim/issues/154): a sub-monthly run to the stop, with
+per-accepted-step evaluation and a matched-interval JutulDarcy fixture, so both stops are compared.
+Its result is "Case 1 to its published shut-in" below.
 
 The stop is scenario metadata, not part of `case.json`, so the native replays and the committed
 JutulDarcy reference run without it. A comparison must either apply the same stop or truncate both
@@ -122,7 +126,128 @@ Regression coverage:
   equivalence, a producer rate condition, zero-liquid vapour production, unreported surface rates
   and `mode: 'all'`;
 - `src/lib/workers/compositionalSession.test.ts` covers a policy that stops mid-batch and one that
-  does not, a match on the final requested step, and a restored session carrying the policy.
+  does not, a match on the final requested step, a restored session carrying the policy, and
+  (#154) a crossing on an intermediate accepted step that falls back before the report, one
+  followed by a failing step in the same interval, and a crossing inside the final interval.
+
+### Case 1 to its published shut-in (#154)
+
+The offered scenario now runs Case 1 as published: from scratch, at **30.4375 / 6 = 5.0729 d**
+reports (six per month, so every WAG switch stays on a report boundary), with the shut-in policy
+checked after every accepted step, until WOR 5 or GOR 10 fires. The interval comes from the
+matched-cap evidence under "Retry budget and ResSim's timestep convergence" (at a 5 d cap ResSim and
+JutulDarcy agree to 0.9% in oil; at monthly steps each moves 24–33% from its own 0.5 d run), not
+from where the stop falls. The engine takes at most one interval per step, so the interval is also
+the largest step. The reference is the matched sub-monthly JutulDarcy fixture
+`opm/compositional/spe5/shut_in/reference.json`, which reports at the same interval (Jutul's
+internal steps are capped by the report, its default) and ends at its first firing report. The
+monthly `reference.json` and its `run-spe5.sh --check` are unchanged and stay #116's diagnostic.
+
+**Both simulators stop on the same report, for the same reason.** The native acceptance replay
+(`comp_spe5_case1_stops_at_the_published_shut_in`, command below) first ran on `66235cdc` (1,149 s
+with six other runs on the box) and was repeated on the committed head `7e142f43` with the same
+stop, step counts and water cut to the last digit, in **846 s** (one other run on the box). The
+engine on both is identical to `master` at `612dc78a`. The JutulDarcy fixture was generated on a
+clean worktree at `5f3e6b8b` and verified by `run-spe5.sh --shut-in --check` at `1ed48616`
+(manifest `verification`).
+
+| | Stop day | Report | Condition | Water cut | GOR (m³/m³) | Work |
+|---|---:|---:|---|---:|---:|---|
+| ResSim, native | 6285.34375 | 1239 (month 207) | water cut | 0.834492 | 1078.0 | 1,243 accepted steps, 4 failed attempts, 6,263 Newton; 846 s |
+| ResSim, WASM worker path | 6285.34375 | 1239 | water cut | 0.834492 | — | 984 s (Node 24, `7e142f43`) |
+| JutulDarcy | 6285.34375 | 1239 | water cut | 0.835320 | 1083.9 | 1,301 ministeps, 0 failed, 4,211 Newton |
+
+ResSim's four failed attempts are single halvings on the first interval of four water years
+(the intervals starting at 2922, 3652.5, 4383 and 5113.5 d); every step in the stop window is a whole interval, so here the stop's
+resolution is the interval on both sides. The shared comparator
+(`compare_small_direct.py --case spe5_shut_in`, commands below) prints:
+
+```text
+spe5_shut_in diagnostic over 1239 reports every 5.072917 d through day 6285.3438, the earlier stop. Field differences are for cell 33 (zero-based).
+JutulDarcy: water-cut shut-in at day 6285.3438 (water cut 0.835320, GOR 1083.9 m3/m3). ResSim: water-cut shut-in at day 6285.3438 (water cut 0.834492, GOR 1078.0 m3/m3). ResSim - JutulDarcy = +0.0000 d; same condition.
+Worst differences vs JutulDarcy: mean pressure 0.1726 bar, pore-volume-weighted pressure 0.1726 bar, producer oil rate 2.00%, GOR 0.86%, water cut 0.00216 absolute.
+```
+
+and cell 33's worst differences through the stop are 0.366 bar, 0.00069 in Sw and 0.0016 in Sg.
+The pore-volume-weighted mean uses static layer-thickness weights on both sides (dx, dy and
+porosity are uniform); `pv_mean_p_bar` is in the shut-in fixture only.
+
+**The WASM worker path reaches the identical stop.** `CompositionalSession` over the built `pkg/`,
+with the scenario's interval, 1,440 steps, `historyInterval` 58 and its policy (the opt-in
+`compositionalSession.spe5.test.ts`), returns `completed` with the water-cut termination at
+`terminatedAtDays` **6285.34375**, `completedSteps` 1239, and water cut 0.8344920492842325: the same
+time and value as the native replay, bit for bit, and the stopping pressure field matches the
+native one exactly. It ran on `49a0edc5` and again on `7e142f43` with `SPE5_NATIVE_SHUT_IN` set,
+with the same result both times. This is one case, not the parity matrix #156 asks for.
+
+**The crossing is physical and refines above the limit.** From scratch, fixed caps, the policy
+recorded but not stopping (`SPE5_SHUT_IN_STOP=0`), through 6391.875 d; printed by
+`spe5_compare.py --shut-in-peaks`:
+
+| Run | Max dt (d) | Peak water cut | Day | First firing step | Reached day | Work | Failed |
+|---|---|---|---|---|---|---|---|
+| ResSim | 5 | 0.871339 | 6325.9271 | 6285.2708 (watercut) | 6391.8750 | 2,520 steps / 5 failed, 2,211 s | no |
+| ResSim | 2.5 | — | — | none | 4377.8638 | 2,586 steps / 0 failed, 1,862 s | 4377.8638 |
+| ResSim | 2 | 0.877382 | 6331.0000 | 6282.2708 (watercut) | 6391.8750 | 3,781 steps / 1 failed, 2,889 s | no |
+| ResSim | 1 | 0.878907 | 6333.0000 | 6281.2708 (watercut) | 6391.8750 | 7,560 steps / 2 failed, 5,814 s | no |
+
+Peak change between successive runs with a peak: +0.0060, +0.0015; limit 5/6 = 0.833333
+
+- **The peak converges well above `5/6`:** 0.8713 at 5 d, 0.8774 at 2 d, 0.8789 at 1 d. The
+  changes shrink (+0.0060 over 5 → 2 d, +0.0015 over 2 → 1 d), towards roughly 0.880, about 0.046
+  above the limit. On #98's 2026-11-05 path (before #119/#122) the same refinement peaked at
+  0.8405 / 0.8421 / 0.8432, a margin of 0.011; that measurement is superseded by this one, from
+  scratch on the current engine.
+- **The first crossing converges too:** 6285.27, 6282.27, 6281.27 d. The scenario-interval stop at
+  6285.34 d is therefore about 4 d, less than one interval, after the refined crossing. The stop is
+  not an artifact of the interval: every refined run crosses, earlier, and keeps rising past it.
+- **The 2.5 d run failed before the window**, at 4377.8638 d: an `Admissibility` failure in the
+  injector cell, where the dependent component (C20, absent from the injection gas) sits at
+  roundoff and the trial state's `1 - Σz` is −2.2e-16. That is an engine defect independent of
+  this case's timing, filed as [#159](https://github.com/sergeyfarin/ressim/issues/159). The 2 d
+  run stands in for it; no 2.5 d number is claimed. The scenario interval and the 5, 2 and 1 d runs
+  did not meet it.
+- These runs and the 0.5 d runs below used a release build of `66235cdc` (engine identical to
+  `master` at `612dc78a`) with up to seven runs sharing an eight-core box, so wall times are
+  indicative only.
+
+**Time-step error at the stop.** ResSim and JutulDarcy at a 0.5 d cap, reporting at the same
+interval, to their stops; printed by `spe5_compare.py --shut-in-convergence`:
+
+| Run | Max dt (d) | Stop day | Stop reason | Water cut at stop | Work | Failed |
+|---|---|---|---|---|---|---|
+| ResSim interval | interval | 6285.3438 | watercut | 0.834492 | 1,243 steps / 4 failed / 6,263 Newton, 846 s | no |
+| ResSim 0.5 d | 0.5 | 6280.1979 | watercut | 0.834137 | 13,622 steps / 19 failed / 66,553 Newton, 9,231 s | no |
+| Jutul interval | interval | 6285.3438 | watercut | 0.835320 | 1,301 ministeps / 0 failed / 4,211 Newton | no |
+| Jutul 0.5 d | 0.5 | 6280.2708 | watercut | 0.834615 | 13,618 ministeps / 0 failed / 29,950 Newton | no |
+
+Worst difference over the pair's shared reports through its earlier stop (day of the worst report):
+
+| Pair | Through day | producer oil (rel.) | GOR (rel.) | mean p (bar) | PV-weighted p (bar) | water cut (abs.) | Stop difference (d) |
+|---|---|---|---|---|---|---|---|
+| ResSim 0.5 d vs ResSim interval | 6275.1979 | 6.10% (6275.2) | 7.73% (4986.7) | 0.465 (5331.6) | 0.465 (5331.6) | 0.0151 (5133.8) | -5.1458 |
+| Jutul 0.5 d vs Jutul interval | 6280.2708 | 7.69% (6280.3) | 7.58% (5600.5) | 0.384 (5367.1) | — | 0.013 (5143.9) | -5.0729 |
+| ResSim interval vs Jutul interval | 6285.3438 | 2.00% (471.8) | 0.86% (1151.6) | 0.173 (126.8) | 0.173 (126.8) | 0.00216 (6219.4) | +0.0000 |
+| ResSim 0.5 d vs Jutul 0.5 d | 6275.1979 | 2.18% (471.8) | 0.89% (1161.7) | 0.182 (126.8) | — | 0.00256 (5630.9) | -0.0729 |
+
+The ResSim interval row is the final-head replay (`7e142f43`). The Jutul 0.5 d run was generated
+by the `66235cdc` generator, before the shut-in mode reported `pv_mean_p_bar`, so its PV-weighted
+column is blank; it is a scratch run, not a committed fixture.
+
+What it says:
+- **The remaining time-step error is 6–8% in rates and one interval in the stop.** From the
+  5.0729 d interval to a 0.5 d cap, ResSim moves 6.1% in oil, 7.7% in GOR, 0.47 bar and 0.015 in
+  water cut, and its stop 5.1 d earlier; JutulDarcy moves 7.7%, 7.6%, 0.38 bar and 0.013, and its
+  stop one report earlier. Neither 0.5 d run is shown to be converged; the 1 d / 2 d refinement
+  above says the stop has nearly settled (6282.27 → 6281.27 d).
+- **At matched resolution the simulators agree about three times more closely than either agrees
+  with itself across resolutions:** 2.0% / 2.2% in oil, 0.86% / 0.89% in GOR, 0.17 / 0.18 bar and
+  0.0022 / 0.0026 in water cut, at the interval and at 0.5 d, and the stops are 0.00 d and 0.07 d
+  apart. The worst oil difference on both is at 471.8 d, just before both producers switch from
+  rate to BHP control; through the stop window it is smaller.
+- **For the bands (#52 item 4):** a band against the interval fixture measures the cross-simulator
+  difference at a shared discretization, not accuracy against a time-converged answer. The 0.5 d
+  pair is the statement of how far that shared discretization is from a finer one.
 
 The full published-trajectory comparison — the published compositional participants' curves and
 the shared scorecard — remains the work in the reference plan below; the JutulDarcy comparison
@@ -1352,12 +1477,12 @@ Before any of these is proposed for approval, the evaluation must include:
   excludes this diagnostic until the reference coverage, pressure averaging convention, shut-in
   agreement and acceptance bands are settled. The fixture supplies spatial samples for cell 33,
   so it supports a local comparison. Whole-grid scoring would need a per-cell reference export.
-3. Run Case 1 to its shut-in at a sub-monthly interval, with the policy checked after every
-  accepted step, against a separate sub-monthly JutulDarcy fixture. Compare each simulator's
-  independently detected stop time and reason
-  ([#154](https://github.com/sergeyfarin/ressim/issues/154)). Report average pressure
-  pore-volume weighted on both sides. Both sides currently use an arithmetic cell mean, which
-  differs on the 20/30/50 ft layers.
+3. **Done ([#154](https://github.com/sergeyfarin/ressim/issues/154)).** Case 1 runs to its
+  shut-in at the 5.0729 d interval, with the policy checked after every accepted step, against
+  the separate sub-monthly JutulDarcy fixture `shut_in/reference.json`. The
+  `compare_small_direct.py --case spe5_shut_in` diagnostic detects each simulator's stop over its
+  own record and compares the stop times and reasons; both stop on water cut at 6285.34375 d. Both
+  sides also report a static pore-volume-weighted mean pressure beside the arithmetic one.
 4. State bands against the JutulDarcy fixture for oil rate, GOR, pore-volume-weighted pressure and
   the stop time, through the earlier stop.
 5. State bands against the published **compositional** participants' Scenario One curves, on the
@@ -1372,6 +1497,46 @@ Before any of these is proposed for approval, the evaluation must include:
 7. Only then move `comp_spe5_wag` out of `WITHHELD_SCENARIOS`.
 
 ## Reproducer and gates
+
+Case 1 to its published shut-in (#154), at the scenario interval, against the sub-monthly
+fixture. The acceptance replay asserts the stop fired on water cut in months 206–208.
+
+```bash
+spe5_work=$(mktemp -d)
+SPE5_SHUT_IN_OUT="$spe5_work/interval.json" \
+  cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib \
+  comp_spe5_case1_stops_at_the_published_shut_in -- --ignored --nocapture
+uv run --no-project python tools/jutul/spe5_compare.py \
+  --write-shut-in-record "$spe5_work/interval.json" "$spe5_work"
+uv run --no-project --with numpy python tools/opm_flow/compare_small_direct.py \
+  --ressim-dir "$spe5_work" --comp-reference-dir opm/compositional --case spe5_shut_in \
+  --json "$spe5_work/comparison.json"
+
+# The same stop through the WASM worker path (opt-in, tens of minutes).
+bash scripts/build-wasm.sh
+SPE5_WASM_REPLAY=1 SPE5_NATIVE_SHUT_IN="$spe5_work/interval.json" \
+  pnpm exec vitest run src/lib/workers/compositionalSession.spe5.test.ts
+
+# The fixture, and the refinement and 0.5 d runs.
+bash tools/opm_compositional/run-spe5.sh --shut-in --check
+for cap in 5 2.5 2 1; do
+  SPE5_SHUT_IN_OUT="$spe5_work/peak_$cap.json" SPE5_MAX_DT_DAYS=$cap SPE5_SHUT_IN_STOP=0 \
+    SPE5_LAST_DAY=6391.875 cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib \
+    comp_spe5_shut_in_replay_with_options -- --ignored --nocapture
+done
+SPE5_SHUT_IN_OUT="$spe5_work/dt05.json" SPE5_MAX_DT_DAYS=0.5 \
+  cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib \
+  comp_spe5_shut_in_replay_with_options -- --ignored --nocapture
+SPE5_REPORTS_PER_MONTH=6 SPE5_STOP_AT_SHUT_IN=1 SPE5_MAX_DT_DAYS=0.5 \
+  julia +1.12 --project=tools/jutul tools/jutul/spe5_reference.jl "$spe5_work/jutul_dt05.json"
+uv run --no-project python tools/jutul/spe5_compare.py --shut-in-peaks \
+  "$spe5_work"/peak_{5,2.5,2,1}.json
+uv run --no-project python tools/jutul/spe5_compare.py --shut-in-convergence \
+  "$spe5_work/interval.json" "$spe5_work/dt05.json" \
+  opm/compositional/spe5/shut_in/reference.json "$spe5_work/jutul_dt05.json"
+```
+
+The monthly diagnostic below is #116's and is unchanged.
 
 Run the shared diagnostic with the default replay settings through the reference shut-in in month
 207. The exporter checks the replay settings and the comparator uses NumPy.
