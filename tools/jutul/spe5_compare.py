@@ -544,8 +544,10 @@ def shut_in_convergence(paths):
     runs = dict(zip(labels, (shut_in_series(p) for p in paths)))
     # ResSim checks the policy after every accepted step and JutulDarcy only at its reports, so
     # their stop days are samples on different rules. The rule both share is the report: the
-    # report a stop is on, or the one ending the interval it falls in, brackets the crossing.
-    print("| Run | Max dt (d) | Policy checked | Stop day | Firing report (crossing bracket, d) "
+    # report a stop is on, or the one ending the interval it falls in. That says which interval
+    # each simulator fires in, not when inside it, and report samples alone cannot rule out an
+    # earlier crossing between reports.
+    print("| Run | Max dt (d) | Policy checked | Stop day | Firing report (its interval, d) "
           "| Stop reason | Water cut at stop | Work | Failed |")
     print("|---|---|---|---|---|---|---|---|---|")
     for label, (_, cap, _, stop, failed, work) in runs.items():

@@ -218,9 +218,10 @@ Peak change between successive runs with a peak: +0.0060, +0.0015; limit 5/6 = 0
 interval, to their stops; printed by `spe5_compare.py --shut-in-convergence`. The two simulators
 sample the policy on different rules: ResSim after every accepted step, JutulDarcy only at its
 reports. So stops are compared on the rule they share, the *firing report*: the report a stop is
-on, or the one ending the interval it falls in. Its interval brackets the crossing.
+on, or the one ending the interval it falls in. That places each stop in a reporting interval;
+it does not time the crossing inside it.
 
-| Run | Max dt (d) | Policy checked | Stop day | Firing report (crossing bracket, d) | Stop reason | Water cut at stop | Work | Failed |
+| Run | Max dt (d) | Policy checked | Stop day | Firing report (its interval, d) | Stop reason | Water cut at stop | Work | Failed |
 |---|---|---|---|---|---|---|---|---|
 | ResSim interval | interval | each accepted step | 6285.3438 | 1239 (6280.2708, 6285.3438] | watercut | 0.834492 | 1,243 steps / 4 failed / 6,263 Newton, 846 s | no |
 | ResSim 0.5 d | 0.5 | each accepted step | 6280.1979 | 1238 (6275.1979, 6280.2708] | watercut | 0.834137 | 13,622 steps / 19 failed / 66,553 Newton, 9,231 s | no |
@@ -251,15 +252,16 @@ What it says:
   0.0022 / 0.0026 in water cut, at the interval and at 0.5 d, and at both resolutions the
   two simulators fire on the same report. The worst oil difference on both is at 471.8 d, just before both producers switch from
   rate to BHP control; through the stop window it is smaller.
-- **At 0.5 d the stop times agree only to one interval.** ResSim stopped at its accepted step
-  ending 6280.1979 d, between reports. JutulDarcy has only two samples there: 0.820584 at
-  6275.1979 d (below 5/6) and 0.834615 at 6280.2708 d (above). Its crossing therefore lies anywhere
-  in that 5.07 d interval, and the 0.07 d between the two stop days compares a per-step stop with a
-  report sample: it is not a measured agreement. On the shared rule both fire on report 1238
-  (ResSim's report 1237, at 6275.1979 d, is 0.820462, also below the limit). Timing the crossing
-  more finely would need JutulDarcy to check the policy at each ministep. At the interval the
-  question does not arise: every ResSim step in the stop window is a whole interval, so both
-  simulators sample there at the reports.
+- **At 0.5 d the stops agree at the reporting-interval level; their step-level timing is
+  unresolved.** ResSim's accepted-step stop, at 6280.1979 d, falls in the interval that ends at
+  JutulDarcy's first firing report, 1238 (6280.2708 d, water cut 0.834615; its previous report, at
+  6275.1979 d, is 0.820584, below 5/6). ResSim's own report 1237 is 0.820462, also below. That is
+  all the reports establish. They do not say when JutulDarcy crossed inside that interval, nor
+  rule out an earlier crossing between reports that had fallen back below the limit by the next
+  report, so the 0.07 d between the two stop days is not a measured agreement. Timing JutulDarcy's
+  crossing would need it to check the policy at each ministep. At the scenario interval every
+  ResSim step in the stop window is a whole interval, so there both simulators check the policy
+  only at the reports, and both fire on report 1239.
 - **For the bands (#52 item 4):** a band against the interval fixture measures the cross-simulator
   difference at a shared discretization, not accuracy against a time-converged answer. The 0.5 d
   pair is the statement of how far that shared discretization is from a finer one.
