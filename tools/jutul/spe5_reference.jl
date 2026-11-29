@@ -357,6 +357,10 @@ function report_diagnostics(result, i)
         "final_reservoir_mb" => mb)
 end
 
+# Static pore-volume weights. dx, dy and porosity are uniform, so a cell's pore volume is its
+# layer's thickness times a constant.
+const PV_WEIGHTS = [DZ[(cell - 1) ÷ (NX * NY) + 1] for cell in 1:CELLS]
+
 function period_reports(result, year0)
     out = Dict[]
     wells = result.wells[:PROD]
@@ -372,7 +376,7 @@ function period_reports(result, year0)
         gor = max(abs(qg), abs(qo)) > 1e-14 ? abs(qg) / max(abs(qo), 1e-14) : nothing
         watercut = abs(qw) / max(abs(qw) + abs(qo), 1e-14)
         diag = report_diagnostics(result, i)
-        push!(out, Dict(
+        report = Dict(
             "day" => year0 * 365.25 + result.wells.time[i] / 86400.0,
             "mean_p_bar" => sum(p) / length(p),
             "min_p_bar" => minimum(p),
@@ -390,7 +394,13 @@ function period_reports(result, year0)
             "producer_control" => string(wells[:control][i]),
             "producer_bhp_bar" => wells[:bhp][i] / 1e5,
             "diagnostics" => diag,
-        ))
+        )
+        # The #154 fixture also reports the pore-volume-weighted mean the published Case 1 plots.
+        # The monthly reference keeps its key set, so its `--check` is unchanged.
+        if stop_at_shut_in()
+            report["pv_mean_p_bar"] = sum(p .* PV_WEIGHTS) / sum(PV_WEIGHTS)
+        end
+        push!(out, report)
     end
     out
 end
