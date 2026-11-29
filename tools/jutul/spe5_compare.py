@@ -580,8 +580,14 @@ def shut_in_convergence(paths):
         # Every report through the earlier stop, by report number: a stop between reports ends at
         # the report before it, and stop times a few 1e-9 d apart on one report are that report.
         last = min(stop["report"] - (0 if stop["on_report"] else 1) for stop in (A[3], B[3]))
+        stop_difference = f" | {A[3]['report'] - B[3]['report']:+d} |"
+        if last == 0:
+            # A stop inside the first interval: the stops are the whole comparison.
+            print(f"| {labels[a]} vs {labels[b]} | — | " + " | ".join("—" for _ in quantities)
+                  + stop_difference)
+            continue
         shared = list(range(1, last + 1))
-        if not shared or any(k not in A[2] or k not in B[2] for k in shared):
+        if any(k not in A[2] or k not in B[2] for k in shared):
             sys.exit(f"{labels[a]} / {labels[b]}: reports 1-{last} are not all shared")
         cells = []
         for _, key, relative in quantities:
@@ -593,7 +599,7 @@ def shut_in_convergence(paths):
             day = A[2][at]["day"]
             cells.append(f"{100 * worst:.2f}% ({day:.1f})" if relative else f"{worst:.3g} ({day:.1f})")
         print(f"| {labels[a]} vs {labels[b]} | {A[2][shared[-1]]['day']:.4f} | " + " | ".join(cells)
-              + f" | {A[3]['report'] - B[3]['report']:+d} |")
+              + stop_difference)
 
 
 def shut_in_peaks(paths):

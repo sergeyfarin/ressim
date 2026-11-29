@@ -415,9 +415,23 @@ class Spe5ShutInTests(unittest.TestCase):
         self.reference["stopped"] = {"day": self.INTERVAL, "reason": "gor"}
         _, entry = self.run_cli()
         scope = entry["comparison_scope"]
-        self.assertTrue(scope["stops"]["reference"]["gor_unbounded"])
+        # The reference stop is read on the generator's stored ratio; scoring uses the shared
+        # zero-oil reading.
+        self.assertEqual(scope["stops"]["reference"]["gor"], 5.0 / 86400 / 1e-14)
         self.assertTrue(scope["stops"]["ressim"]["gor_unbounded"])
         self.assertEqual(entry["runs"]["comp"]["summary_errors"]["worst"]["producer_gor_relative"], 0.0)
+
+    def test_the_reference_stop_is_verified_on_the_generators_gor(self):
+        # Zero oil and 1e-12 m3/s of gas: the generator stores 1e-12 / 1e-14 = 100 m3/m3, below
+        # the limit, so it records no GOR stop there and fires on water cut at report four.
+        self.reference["reports"][0].update(producer_oil_m3_day=0.0,
+                                            producer_gas_m3_day=1e-12 * 86400,
+                                            producer_gor_m3_m3=100.0)
+        _, entry = self.run_cli()
+        stop = entry["comparison_scope"]["stops"]["reference"]
+        self.assertEqual((stop["report"], stop["reason"]), (4, "watercut"))
+        # Scored on the shared convention, that report is unbounded against ResSim's 250.
+        self.assertEqual(entry["runs"]["comp"]["summary_errors"]["worst"]["producer_gor_relative"], 1.0)
 
     def test_a_stop_before_the_first_report_still_reports_both_stops(self):
         self.record["reports"] = [self.ressim_report(0.5 * self.INTERVAL, 0.82, scheduled=False)]

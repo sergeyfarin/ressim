@@ -325,6 +325,17 @@ class Spe5ShutInConvergenceTests(unittest.TestCase):
                 self.assertRegex(row, r"^\| ResSim interval vs Jutul interval \| 15\.218[78] \|")
                 self.assertTrue(row.endswith("| +0 |"), row)
 
+    def test_a_first_interval_stop_is_compared_without_a_trajectory(self):
+        # ResSim stops halfway to report 1: no shared report, but the stops still compare, and the
+        # other pairs still print.
+        out = self.run_tool([shut_in_replay([0.5 * INTERVAL], 0.5 * INTERVAL),
+                             shut_in_replay([INTERVAL, 2 * INTERVAL], 2 * INTERVAL, cap=0.5),
+                             self.jutul(3, 3), self.jutul(3, 3)])
+        rows = {line.split(" | ")[0][2:]: line for line in out.splitlines() if " vs " in line}
+        self.assertEqual(rows["ResSim interval vs Jutul interval"],
+                         "| ResSim interval vs Jutul interval | — | — | — | — | — | — | -2 |")
+        self.assertTrue(rows["ResSim 0.5 d vs Jutul 0.5 d"].endswith("| -1 |"))
+
     def test_a_run_that_never_stopped_is_named(self):
         days = [k * INTERVAL for k in (1, 2)]
         out = self.run_tool([shut_in_replay(days), shut_in_replay(days, 2 * INTERVAL, cap=0.5),
