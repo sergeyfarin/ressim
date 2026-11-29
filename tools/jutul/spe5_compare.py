@@ -17,7 +17,9 @@ references with `SPE5_REPORTS_PER_MONTH=6 SPE5_STOP_AT_SHUT_IN=1`. `--write-shut
 the scenario-interval replay as `spe5_shut_in.comp.json` for the shared comparator.
 `--shut-in-convergence` prints each run's stop and work, then the worst differences of each pair
 over their shared report times through the pair's earlier stop: the 0.5 d runs against the
-scenario interval, and ResSim against JutulDarcy at each. `--shut-in-peaks` prints the producer
+scenario interval, and ResSim against JutulDarcy at each. ResSim checks its policy after every
+accepted step and JutulDarcy only at reports, so stops are compared on the rule they share: the
+report each stop is on, or the one ending the interval it falls in. `--shut-in-peaks` prints the producer
 water-cut peak over accepted steps of the fixed-cap refinement runs (`SPE5_SHUT_IN_STOP=0`).
 
 The third form is the JutulDarcy well-volume/timestep sensitivity (tools/jutul/run-spe5-sensitivity.sh):
@@ -436,13 +438,21 @@ def write_shut_in_record(path, output_dir):
         sys.exit(f"{path}: the replay failed at {replay['failed'].get('day')} d before any shut-in")
     weights = pore_volume_weights()
     total = sum(weights)
+    stop = replay.get("stopped")
+    # The replay emits one report per interval, plus the stopping step as its last report when
+    # the stop falls inside an interval; its own `on_report_boundary` flag says which, so a stop
+    # a hair before a report time is never taken for that report.
+    between = stop is not None and stop.get("on_report_boundary") is False
+    if between and replay["reports"][-1]["day"] != stop["day"]:
+        sys.exit(f"{path}: the stop at {stop['day']} d is not the replay's last report")
     reports = []
-    for r in replay["reports"]:
+    for index, r in enumerate(replay["reports"]):
         p = r["pressure"]
         if len(p) != len(weights):
             sys.exit(f"{path}: {len(p)} cells, the case has {len(weights)}")
         reports.append({
-            "t": r["day"], "p": p, "sw": r["sw"], "sg": r["sg"],
+            "t": r["day"], "scheduled": not (between and index == len(replay["reports"]) - 1),
+            "p": p, "sw": r["sw"], "sg": r["sg"],
             "average_pressure_bar": sum(p) / len(p),
             "pv_average_pressure_bar": sum(x * w for x, w in zip(p, weights)) / total,
             "surface": {
@@ -458,7 +468,6 @@ def write_shut_in_record(path, output_dir):
             "substeps": r["accepted_steps"], "newton": r["accepted_newton"],
             "retries": r["failed_attempts"], "retry_newton": None, "wall_ms": 1000 * r["wall_s"],
         })
-    stop = replay.get("stopped")
     directory = Path(output_dir)
     directory.mkdir(parents=True, exist_ok=True)
     record = {
@@ -478,11 +487,15 @@ def shut_in_series(path):
         data = json.load(f)
     if data.get("schema") == SHUT_IN_SCHEMA:
         weights = pore_volume_weights()
+        stop = data.get("stopped")
+        between = stop is not None and stop.get("on_report_boundary") is False
         series = {}
-        for r in data["reports"]:
+        for index, r in enumerate(data["reports"]):
+            if between and index == len(data["reports"]) - 1:
+                continue  # the stopping step, inside an interval: a stop, not a report
             k = on_interval(r["day"])
             if k is None:
-                continue
+                sys.exit(f"{path}: report at {r['day']} d is not on the 30.4375/6 d interval")
             p = r["pressure"]
             series[k] = {"day": r["day"], "mean_p_bar": sum(p) / len(p),
                          "pv_mean_p_bar": sum(x * w for x, w in zip(p, weights)) / sum(weights),
@@ -492,9 +505,9 @@ def shut_in_series(path):
         totals = data["totals"]
         work = (f"{totals['accepted_steps']:,} steps / {totals['failed_attempts']:,} failed / "
                 f"{totals['accepted_newton']:,} Newton, {totals['wall_s']:,.0f} s")
-        stop = data.get("stopped")
         stop = stop and {"day": stop["day"], "reason": stop["reason"],
-                         "water_cut": stop["producer_watercut"]}
+                         "water_cut": stop["producer_watercut"], "report": stop["interval"],
+                         "checked": "each accepted step"}
         failed = data.get("failed")
         return ("ResSim", data["settings"].get("max_dt_days"), series, stop, failed, work)
     if data.get("schema") != "ressim-spe5-reference/1":
@@ -506,7 +519,8 @@ def shut_in_series(path):
             sys.exit(f"{path}: report at {r['day']} d is not on the 30.4375/6 d interval")
         series[k] = r
     stop = data.get("stopped")
-    stop = stop and {"day": stop["day"], "reason": stop["reason"], "water_cut": stop["watercut"]}
+    stop = stop and {"day": stop["day"], "reason": stop["reason"], "water_cut": stop["watercut"],
+                     "report": on_interval(stop["day"]), "checked": "each report"}
     diags = [r.get("diagnostics") or {} for r in data["reports"]]
     work = (f"{sum(d.get('ministeps') or 0 for d in diags):,} ministeps / "
             f"{sum(d.get('failed_ministeps') or 0 for d in diags):,} failed / "
@@ -527,11 +541,18 @@ def shut_in_series(path):
 def shut_in_convergence(paths):
     labels = ("ResSim interval", "ResSim 0.5 d", "Jutul interval", "Jutul 0.5 d")
     runs = dict(zip(labels, (shut_in_series(p) for p in paths)))
-    print("| Run | Max dt (d) | Stop day | Stop reason | Water cut at stop | Work | Failed |")
-    print("|---|---|---|---|---|---|---|")
+    # ResSim checks the policy after every accepted step and JutulDarcy only at its reports, so
+    # their stop days are samples on different rules. The rule both share is the report: the
+    # report a stop is on, or the one ending the interval it falls in, brackets the crossing.
+    print("| Run | Max dt (d) | Policy checked | Stop day | Firing report (crossing bracket, d) "
+          "| Stop reason | Water cut at stop | Work | Failed |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for label, (_, cap, _, stop, failed, work) in runs.items():
-        stop_cells = (f"{stop['day']:.4f} | {stop['reason']} | {stop['water_cut']:.6f}"
-                      if stop else "— | never | —")
+        stop_cells = (f"{stop['checked']} | {stop['day']:.4f} | {stop['report']} "
+                      f"({(stop['report'] - 1) * SHUT_IN_INTERVAL:.4f}, "
+                      f"{stop['report'] * SHUT_IN_INTERVAL:.4f}] | {stop['reason']} "
+                      f"| {stop['water_cut']:.6f}"
+                      if stop else "— | — | — | never | —")
         print(f"| {label} | {'interval' if cap is None else f'{cap:g}'} | {stop_cells} | {work} "
               f"| {'no' if not failed else failed} |")
     quantities = (
@@ -544,7 +565,8 @@ def shut_in_convergence(paths):
     pairs = ((1, 0), (3, 2), (0, 2), (1, 3))
     print("\nWorst difference over the pair's shared reports through its earlier stop "
           "(day of the worst report):\n")
-    print("| Pair | Through day | " + " | ".join(q[0] for q in quantities) + " | Stop difference (d) |")
+    print("| Pair | Through day | " + " | ".join(q[0] for q in quantities)
+          + " | Firing report difference |")
     print("|---|---|" + "---|" * (len(quantities) + 1))
     for a, b in pairs:
         A, B = runs[labels[a]], runs[labels[b]]
@@ -568,7 +590,7 @@ def shut_in_convergence(paths):
             day = A[2][at]["day"]
             cells.append(f"{100 * worst:.2f}% ({day:.1f})" if relative else f"{worst:.3g} ({day:.1f})")
         print(f"| {labels[a]} vs {labels[b]} | {A[2][shared[-1]]['day']:.4f} | " + " | ".join(cells)
-              + f" | {A[3]['day'] - B[3]['day']:+.4f} |")
+              + f" | {A[3]['report'] - B[3]['report']:+d} |")
 
 
 def shut_in_peaks(paths):

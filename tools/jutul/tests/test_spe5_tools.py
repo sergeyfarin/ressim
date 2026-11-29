@@ -203,8 +203,10 @@ def shut_in_replay(days, stop_day=None, cap=None, failed=None):
         "cumulative_liquid_m3": 1.0, "cumulative_vapour_m3": 2.0, "cumulative_water_m3": 3.0,
         "accepted_steps": 1, "failed_attempts": 0, "accepted_newton": 4, "wall_s": 0.5,
     } for i, day in enumerate(days)]
-    stop = None if stop_day is None else {"day": stop_day, "reason": "watercut",
-                                          "producer_watercut": 0.85}
+    interval = None if stop_day is None else -int(-stop_day // INTERVAL - 1e-9)
+    stop = None if stop_day is None else {
+        "day": stop_day, "reason": "watercut", "producer_watercut": 0.85, "interval": interval,
+        "on_report_boundary": abs(stop_day - interval * INTERVAL) <= 1e-9}
     return {
         "schema": "ressim-spe5-shut-in/1",
         "settings": {"seed": "scratch", "interval_days": INTERVAL, "max_dt_days": cap,
@@ -242,6 +244,18 @@ class Spe5ShutInRecordTests(unittest.TestCase):
                                (100 * 6.096 + 110 * 9.144 + 120 * 15.24) / 30.48)
         self.assertAlmostEqual(last["surface"]["water_cut"], 0.2)
         self.assertEqual(record["wall_ms"], 1000.0)
+        self.assertEqual([r["scheduled"] for r in record["reports"]], [True, False])
+
+    def test_a_stop_just_before_a_report_keeps_the_replay_flag(self):
+        # 1e-5 d before report two is inside the comparator's old time tolerance there; the
+        # replay's own flag, not the time, says it is the stopping step.
+        day = 2 * INTERVAL - 1e-5
+        replay = shut_in_replay([INTERVAL, day], day)
+        self.assertFalse(replay["stopped"]["on_report_boundary"])
+        record = self.export(replay)
+        self.assertEqual([r["scheduled"] for r in record["reports"]], [True, False])
+        on_report = self.export(shut_in_replay([INTERVAL, 2 * INTERVAL], 2 * INTERVAL))
+        self.assertEqual([r["scheduled"] for r in on_report["reports"]], [True, True])
 
     def test_refuses_a_capped_or_failed_replay(self):
         with self.assertRaisesRegex(SystemExit, "max_dt_days"):
@@ -279,12 +293,18 @@ class Spe5ShutInConvergenceTests(unittest.TestCase):
             shut_in_replay(days + [3.5 * INTERVAL], 3.5 * INTERVAL),
             shut_in_replay(days, 3 * INTERVAL, cap=0.5),
             self.jutul(4, 4), self.jutul(3, 3)])
-        self.assertIn("| ResSim interval | interval | 17.7552 | watercut | 0.850000 |", out)
-        # ResSim interval vs Jutul interval: oil 10 vs 11 is 1/11, PV pressure 2.3 bar apart.
+        self.assertIn("| ResSim interval | interval | each accepted step | 17.7552 | 4 "
+                      "(15.2188, 20.2917] | watercut | 0.850000 |", out)
+        self.assertIn("| Jutul interval | interval | each report | 20.2917 | 4 (15.2188, 20.2917] |", out)
+        # ResSim interval vs Jutul interval: oil 10 vs 11 is 1/11, PV pressure 2.3 bar apart. The
+        # per-step ResSim stop inside report 4's interval and Jutul's report-4 stop are the same
+        # report on the rule both share, not 2.5 d apart.
         row = next(line for line in out.splitlines() if line.startswith("| ResSim interval vs Jutul interval"))
         self.assertIn("9.09%", row)
         self.assertIn("| 15.2188 |", row)
-        self.assertIn("-2.5365", row)
+        self.assertTrue(row.endswith("| +0 |"), row)
+        row = next(line for line in out.splitlines() if line.startswith("| ResSim 0.5 d vs ResSim interval"))
+        self.assertTrue(row.endswith("| -1 |"), row)
 
     def test_a_run_that_never_stopped_is_named(self):
         days = [k * INTERVAL for k in (1, 2)]
