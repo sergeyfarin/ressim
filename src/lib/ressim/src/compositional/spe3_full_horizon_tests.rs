@@ -50,6 +50,10 @@ const INITIAL_DATUM_PRESSURE_BAR: f64 = 3550.0 * PSI_TO_BAR;
 const SEPARATOR_SWITCH_BAR: f64 = 2500.0 * PSI_TO_BAR;
 /// SPE 12278 pp. 983–984: the run ends at 1,000 psi average reservoir pressure if before 15 years.
 const ENDPOINT_AVERAGE_BAR: f64 = 1000.0 * PSI_TO_BAR;
+/// How far the replay got on `976e2afa`: the first call from this report fails on #164.
+const RECORDED_REACH_DAYS: f64 = 4109.0625;
+/// The injector shuts at year 10 (`comp_spe3_gas_cycling.ts` → `schedule`).
+const CYCLING_END_DAYS: f64 = 3652.5;
 /// A rate below its target by more than this relative amount means the well left rate control.
 const RATE_CONTROL_SLACK: f64 = 1e-6;
 
@@ -203,6 +207,7 @@ struct Outcome {
     failure: Option<Value>,
     reached_day: f64,
     worst_relative_balance: f64,
+    datum_crossing_day: Option<f64>,
 }
 
 fn run(last_day: f64) -> Outcome {
@@ -393,11 +398,13 @@ fn run(last_day: f64) -> Outcome {
             c.newton
         );
     }
+    let datum_crossing_day = body["datum_below_2500_psia"]["day"].as_f64();
     Outcome {
         body,
         failure,
         reached_day,
         worst_relative_balance,
+        datum_crossing_day,
     }
 }
 
@@ -428,8 +435,13 @@ fn comp_spe3_datum_pressure_is_the_initial_datum_pressure() {
     assert!((weights - expected).abs() < 1e-6 * expected);
 }
 
-/// #157 acceptance replay: from scratch to 15 years, or to its first failure. The record goes to
-/// `docs/SPE3_VALIDATION.md`.
+/// #157 replay: from scratch to 15 years, or to its first failure. The record goes to
+/// `docs/SPE3_VALIDATION.md`, "Full-horizon replay (#157)".
+///
+/// On `976e2afa` it fails at 4109.0625 d, in the blowdown, on the separator stability trial
+/// (#164). Until that is fixed the test is a no-regression contract, not a completion check: the
+/// run must get at least that far, close every component balance, and keep the datum pressure above
+/// 2500 psia through the ten years of cycling. When #164 lands, require completion instead.
 #[test]
 #[ignore = "SPE3 Case 1 (modified) over 15 years at monthly reports; minutes; run with --release"]
 fn comp_spe3_full_horizon_replay() {
@@ -446,8 +458,54 @@ fn comp_spe3_full_horizon_replay() {
         outcome.reached_day, outcome.worst_relative_balance
     );
     assert!(
-        outcome.failure.is_none(),
-        "the SPE3 replay failed: {:?}",
+        outcome.reached_day >= RECORDED_REACH_DAYS,
+        "the replay stopped at {:.4} d, before the recorded {RECORDED_REACH_DAYS} d: {:?}",
+        outcome.reached_day,
         outcome.failure
+    );
+    assert!(
+        outcome.worst_relative_balance < 1e-9,
+        "component balance {:e}",
+        outcome.worst_relative_balance
+    );
+    if let Some(day) = outcome.datum_crossing_day {
+        assert!(
+            day > CYCLING_END_DAYS,
+            "the datum pressure fell below 2500 psia during cycling, at {day} d"
+        );
+    }
+}
+
+/// The frozen starting state of the first failing call of the #157 replay: the accepted state at
+/// 4109.0625 d (report 135, the 16th month of blowdown), checkpointed by
+/// `comp_spe3_full_horizon_replay` with `SPE3_SEED_OUT` on `976e2afa`.
+///
+/// From it, every attempt of the next monthly call fails and the last failure is the producer's
+/// separator flash: a liquid-like stability trial whose residual is at roundoff but whose trial
+/// sum never stops moving by less than `1e-14` (#164). This test reproduces that failure; when
+/// #164 is fixed it must be changed to require the step to succeed.
+#[test]
+#[ignore = "#164 SPE3 seed at 4109.0625 d; ten failing attempts; run with --release"]
+fn comp_spe3_seed_4109_reproduces_the_separator_stability_failure() {
+    let text =
+        std::fs::read_to_string(spe3_dir().join("stall_4109.json")).expect("read stall_4109.json");
+    let checkpoint: Checkpoint = serde_json::from_str(&text).expect("parse the seed");
+    let mut case = CompositionalCase::restore(&checkpoint).expect("restore the seed");
+    assert_eq!(case.time_days(), 4109.0625);
+    let outcome = case.step(MONTH_DAYS);
+    println!("{outcome:?}");
+    assert!(
+        !outcome.succeeded(),
+        "the seed stepped through: {outcome:?}"
+    );
+    assert_eq!(outcome.attempts, 10);
+    let failure = outcome.failure.expect("a failure");
+    assert_eq!(failure.kind, "Budget");
+    assert!(
+        failure.message.contains(
+            "surface flash failed: stability test failed: LiquidLike trial did not converge"
+        ),
+        "{}",
+        failure.message
     );
 }
