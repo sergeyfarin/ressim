@@ -183,6 +183,9 @@ pub struct NewtonReport {
     pub accepted_well_rates: Vec<Vec<f64>>,
     /// Each well's BHP at the accepted state, in the order the wells were given.
     pub accepted_well_bhp: Vec<f64>,
+    /// Whether each rate-controlled well ran at its BHP limit in the accepted solve, in the order
+    /// the wells were given. Always `false` for a BHP-controlled or shut-in well.
+    pub accepted_well_on_bhp_limit: Vec<bool>,
 }
 
 /// Convergence and iteration settings.
@@ -698,6 +701,7 @@ pub(crate) fn solve_newton_observed(
         linear_history: Vec::new(),
         accepted_well_rates: Vec::new(),
         accepted_well_bhp: Vec::new(),
+        accepted_well_on_bhp_limit: Vec::new(),
     };
     #[cfg(test)]
     {
@@ -801,6 +805,7 @@ pub(crate) fn solve_newton_observed(
             }
             report.accepted_well_rates = assembled.well_rates;
             report.accepted_well_bhp = assembled.well_bhp;
+            report.accepted_well_on_bhp_limit = assembled.well_on_bhp_limit;
             return (Ok(current), report);
         }
 

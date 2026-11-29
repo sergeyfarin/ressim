@@ -1160,6 +1160,13 @@ impl CompositionalCase {
         self.run.time_days()
     }
 
+    /// Whether each well ran at its BHP limit in the last accepted solve, in configuration order.
+    /// Reporting only, and not part of [`Snapshot`]: empty before the first accepted step and
+    /// after a restore.
+    pub(crate) fn well_on_bhp_limit(&self) -> &[bool] {
+        self.run.well_on_bhp_limit()
+    }
+
     /// Grid dimensions as `[nx, ny, nz]`. A uniform 1D column is `[cells, 1, 1]`.
     pub fn dimensions(&self) -> [usize; 3] {
         match &self.config.grid.box_grid {

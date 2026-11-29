@@ -155,6 +155,9 @@ pub struct CompositionalRun {
     /// Carried for reporting and restart evidence, not as a Newton initial guess: the solve starts
     /// from the control's own pressure interval so a retry and a fresh run follow the same path.
     well_bhp_bar: Vec<f64>,
+    /// Whether each well ran at its BHP limit in the last accepted solve. Reporting only, like
+    /// [`Self::well_bhp_bar`]; empty until a step with wells is accepted, and after a restore.
+    well_on_bhp_limit: Vec<bool>,
 }
 
 impl CompositionalRun {
@@ -171,6 +174,7 @@ impl CompositionalRun {
             cumulative_well_surface_volumes: None,
             cumulative_well_surface_production_volumes: None,
             well_bhp_bar: Vec::new(),
+            well_on_bhp_limit: Vec::new(),
         }
     }
 
@@ -278,6 +282,12 @@ impl CompositionalRun {
         &self.well_bhp_bar
     }
 
+    /// Whether each well ran at its BHP limit in the last accepted solve; empty until a well step is
+    /// accepted, and after a restore (checkpoints do not carry it).
+    pub fn well_on_bhp_limit(&self) -> &[bool] {
+        &self.well_on_bhp_limit
+    }
+
     /// Restore the accepted flowing BHPs from a checkpoint.
     ///
     /// Reporting-only: [`Self::step`] does not read this as an initial guess, so restoring an old
@@ -378,6 +388,7 @@ impl CompositionalRun {
                 Ok(accepted) => {
                     let accepted_well_rates = newton.accepted_well_rates.clone();
                     let accepted_well_bhp = newton.accepted_well_bhp.clone();
+                    let accepted_well_on_bhp_limit = newton.accepted_well_on_bhp_limit.clone();
                     report.attempts.push(AttemptReport {
                         dt_days: dt,
                         newton,
@@ -387,6 +398,7 @@ impl CompositionalRun {
                     self.state = accepted;
                     self.time_days += dt;
                     self.well_bhp_bar = accepted_well_bhp;
+                    self.well_on_bhp_limit = accepted_well_on_bhp_limit;
                     let width = sources.first().map_or(0, Vec::len);
                     if self.cumulative_source_moles.len() < width {
                         self.cumulative_source_moles.resize(width, 0.0);
