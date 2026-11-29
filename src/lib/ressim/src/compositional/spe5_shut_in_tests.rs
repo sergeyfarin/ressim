@@ -214,7 +214,12 @@ fn run(options: &Options) -> Outcome {
                 failure = Some(json!({
                     "interval": interval + 1, "day": outcome.time_days,
                     "attempts": outcome.attempts, "failure": format!("{:?}", outcome.failure),
+                    "interval_accepted_steps": counts.steps,
+                    "interval_failed_attempts": counts.failed_attempts,
                 }));
+                // The failing interval's accepted steps and attempts are work the run did; they
+                // count in the totals although the interval emits no report.
+                accumulate(&mut totals, &counts);
                 break 'intervals;
             }
             counts.steps += 1;
