@@ -20,11 +20,12 @@ The [milestone](https://github.com/sergeyfarin/ressim/milestone/1) has no open i
 
 ## 1. Scientific validation and closure
 
-Current execution order (reconciled 2026-11-02):
+Current execution order (reconciled 2026-11-29):
 
-1. [#52 — Run SPE5, then SPE3](https://github.com/sergeyfarin/ressim/issues/52), after their
-   enablers (§4a). C13 ([#29](https://github.com/sergeyfarin/ressim/issues/29)) is complete: chart
-   sourcing shipped in `1490f34`, per-cell composition views after it.
+1. [#52 — Run SPE5, then SPE3](https://github.com/sergeyfarin/ressim/issues/52), in the order of
+   §4a. The engine enablers are closed; what remains is the published-stop run, references, bands,
+   a browser budget and native/WASM parity. C13 ([#29](https://github.com/sergeyfarin/ressim/issues/29))
+   is complete: chart sourcing shipped in `1490f34`, per-cell composition views after it.
 2. [#56 — Benchmark signals](https://github.com/sergeyfarin/ressim/issues/56): act on what the
    nightly run flags against the re-baselined records in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
    Its one tracked same-model gap is [#104](https://github.com/sergeyfarin/ressim/issues/104)
@@ -39,8 +40,9 @@ pressure weights (`3c2686e`). The registry entries are FIM-NEWTON-GAP-001 to 003
 
 [#12](https://github.com/sergeyfarin/ressim/issues/12) now owns only a second SPE-style black-oil case,
 blocked on schedules (#17) and multi-well product support (#16); its immediately actionable
-validation items are complete. [#22](https://github.com/sergeyfarin/ressim/issues/22) owns remaining
-harness/seam work, including compositional scorecard integration and roundoff-sensitive bands.
+validation items are complete. [#22](https://github.com/sergeyfarin/ressim/issues/22) closed on
+2026-10-31: compositional cases share the run record and the scorecard
+(`docs/OPEN_ITEMS_2026-09-21.md`). The SPE5 and SPE3 scorecard rows are items on #52.
 
 [#58](https://github.com/sergeyfarin/ressim/issues/58) is resolved by replacing the unsupported
 coarse-pair and exponential-history assertions with bounded, gated conservation/refinement and
@@ -103,24 +105,37 @@ and C13's product integration is complete (#29). Next:
 - [#52 — Run SPE5, then SPE3](https://github.com/sergeyfarin/ressim/issues/52). Its first enablers,
   [#45](https://github.com/sergeyfarin/ressim/issues/45)–[#51](https://github.com/sergeyfarin/ressim/issues/51)
   (components, immiscible water, 3-D and gravity, rate control, a sparse linear route, schedules,
-  SPE3 characterization), are closed, and both payloads are authored but withheld from the picker.
-  The current from-scratch SPE5 run completes month 217 and stalls in month 218
-  ([#116](https://github.com/sergeyfarin/ressim/issues/116), `docs/SPE5_VALIDATION.md`).
-  SPE5 order from here:
-  1. [#95 — Compositional well surface volumes](https://github.com/sergeyfarin/ressim/issues/95) is complete.
-  2. [#98 — Termination policies in the compositional run loop](https://github.com/sergeyfarin/ressim/issues/98)
-     is implemented. The monthly ResSim run still needs to demonstrate the GOR 10 Mscf/STB or
-     WOR 5 shut-in.
-  3. The committed `opm/compositional/spe5/reference.json` records JutulDarcy's month-207 shut-in.
-     The shared comparator covers the trajectory through that report. The scorecard row still
-     needs agreed coverage and bands.
-  4. Published Killough–Kossack curves and oil-rate/GOR/pressure bands against both references
-  5. Remove `comp_spe5_wag` from `WITHHELD_SCENARIOS`, with the browser/memory check
+  SPE3 characterization) and surface volumes ([#95](https://github.com/sergeyfarin/ressim/issues/95))
+  are closed, and both payloads are authored but withheld from the picker.
 
-  SPE3 additionally needs [#96 — Switchable separator train](https://github.com/sergeyfarin/ressim/issues/96),
-  [#97 — Produced-gas recycling](https://github.com/sergeyfarin/ressim/issues/97) and its own 3-D
-  JutulDarcy reference. [#88 — Checkpoints keep the cumulative ledgers](https://github.com/sergeyfarin/ressim/issues/88)
-  affects resumed runs only, not from-scratch scoring.
+  **Re-planned 2026-11-29: the month-218 stall is off SPE5's critical path.** The published Case 1
+  stops at WOR 5 / GOR 10, which JutulDarcy reaches at month 207. Every ResSim failure measured so
+  far is later: monthly steps at month 218, the 5 d cap at month 216, the 0.5 d cap at month 212
+  (`docs/SPE5_VALIDATION.md`). Bands use a matched sub-monthly resolution, because at monthly steps
+  both simulators are 24–33% from their own 0.5 d runs in oil rate, and at matched caps they agree
+  to within 1.0%. SPE5 order from here:
+  1. [#154 — Run Case 1 to its shut-in at a sub-monthly interval](https://github.com/sergeyfarin/ressim/issues/154),
+     with a matched-interval JutulDarcy reference. It closes
+     [#98](https://github.com/sergeyfarin/ressim/issues/98), whose policy is already implemented.
+  2. The scorecard row and oil-rate/GOR/pressure bands against that reference, through the earlier
+     stop.
+  3. Published Killough–Kossack compositional participants' curves, digitized, with bands.
+  4. [#155 — Browser runtime budget](https://github.com/sergeyfarin/ressim/issues/155), with SPE5
+     measured on WASM. #52 accepts on time as well as memory.
+  5. [#156 — Compositional native/WASM execution parity](https://github.com/sergeyfarin/ressim/issues/156).
+  6. Remove `comp_spe5_wag` from `WITHHELD_SCENARIOS`.
+
+  [#116](https://github.com/sergeyfarin/ressim/issues/116) (the 20-year no-stop horizon through the
+  month-218 crossing) continues as P3 research.
+
+  SPE3 starts with [#157 — a full-horizon native replay of the authored payload](https://github.com/sergeyfarin/ressim/issues/157).
+  That replay has never been run. It shows whether SPE3 meets a #116-class wall near its dew point,
+  and whether its pressure crosses the 2500 psia separator rule. That decides how much of
+  [#96 — Switchable separator train](https://github.com/sergeyfarin/ressim/issues/96) the first
+  offered case needs. SPE3 then needs
+  [#97 — Produced-gas recycling](https://github.com/sergeyfarin/ressim/issues/97), or an owner
+  decision to offer the labelled modified fixed-recycle case first. After that come its own 3-D
+  JutulDarcy reference, #155's budget and #156's parity.
 
 ## 4b. Agent interface (after §1)
 

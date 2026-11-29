@@ -9,7 +9,13 @@ differs from the OPM deck implementation, and what still blocks offering it.
 payload and is withheld from the picker. The independent JutulDarcy 0.3.7 compositional reference
 for the same payload is committed at `opm/compositional/spe5/reference.json` (240 monthly reports,
 7305 d) and recorded below. No UI overlay or scorecard row uses it yet; the scenario stays withheld
-until the comparator and published-curve work in the reference plan lands.
+until the comparator and published-curve work in the reference plan lands. Since 2026-11-29 the
+path to offering it runs through
+[#154](https://github.com/sergeyfarin/ressim/issues/154), not #116. #154 runs Case 1 to its
+published shut-in at a sub-monthly interval, against a matched-interval JutulDarcy reference,
+because every ResSim failure measured so far comes after month 207. Browser runtime is
+[#155](https://github.com/sergeyfarin/ressim/issues/155) and native/WASM parity
+[#156](https://github.com/sergeyfarin/ressim/issues/156).
 
 [#93](https://github.com/sergeyfarin/ressim/issues/93) — the **6114.808 d** stall — was a
 near-critical stability-tolerance defect in the flash, fixed below.

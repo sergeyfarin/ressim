@@ -83,7 +83,11 @@ Deliberately not done:
 
 - **`CompositionalSimulator` is not bound.** `comp_co2_1d` (7 runs) is the only catalog scenario
   on it, and `scripts/validate-compositional.sh` owns its native check. Binding a second engine
-  class is its own piece of work, with no consumer asking for it yet.
+  class is its own piece of work, with no consumer asking for it yet. **Superseded 2026-11-29:**
+  SPE5 and SPE3 (#52) are now that consumer. Their late-life results depend on Float64 evaluation
+  near critical points, and no gate executes compositional code on WASM (`validate-compositional.sh
+  wasm` is compile-only). Execution parity is now
+  [#156](https://github.com/sergeyfarin/ressim/issues/156).
 - **The eight FIM experiment toggles are not bound** (`setFimOpmAlignedNonlinear`,
   `setFimNestedWellSolve`, `setFimTrueFgmres`, `setFimFlowLifecycle`, `setFimFlowResvInjector`,
   `setFimOpmEndpointRelperm`, `setFimCoreyTablePoints`, `setFimOpmWaterHeavySwof`). No catalog
