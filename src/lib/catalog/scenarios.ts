@@ -783,12 +783,12 @@ const SOURCE_SCENARIOS: Scenario[] = [
  * source compositional curves (#29).
  */
 const WITHHELD_SCENARIOS: Scenario[] = [
-    // #52: the payloads are authored and tested. SPE5's monthly path never reaches its declared
-    // GOR/WOR shut-in and fails in month 218 (#116). #154 runs it to the stop at a sub-monthly
-    // interval. Its JutulDarcy reference is committed, but it has no scorecard bands, published
-    // curves, browser budget (#155) or native/WASM parity (#156) yet. SPE3's full horizon has never
-    // been run (#157), and it still needs #96, #97 and a 3-D reference. Shipping either now would
-    // offer a benchmark whose comparison does not exist yet.
+    // #52: the payloads are authored and tested. SPE5 runs to its published shut-in at a
+    // sub-monthly interval against a matched JutulDarcy reference (#154), but it has no scorecard
+    // bands, published curves, browser budget (#155) or native/WASM parity (#156) yet. SPE3's
+    // full-horizon replay fails in its blowdown at 4109 d (#157, #164), and it still needs #96,
+    // #97 and a 3-D reference. Shipping either now would offer a benchmark whose comparison does
+    // not exist yet.
     comp_spe5_wag,
     comp_spe3_gas_cycling,
 ];

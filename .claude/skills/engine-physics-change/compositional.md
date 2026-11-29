@@ -65,6 +65,7 @@ bash scripts/validate-compositional.sh refinement # C12 timestep and grid refine
 The header of `scripts/validate-compositional.sh` describes every mode. Run `all` before touching
 the well model, the flux or the timestep lifecycle. The long SPE5 and SPE3 replays are
 `#[ignore]`d and run with `--release ... -- --ignored`; the exact commands are under *Reproducer
-and gates* in `docs/SPE5_VALIDATION.md`. A change that touches code shared with black-oil
+and gates* in `docs/SPE5_VALIDATION.md` and *Full-horizon replay (#157)* in
+`docs/SPE3_VALIDATION.md`. A change that touches code shared with black-oil
 (`schedule.rs`, `solvers/`, `math.rs`, `ad.rs`) also runs the black-oil gates from the
 `ressim-validation` skill.
