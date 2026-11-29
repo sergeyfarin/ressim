@@ -9,7 +9,13 @@ differs from the OPM deck implementation, and what still blocks offering it.
 payload and is withheld from the picker. The independent JutulDarcy 0.3.7 compositional reference
 for the same payload is committed at `opm/compositional/spe5/reference.json` (240 monthly reports,
 7305 d) and recorded below. No UI overlay or scorecard row uses it yet; the scenario stays withheld
-until the comparator and published-curve work in the reference plan lands.
+until the comparator and published-curve work in the reference plan lands. Since 2026-11-29 the
+path to offering it runs through
+[#154](https://github.com/sergeyfarin/ressim/issues/154), not #116. #154 runs Case 1 to its
+published shut-in at a sub-monthly interval, against a matched-interval JutulDarcy reference,
+because every ResSim failure measured so far comes after month 207. Browser runtime is
+[#155](https://github.com/sergeyfarin/ressim/issues/155) and native/WASM parity
+[#156](https://github.com/sergeyfarin/ressim/issues/156).
 
 [#93](https://github.com/sergeyfarin/ressim/issues/93) — the **6114.808 d** stall — was a
 near-critical stability-tolerance defect in the flash, fixed below.
@@ -83,7 +89,11 @@ snapshot interval, and the batch ends through the normal `completed` path with t
 in its summary rather than as a solver failure. The run record keeps the completed step count and
 the termination summary, so the stopping report is part of the result, not only a UI warning. The
 stop ends the whole batch rather than shutting in only the producer; SPE5 has one producer, so its
-producer curves are unchanged, but injection and pressure history stop at that report.
+producer curves are unchanged, but injection and pressure history stop at that report. The check
+runs once per requested interval, after the interval completes, not after each accepted engine
+step inside it. A crossing on an intermediate halved step can therefore be missed, or lost when a
+later step in the same interval fails.
+[#154](https://github.com/sergeyfarin/ressim/issues/154) moves the check to every accepted step.
 
 **ResSim has not reached the stop on a monthly report; the independent reference has.** The
 from-scratch ResSim replay reaches month 217 at **6604.938 d** and fails month 218 at
@@ -96,8 +106,10 @@ JutulDarcy first crosses the water-cut limit at month 207 (**6300.5625 d**) with
 **0.839027** and GOR **973.06 m³/m³**. ResSim reports water cut **0.827546** and reaches neither
 limit by that report. The shared Case 1 comparison ends at month 207. In the unrestricted stall
 replays, the month-208 water cuts are **0.848665** in JutulDarcy and **0.830951** in ResSim.
-The monthly ResSim trajectory still needs an end-to-end shut-in check for #98, tracked with the
-solver stall in #116.
+The end-to-end shut-in check for #98 is now
+[#154](https://github.com/sergeyfarin/ressim/issues/154), not #116. #154 is a sub-monthly run to
+the stop, with per-accepted-step evaluation and a matched-interval JutulDarcy fixture, so both
+stops are compared.
 
 The stop is scenario metadata, not part of `case.json`, so the native replays and the committed
 JutulDarcy reference run without it. A comparison must either apply the same stop or truncate both
@@ -1340,10 +1352,24 @@ Before any of these is proposed for approval, the evaluation must include:
   excludes this diagnostic until the reference coverage, pressure averaging convention, shut-in
   agreement and acceptance bands are settled. The fixture supplies spatial samples for cell 33,
   so it supports a local comparison. Whole-grid scoring would need a per-cell reference export.
-3. State the oil-rate, GOR and average-pressure bands against JutulDarcy and the published
-  **compositional** participants' curves. Digitize those curves under the SPE1 precedent
-  (`publishedReferenceSeries`); do not hand-copy a number from prose.
-4. Only then move `comp_spe5_wag` out of `WITHHELD_SCENARIOS`.
+3. Run Case 1 to its shut-in at a sub-monthly interval, with the policy checked after every
+  accepted step, against a separate sub-monthly JutulDarcy fixture. Compare each simulator's
+  independently detected stop time and reason
+  ([#154](https://github.com/sergeyfarin/ressim/issues/154)). Report average pressure
+  pore-volume weighted on both sides. Both sides currently use an arithmetic cell mean, which
+  differs on the 20/30/50 ft layers.
+4. State bands against the JutulDarcy fixture for oil rate, GOR, pore-volume-weighted pressure and
+  the stop time, through the earlier stop.
+5. State bands against the published **compositional** participants' Scenario One curves, on the
+  quantities they plot. Killough & Kossack (SPE 16000) Figure 9 plots cumulative oil production,
+  and Figure 12 plots pore-volume-weighted average reservoir pressure. Oil rate is not a published
+  comparison. Digitize those curves under the SPE1 precedent (`publishedReferenceSeries`); do not
+  hand-copy a number from prose.
+6. Meet the release gates: the browser runtime and peak-memory budget, measured through the
+  production worker in a named browser
+  ([#155](https://github.com/sergeyfarin/ressim/issues/155)), and compositional native/WASM
+  execution parity ([#156](https://github.com/sergeyfarin/ressim/issues/156)).
+7. Only then move `comp_spe5_wag` out of `WITHHELD_SCENARIOS`.
 
 ## Reproducer and gates
 
