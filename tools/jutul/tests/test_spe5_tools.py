@@ -6,6 +6,7 @@ import contextlib
 import copy
 import io
 import json
+import math
 import os
 import sys
 import tempfile
@@ -203,10 +204,15 @@ def shut_in_replay(days, stop_day=None, cap=None, failed=None):
         "cumulative_liquid_m3": 1.0, "cumulative_vapour_m3": 2.0, "cumulative_water_m3": 3.0,
         "accepted_steps": 1, "failed_attempts": 0, "accepted_newton": 4, "wall_s": 0.5,
     } for i, day in enumerate(days)]
-    interval = None if stop_day is None else -int(-stop_day // INTERVAL - 1e-9)
-    stop = None if stop_day is None else {
-        "day": stop_day, "reason": "watercut", "producer_watercut": 0.85, "interval": interval,
-        "on_report_boundary": abs(stop_day - interval * INTERVAL) <= 1e-9}
+    stop = None
+    if stop_day is not None:
+        # The replay's own boundary tolerance, `INTERVAL_DAYS * 1e-9`; off it, the stop belongs
+        # to the interval that ends at the next report.
+        nearest = round(stop_day / INTERVAL)
+        on_boundary = abs(stop_day - nearest * INTERVAL) <= INTERVAL * 1e-9
+        stop = {"day": stop_day, "reason": "watercut", "producer_watercut": 0.85,
+                "interval": nearest if on_boundary else math.ceil(stop_day / INTERVAL),
+                "on_report_boundary": on_boundary}
     return {
         "schema": "ressim-spe5-shut-in/1",
         "settings": {"seed": "scratch", "interval_days": INTERVAL, "max_dt_days": cap,
@@ -305,6 +311,19 @@ class Spe5ShutInConvergenceTests(unittest.TestCase):
         self.assertTrue(row.endswith("| +0 |"), row)
         row = next(line for line in out.splitlines() if line.startswith("| ResSim 0.5 d vs ResSim interval"))
         self.assertTrue(row.endswith("| -1 |"), row)
+
+    def test_clock_roundoff_on_a_shared_report_stop_is_that_report(self):
+        for offset in (-3e-9, 3e-9):
+            with self.subTest(offset=offset):
+                days = [INTERVAL, 2 * INTERVAL, 3 * INTERVAL + offset]
+                replay = shut_in_replay(days, days[-1])
+                self.assertTrue(replay["stopped"]["on_report_boundary"])
+                out = self.run_tool([replay, shut_in_replay(days, days[-1], cap=0.5),
+                                     self.jutul(3, 3), self.jutul(3, 3)])
+                row = next(line for line in out.splitlines()
+                           if line.startswith("| ResSim interval vs Jutul interval"))
+                self.assertRegex(row, r"^\| ResSim interval vs Jutul interval \| 15\.218[78] \|")
+                self.assertTrue(row.endswith("| +0 |"), row)
 
     def test_a_run_that_never_stopped_is_named(self):
         days = [k * INTERVAL for k in (1, 2)]

@@ -586,7 +586,7 @@ def spe5_window_errors(case: str, path: Path, reports: list[dict], window: list[
         np.abs(a - b), scale, out=np.zeros_like(scale), where=scale > 0)
     differences["producer_gor_relative"] = spe5_relative_gor(
         [spe5_ressim_gor(report) for report in reports],
-        [report["producer_gor_m3_m3"] for report in window], case)
+        [spe5_reference_gor(report) for report in window], case)
     return cells, ref_cells, differences
 
 
@@ -603,6 +603,21 @@ def spe5_ressim_gor(report: dict) -> float | None:
     if liquid > 0:
         return vapour / liquid
     return float("inf") if vapour > 0 else None
+
+
+def spe5_reference_gor(report: dict) -> float | None:
+    """JutulDarcy's producer GOR (m3/m3) on ResSim's zero-liquid convention.
+
+    The generator floors the oil rate at 1e-14 m3/s, so a gas-only report carries a large finite
+    ratio where ResSim's is unbounded; scored as stored, identical rates would differ by 100%.
+    With no oil the ratio is unbounded when gas flows and undefined when nothing does. Otherwise
+    it is the stored ratio, computed in SI units (rederiving it from the m3/day rates would move
+    its last bits).
+    """
+    oil, gas = report.get("producer_oil_m3_day"), report.get("producer_gas_m3_day")
+    if oil is not None and gas is not None and oil <= 0:
+        return float("inf") if gas > 0 else None
+    return report["producer_gor_m3_m3"]
 
 
 def spe5_relative_gor(actual: list, expected: list, case: str) -> np.ndarray:
@@ -662,8 +677,8 @@ def compare_spe5_shut_in(entry: dict, ressim_dir: Path) -> dict:
     limits = {"gor": reference["gor_limit_m3_m3"], "watercut": reference["watercut_limit"]}
 
     reference_stop = spe5_first_stop(
-        reference_reports, limits, lambda r: r["day"],
-        lambda r: r["producer_gor_m3_m3"], lambda r: r["producer_watercut"])
+        reference_reports, limits, lambda r: r["day"], spe5_reference_gor,
+        lambda r: r["producer_watercut"])
     if reference_stop is not None:
         reference_stop["report"] = reference_stop.pop("index") + 1
     if reference_stop is None:
@@ -701,16 +716,26 @@ def compare_spe5_shut_in(entry: dict, ressim_dir: Path) -> dict:
                          f"{ressim_stop['day']} d / {ressim_stop['reason']}")
     index = ressim_stop.pop("index")
     ressim_stop["on_report_time"] = run_reports[index]["scheduled"]
+    if not ressim_stop["on_report_time"]:
+        last = len(scheduled) * SPE5_INTERVAL_DAYS
+        if not last < ressim_stop["day"] < last + SPE5_INTERVAL_DAYS:
+            raise SystemExit(f"{case}: the stop at {ressim_stop['day']:.4f} d is not in the interval "
+                             f"after the last report ({last:.4f} d); reports are missing")
     # Every earlier report is scheduled, so this is the report the stop is on or, between
     # reports, the one that ends the interval it falls in.
     ressim_stop["report"] = index + 1
 
-    through = min(ressim_stop["day"], reference_stop["day"])
-    window = [r for r in reference_reports if r["day"] <= through + 1e-9]
-    reports = [r for r in scheduled if r["t"] <= through + 1e-9]
-    if len(reports) < len(window):
-        raise SystemExit(f"{case}: ResSim has {len(reports)} reports through day {through:.4f}, "
-                         f"the reference {len(window)}")
+    # The trajectory runs through the earlier stop by report number, never by comparing stop
+    # times: the replay's report-boundary tolerance lets a stop on a report sit a few 1e-9 d either
+    # side of the reference's time. A stop between reports ends ResSim's trajectory at the report
+    # before it; the raw stop days are kept for the stop comparison alone.
+    ressim_through = ressim_stop["report"] - (0 if ressim_stop["on_report_time"] else 1)
+    count = min(ressim_through, reference_stop["report"])
+    if len(scheduled) < count:
+        raise SystemExit(f"{case}: ResSim has {len(scheduled)} reports, the earlier stop needs "
+                         f"{count} (through day {reference_reports[count - 1]['day']:.4f})")
+    window = reference_reports[:count]
+    reports = scheduled[:count]
     check_comp_report_times(case, reports, [r["day"] for r in window])
 
     entry = {

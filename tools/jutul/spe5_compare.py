@@ -507,7 +507,7 @@ def shut_in_series(path):
                 f"{totals['accepted_newton']:,} Newton, {totals['wall_s']:,.0f} s")
         stop = stop and {"day": stop["day"], "reason": stop["reason"],
                          "water_cut": stop["producer_watercut"], "report": stop["interval"],
-                         "checked": "each accepted step"}
+                         "on_report": not between, "checked": "each accepted step"}
         failed = data.get("failed")
         return ("ResSim", data["settings"].get("max_dt_days"), series, stop, failed, work)
     if data.get("schema") != "ressim-spe5-reference/1":
@@ -520,7 +520,8 @@ def shut_in_series(path):
         series[k] = r
     stop = data.get("stopped")
     stop = stop and {"day": stop["day"], "reason": stop["reason"], "water_cut": stop["watercut"],
-                     "report": on_interval(stop["day"]), "checked": "each report"}
+                     "report": on_interval(stop["day"]), "on_report": True,
+                     "checked": "each report"}
     diags = [r.get("diagnostics") or {} for r in data["reports"]]
     work = (f"{sum(d.get('ministeps') or 0 for d in diags):,} ministeps / "
             f"{sum(d.get('failed_ministeps') or 0 for d in diags):,} failed / "
@@ -574,12 +575,12 @@ def shut_in_convergence(paths):
             print(f"| {labels[a]} vs {labels[b]} | — | " + " | ".join("—" for _ in quantities)
                   + " | a run never stopped |")
             continue
-        through = min(A[3]["day"], B[3]["day"])
-        shared = sorted(k for k in set(A[2]) & set(B[2]) if A[2][k]["day"] <= through + 1e-9)
-        # Every report time up to the earlier stop, which may itself fall between reports.
-        last = int(through / SHUT_IN_INTERVAL + 1e-9)
-        if not shared or shared != list(range(1, last + 1)):
-            sys.exit(f"{labels[a]} / {labels[b]}: reports through day {through:.4f} are not all shared")
+        # Every report through the earlier stop, by report number: a stop between reports ends at
+        # the report before it, and stop times a few 1e-9 d apart on one report are that report.
+        last = min(stop["report"] - (0 if stop["on_report"] else 1) for stop in (A[3], B[3]))
+        shared = list(range(1, last + 1))
+        if not shared or any(k not in A[2] or k not in B[2] for k in shared):
+            sys.exit(f"{labels[a]} / {labels[b]}: reports 1-{last} are not all shared")
         cells = []
         for _, key, relative in quantities:
             values = [(A[2][k].get(key), B[2][k].get(key), k) for k in shared]
