@@ -203,7 +203,7 @@ bash tools/opm_compositional/generate.sh --check  # verify the committed fixture
 | Harness | `tools/opm_compositional/ptflash_harness.cpp`, `two_component_fluid_system.hh`, `spe5_fluid_system.hh` |
 | Fixture | `opm/compositional/ptflash_fixtures.json` |
 | Provenance | `opm/compositional/manifest.json` — compiler, package versions, sha256, source commit |
-| Packages | `libopm-common-dev` / `libopm-simulators-dev` 2026.04-1~resolute, `libdune-common-dev` 2.11.0-1 |
+| OPM | `release/2026.04/final`, self-built into a private prefix since #166 (opm-common `0ea62974`); the `2026.04-1~resolute` packages before. `libdune-common-dev` 2.11.0-1 |
 | Compiler | `g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0` on Ubuntu 26.04, `-std=c++20` (C++17 does not compile) |
 
 **Re-baselined 2026-10-29** from Ubuntu 24.04 / g++ 13.3 / `2026.04-1~noble` to the environment
@@ -424,11 +424,11 @@ bash tools/opm_compositional/build-flowexp-comp.sh
 | --- | --- |
 | Executable | `flowexp_comp` — **not** `flow_comp`, which is what the plan guessed |
 | Source | `OPM/opm-simulators`, tag `release/2026.04/final`, commit `b82f21dba405286c4c4446614dd3bf9cdebf7a2c` |
-| Why that tag | it matches the installed `libopm-common-dev` / `libopm-simulators-dev` 2026.04 packages the headers come from |
+| Why that tag | it is the release every committed fixture was generated with. Since #166 opm-common and opm-grid are built from the same tag (`0ea62974`, `d6a1a35c`) into a private prefix, because the packages moved to 2026.10, whose compositional simulator OPM presents as a technology preview. Evaluating `master` is #167 |
 | Configure | `-DCMAKE_BUILD_TYPE=Release -DOPM_COMPILE_COMPONENTS="2;3" -DOPM_ENABLE_PYTHON=OFF -DBUILD_TESTING=OFF` |
-| Built with | `g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0` on Ubuntu 26.04 against the `2026.04-1~resolute` packages, rebuilt 2026-10-29 (g++ 13.3 / `~noble` before); every fixture it produces reproduced byte for byte except `1d_comp/refined/n020`, which moved in the eighth significant digit |
+| Built with | `g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0` on Ubuntu 26.04 against the self-built static 2026.04 opm-common and opm-grid (#166, 2026-11-29; every fixture reproduced byte for byte). Before that, against the `2026.04-1~resolute` packages, rebuilt 2026-10-29 (g++ 13.3 / `~noble` before), when `1d_comp/refined/n020` moved in the eighth significant digit |
 | Build-tree patches | three, all recorded in the script, none changing OPM behaviour: two unconditional CMake hooks that assume a full build, and two test targets that link `Boost::unit_test_framework`, which is not installed |
-| Location | outside the repository (`../ressim-opm-build/`), since it is ~1 GB of build tree |
+| Location | outside the repository (`../ressim-opm-build/`, ~1 GB of sources and build trees; the build takes ~18 min on eight cores) |
 
 **It runs.** `OPM/opm-tests`'s `compositional/1D_COMP.DATA` — a five-cell 1D CO2 flood in CO2 /
 methane / decane, which is ResSim's own V1 fluid — completes 28 report steps in 0.2 s and writes

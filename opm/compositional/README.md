@@ -116,13 +116,29 @@ and the `flowexp_comp` trajectories — was last regenerated or re-verified in t
 | --- | --- |
 | OS | Ubuntu 26.04.1 LTS (`resolute`) |
 | Compiler | `g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0`, `-std=c++20` |
-| OPM packages | `libopm-common-dev`, `libopm-simulators-dev`, `libopm-grid-dev` `2026.04-1~resolute`, from the OPM PPA |
-| Dune | `libdune-common-dev` `2.11.0-1` (Ubuntu's own; no `~noble` suffix any more) |
-| `flowexp_comp` | rebuilt by `build-flowexp-comp.sh` from the same pinned `release/2026.04/final` (`b82f21d`), with the compiler above |
+| OPM | **self-built** `release/2026.04/final` by `tools/opm_compositional/build-flowexp-comp.sh` (#166): opm-common `0ea62974`, opm-grid `d6a1a35c`, opm-simulators `b82f21db`, pinned in `tools/opm_compositional/opm-env.sh`, installed as static libraries into `../ressim-opm-build/install-2026.04` |
+| Dune | `libdune-common-dev` `2.11.0-1` (Ubuntu's own) |
+| `flowexp_comp` | built against that prefix with the compiler above; it loads no OPM shared library |
 
-The OPM release did not change: `2026.04` on both sides. The packaging (`~noble` → `~resolute`),
-Dune (`2.11.0-1~noble` → `2.11.0-1`) and the compiler (g++ 13.3 → 15.2) did. `manifest.json` and
-`spe3/manifest.json` record the same versions per generation.
+The system's OPM packages are not used for any of these fixtures. They follow the current OPM release
+for black-oil `flow` (2026.10 since 2026-11-29), and OPM presents 2026.10's compositional simulator as
+a limited technology preview. `manifest.json` and `spe3/manifest.json` record the OPM source per
+generation.
+
+### Self-built OPM 2026.04, 2026-11-29 (#166)
+
+An apt upgrade on 2026-11-29 moved the OPM packages from `2026.04-1~resolute` to `2026.10-1~resolute`.
+That removed the 2026.04 libraries the package-linked `flowexp_comp` was linked against
+(`libopmgrid.so.2026.04 => not found`) and the `ThreeComponentFluidSystem.hh` header the C0 harness
+includes, and 2026.04 is no longer installable from the PPA. All three OPM modules are now built from
+source at the pinned 2026.04 final commits, and every script sources `opm-env.sh`, so the harnesses,
+`flowexp_comp`, `convertECL` and `summary` all come from the private prefix.
+
+With the 2026.10 packages still installed, `bash scripts/validate-compositional.sh all` passes and
+**every fixture reproduced byte for byte**: `ptflash_fixtures.json`, `spe3/ptflash.json`, all nine
+`flowexp_comp` trajectories (including `1d_comp/refined/n020`, which moved in the eighth digit on
+2026-10-29), and the convergence census. `deck-probe.sh` prints the block recorded in
+`docs/COMPOSITIONAL_C12_FORENSICS.md` unchanged. Only the two manifests' OPM field changed.
 
 ### Re-baseline of 2026-10-29
 
@@ -150,4 +166,5 @@ byte. `water_injection/` is a JutulDarcy reference and was not affected.
 
 Not re-run: the black-oil `flow` references under `../reference-decks/`. `libopm-simulators-bin`
 (which ships `/usr/bin/flow`) was not reinstalled by the upgrade, so their manifests still name
-`flow 2026.04 (Ubuntu 2026.04-1~noble)`, which is what produced them.
+`flow 2026.04 (Ubuntu 2026.04-1~noble)`, which is what produced them. Their move to the packaged
+2026.10 is #166's Part A.
