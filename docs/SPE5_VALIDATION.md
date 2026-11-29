@@ -164,7 +164,7 @@ resolution is the interval on both sides. The shared comparator
 
 ```text
 spe5_shut_in diagnostic over 1239 reports every 5.072917 d through day 6285.3438, the earlier stop. Field differences are for cell 33 (zero-based).
-JutulDarcy: water-cut shut-in at day 6285.3438 (water cut 0.835320, GOR 1083.9 m3/m3). ResSim: water-cut shut-in at day 6285.3438 (water cut 0.834492, GOR 1078.0 m3/m3). ResSim - JutulDarcy = +0.0000 d; same condition.
+JutulDarcy: water-cut shut-in at day 6285.3438, report 1239 (water cut 0.835320, GOR 1083.9 m3/m3). ResSim: water-cut shut-in at day 6285.3438, report 1239 (water cut 0.834492, GOR 1078.0 m3/m3). ResSim - JutulDarcy = +0.0000 d, +0 reports; same condition.
 Worst differences vs JutulDarcy: mean pressure 0.1726 bar, pore-volume-weighted pressure 0.1726 bar, producer oil rate 2.00%, GOR 0.86%, water cut 0.00216 absolute.
 ```
 
@@ -212,39 +212,51 @@ Peak change between successive runs with a peak: +0.0060, +0.0015; limit 5/6 = 0
   indicative only.
 
 **Time-step error at the stop.** ResSim and JutulDarcy at a 0.5 d cap, reporting at the same
-interval, to their stops; printed by `spe5_compare.py --shut-in-convergence`:
+interval, to their stops; printed by `spe5_compare.py --shut-in-convergence`. The two simulators
+sample the policy on different rules: ResSim after every accepted step, JutulDarcy only at its
+reports. So stops are compared on the rule they share, the *firing report*: the report a stop is
+on, or the one ending the interval it falls in. Its interval brackets the crossing.
 
-| Run | Max dt (d) | Stop day | Stop reason | Water cut at stop | Work | Failed |
-|---|---|---|---|---|---|---|
-| ResSim interval | interval | 6285.3438 | watercut | 0.834492 | 1,243 steps / 4 failed / 6,263 Newton, 846 s | no |
-| ResSim 0.5 d | 0.5 | 6280.1979 | watercut | 0.834137 | 13,622 steps / 19 failed / 66,553 Newton, 9,231 s | no |
-| Jutul interval | interval | 6285.3438 | watercut | 0.835320 | 1,301 ministeps / 0 failed / 4,211 Newton | no |
-| Jutul 0.5 d | 0.5 | 6280.2708 | watercut | 0.834615 | 13,618 ministeps / 0 failed / 29,950 Newton | no |
+| Run | Max dt (d) | Policy checked | Stop day | Firing report (crossing bracket, d) | Stop reason | Water cut at stop | Work | Failed |
+|---|---|---|---|---|---|---|---|---|
+| ResSim interval | interval | each accepted step | 6285.3438 | 1239 (6280.2708, 6285.3438] | watercut | 0.834492 | 1,243 steps / 4 failed / 6,263 Newton, 846 s | no |
+| ResSim 0.5 d | 0.5 | each accepted step | 6280.1979 | 1238 (6275.1979, 6280.2708] | watercut | 0.834137 | 13,622 steps / 19 failed / 66,553 Newton, 9,231 s | no |
+| Jutul interval | interval | each report | 6285.3438 | 1239 (6280.2708, 6285.3438] | watercut | 0.835320 | 1,301 ministeps / 0 failed / 4,211 Newton | no |
+| Jutul 0.5 d | 0.5 | each report | 6280.2708 | 1238 (6275.1979, 6280.2708] | watercut | 0.834615 | 13,618 ministeps / 0 failed / 29,950 Newton | no |
 
 Worst difference over the pair's shared reports through its earlier stop (day of the worst report):
 
-| Pair | Through day | producer oil (rel.) | GOR (rel.) | mean p (bar) | PV-weighted p (bar) | water cut (abs.) | Stop difference (d) |
+| Pair | Through day | producer oil (rel.) | GOR (rel.) | mean p (bar) | PV-weighted p (bar) | water cut (abs.) | Firing report difference |
 |---|---|---|---|---|---|---|---|
-| ResSim 0.5 d vs ResSim interval | 6275.1979 | 6.10% (6275.2) | 7.73% (4986.7) | 0.465 (5331.6) | 0.465 (5331.6) | 0.0151 (5133.8) | -5.1458 |
-| Jutul 0.5 d vs Jutul interval | 6280.2708 | 7.69% (6280.3) | 7.58% (5600.5) | 0.384 (5367.1) | — | 0.013 (5143.9) | -5.0729 |
-| ResSim interval vs Jutul interval | 6285.3438 | 2.00% (471.8) | 0.86% (1151.6) | 0.173 (126.8) | 0.173 (126.8) | 0.00216 (6219.4) | +0.0000 |
-| ResSim 0.5 d vs Jutul 0.5 d | 6275.1979 | 2.18% (471.8) | 0.89% (1161.7) | 0.182 (126.8) | — | 0.00256 (5630.9) | -0.0729 |
+| ResSim 0.5 d vs ResSim interval | 6275.1979 | 6.10% (6275.2) | 7.73% (4986.7) | 0.465 (5331.6) | 0.465 (5331.6) | 0.0151 (5133.8) | -1 |
+| Jutul 0.5 d vs Jutul interval | 6280.2708 | 7.69% (6280.3) | 7.58% (5600.5) | 0.384 (5367.1) | — | 0.013 (5143.9) | -1 |
+| ResSim interval vs Jutul interval | 6285.3438 | 2.00% (471.8) | 0.86% (1151.6) | 0.173 (126.8) | 0.173 (126.8) | 0.00216 (6219.4) | +0 |
+| ResSim 0.5 d vs Jutul 0.5 d | 6275.1979 | 2.18% (471.8) | 0.89% (1161.7) | 0.182 (126.8) | — | 0.00256 (5630.9) | +0 |
 
 The ResSim interval row is the final-head replay (`7e142f43`). The Jutul 0.5 d run was generated
 by the `66235cdc` generator, before the shut-in mode reported `pv_mean_p_bar`, so its PV-weighted
 column is blank; it is a scratch run, not a committed fixture.
 
 What it says:
-- **The remaining time-step error is 6–8% in rates and one interval in the stop.** From the
+- **The remaining time-step error is 6–8% in rates and one report in the stop.** From the
   5.0729 d interval to a 0.5 d cap, ResSim moves 6.1% in oil, 7.7% in GOR, 0.47 bar and 0.015 in
-  water cut, and its stop 5.1 d earlier; JutulDarcy moves 7.7%, 7.6%, 0.38 bar and 0.013, and its
-  stop one report earlier. Neither 0.5 d run is shown to be converged; the 1 d / 2 d refinement
+  water cut; JutulDarcy moves 7.7%, 7.6%, 0.38 bar and 0.013. Each simulator's stop moves one
+  report earlier, from 1239 to 1238. Neither 0.5 d run is shown to be converged; the 1 d / 2 d refinement
   above says the stop has nearly settled (6282.27 → 6281.27 d).
 - **At matched resolution the simulators agree about three times more closely than either agrees
   with itself across resolutions:** 2.0% / 2.2% in oil, 0.86% / 0.89% in GOR, 0.17 / 0.18 bar and
-  0.0022 / 0.0026 in water cut, at the interval and at 0.5 d, and the stops are 0.00 d and 0.07 d
-  apart. The worst oil difference on both is at 471.8 d, just before both producers switch from
+  0.0022 / 0.0026 in water cut, at the interval and at 0.5 d, and at both resolutions the
+  two simulators fire on the same report. The worst oil difference on both is at 471.8 d, just before both producers switch from
   rate to BHP control; through the stop window it is smaller.
+- **At 0.5 d the stop times agree only to one interval.** ResSim stopped at its accepted step
+  ending 6280.1979 d, between reports. JutulDarcy has only two samples there: 0.820584 at
+  6275.1979 d (below 5/6) and 0.834615 at 6280.2708 d (above). Its crossing therefore lies anywhere
+  in that 5.07 d interval, and the 0.07 d between the two stop days compares a per-step stop with a
+  report sample: it is not a measured agreement. On the shared rule both fire on report 1238
+  (ResSim's report 1237, at 6275.1979 d, is 0.820462, also below the limit). Timing the crossing
+  more finely would need JutulDarcy to check the policy at each ministep. At the interval the
+  question does not arise: every ResSim step in the stop window is a whole interval, so both
+  simulators sample there at the reports.
 - **For the bands (#52 item 4):** a band against the interval fixture measures the cross-simulator
   difference at a shared discretization, not accuracy against a time-converged answer. The 0.5 d
   pair is the statement of how far that shared discretization is from a finer one.
