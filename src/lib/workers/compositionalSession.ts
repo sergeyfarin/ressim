@@ -44,9 +44,15 @@ export interface CompositionalEngineFactory {
 export type CompositionalRunStop =
   | {
       reason: 'completed';
+      /**
+       * Whole report intervals completed. A policy can stop the batch part-way through an
+       * interval; that interval is not counted, and `terminatedAtDays` says where it stopped.
+       */
       completedSteps: number;
       /** Present when a termination policy stopped the batch before its requested horizon. */
       termination?: TerminationMatch;
+      /** Simulated time of the accepted step that matched `termination`. */
+      terminatedAtDays?: number;
     }
   | { reason: 'user'; completedSteps: number }
   | { reason: 'failed'; completedSteps: number; failure: CompositionalStepFailureDetail };
@@ -68,8 +74,9 @@ export interface CompositionalRunOptions {
    */
   snapshotEvery?: number;
   /**
-   * Evaluate this policy after every report step and end the batch at the first match. The stop
-   * is a normal `completed` result carrying the matched condition, not a solver failure.
+   * Evaluate this policy after every **accepted engine step** and end the batch at the first
+   * match, before any later step is attempted. The stop is a normal `completed` result carrying
+   * the matched condition and its time, not a solver failure.
    */
   terminationPolicy?: ScenarioTerminationPolicy | null;
 }
@@ -139,6 +146,13 @@ export class CompositionalSession {
    * means it exhausted that. Continuing past it would be advancing a run whose last accepted state
    * is not what the caller thinks it is.
    *
+   * A termination policy is checked after **every accepted step**, not once per report (#154).
+   * Inside a report interval the engine may accept several cut steps; a condition met on one of
+   * them and gone again by the report time would otherwise be missed, and a later failing step
+   * in the same interval would turn a policy stop into a failure. A match ends the batch at that
+   * step: its state is reported, and no further step is attempted. This is the per-timestep
+   * check Eclipse's `WECON` makes, and it is why a policy run fetches a snapshot per accepted step.
+   *
    * `yieldControl` is awaited after every report step. The worker passes one that occasionally
    * yields to its event loop, which is the only way a stop request can arrive mid-batch.
    */
@@ -159,8 +173,11 @@ export class CompositionalSession {
         return { reason: 'user', completedSteps: step };
       }
 
+      const isLast = step === options.steps - 1;
       const targetDays = startDays + (step + 1) * options.dtDays;
       let remaining = targetDays - this.#engine.getTime();
+      // The state after this interval's last accepted step, when the policy already fetched it.
+      let latest: CompositionalSnapshot | null = null;
       while (remaining > tolerance) {
         const outcome = this.#engine.step(remaining);
         if (outcome.accepted_dt_days === null) {
@@ -174,29 +191,35 @@ export class CompositionalSession {
           };
         }
         remaining = targetDays - this.#engine.getTime();
+        if (options.terminationPolicy) {
+          // A termination check needs the surface rates, which only the snapshot carries. The
+          // engine exposes no cheaper well-surface accessor today, so a policy run pays one
+          // snapshot marshalling per accepted step.
+          latest = this.#engine.getSnapshot();
+          const termination = evaluateCompositionalTerminationPolicy(options.terminationPolicy, latest);
+          if (termination) {
+            // The matching state is reported even when `snapshotEvery` would skip it, so the
+            // stopping report is in the run's history and not only in the stop message.
+            onSnapshot(latest, step);
+            const reachedReport = remaining <= tolerance;
+            // A match at the requested horizon is not an early stop: the run reached it, so
+            // reporting a termination would tell the user it was cut short.
+            if (isLast && reachedReport) {
+              return { reason: 'completed', completedSteps: options.steps };
+            }
+            return {
+              reason: 'completed',
+              completedSteps: reachedReport ? step + 1 : step,
+              termination,
+              terminatedAtDays: latest.time_days,
+            };
+          }
+        }
       }
 
-      const isLast = step === options.steps - 1;
       const isReportStep = isLast || (step + 1) % snapshotEvery === 0;
-      // A termination check needs the surface rates, which only the snapshot carries. Fetch it
-      // once and reuse it, so a matching step is reported even when `snapshotEvery` would skip it.
-      // The engine exposes no cheaper well-surface accessor today; a large case with a policy pays
-      // one snapshot marshalling per report step.
-      const snapshot = isReportStep || options.terminationPolicy
-        ? this.#engine.getSnapshot()
-        : null;
-      const termination = snapshot
-        ? evaluateCompositionalTerminationPolicy(options.terminationPolicy, snapshot)
-        : null;
-      if (snapshot && (isReportStep || termination)) {
-        onSnapshot(snapshot, step);
-      }
-      if (termination) {
-        // A match on the requested final step is not an early stop: the run reached its horizon,
-        // so reporting it as a termination would tell the user it was cut short.
-        return isLast
-          ? { reason: 'completed', completedSteps: step + 1 }
-          : { reason: 'completed', completedSteps: step + 1, termination };
+      if (isReportStep) {
+        onSnapshot(latest ?? this.#engine.getSnapshot(), step);
       }
       await yieldControl?.();
     }
@@ -216,6 +239,7 @@ export function compositionalStopMessage(stop: CompositionalRunStop): {
   completedSteps: number;
   message: string;
   terminationSummary?: string;
+  terminatedAtDays?: number;
   failure?: CompositionalStepFailureDetail;
 } {
   return {
@@ -223,7 +247,10 @@ export function compositionalStopMessage(stop: CompositionalRunStop): {
     completedSteps: stop.completedSteps,
     message: describeCompositionalStop(stop),
     ...(stop.reason === 'completed' && stop.termination
-      ? { terminationSummary: stop.termination.summary }
+      ? {
+          terminationSummary: stop.termination.summary,
+          ...(stop.terminatedAtDays === undefined ? {} : { terminatedAtDays: stop.terminatedAtDays }),
+        }
       : {}),
     ...(stop.reason === 'failed' ? { failure: stop.failure } : {}),
   };
@@ -237,9 +264,11 @@ export function compositionalStopMessage(stop: CompositionalRunStop): {
  */
 export function describeCompositionalStop(stop: CompositionalRunStop): string {
   if (stop.reason === 'completed') {
-    return stop.termination
-      ? `Finished ${stop.completedSteps} steps early: ${stop.termination.summary}`
-      : `Finished ${stop.completedSteps} steps.`;
+    if (!stop.termination) return `Finished ${stop.completedSteps} steps.`;
+    const at = stop.terminatedAtDays === undefined
+      ? ''
+      : `, at ${stop.terminatedAtDays.toFixed(3)} days`;
+    return `Finished ${stop.completedSteps} steps early${at}: ${stop.termination.summary}`;
   }
   if (stop.reason === 'user') {
     return `Stopped after ${stop.completedSteps} steps.`;

@@ -391,6 +391,8 @@ export interface WorkerCompositionalStoppedMessage {
   message: string;
   /** Present when a termination policy ended the batch before its requested horizon. */
   terminationSummary?: string;
+  /** Simulated time of the accepted step the policy matched; it can fall inside a report interval. */
+  terminatedAtDays?: number;
   failure?: { kind: string; message: string; timeDays: number };
   profile: RunProfile;
 }
