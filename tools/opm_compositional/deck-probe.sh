@@ -17,10 +17,13 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bin="$(mktemp -d)/deck_probe"
 trap 'rm -rf "$(dirname "${bin}")"' EXIT
 
-if [ ! -f /usr/include/opm/input/eclipse/Parser/Parser.hpp ]; then
-    echo "FAIL: opm-common headers not installed (libopm-common-dev)." >&2
-    exit 1
-fi
+# The pinned, self-built opm-common, never the system's (#166).
+# shellcheck source=tools/opm_compositional/opm-env.sh
+source "${here}/opm-env.sh"
+opm_require_prefix
 
-"${CXX:-g++}" -std=c++20 -O2 -I/usr/include "${here}/deck_probe.cpp" -o "${bin}" -lopmcommon
+# opm-common is a static library here, so its own link dependencies are named too; they are the
+# INTERFACE_LINK_LIBRARIES of the installed `opmcommon` target.
+"${CXX:-g++}" -std=c++20 -O2 -fopenmp -I"${OPM_PREFIX}/include" "${here}/deck_probe.cpp" \
+    -o "${bin}" -L"${OPM_PREFIX}/lib" -lopmcommon -lcjson -lfmt -ldunecommon
 "${bin}" "$@"

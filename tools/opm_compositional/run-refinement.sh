@@ -18,8 +18,10 @@ refined_dir="${case_dir}/refined"
 # The ladder. Each step doubles the resolution, which is what makes a convergence rate readable.
 CELL_COUNTS=(10 20 40)
 
-binary="${FLOWEXP_COMP:-$(cd "${repo_root}/.." && pwd)/ressim-opm-build/opm-simulators/build/bin/flowexp_comp}"
-if [ ! -x "${binary}" ]; then
+# shellcheck source=tools/opm_compositional/opm-env.sh
+source "${repo_root}/tools/opm_compositional/opm-env.sh"
+binary="${FLOWEXP_COMP}"
+if ! opm_binary_loads "${binary}"; then
     echo "FAIL: ${binary} not found." >&2
     echo "      Build it first: bash tools/opm_compositional/build-flowexp-comp.sh" >&2
     exit 1

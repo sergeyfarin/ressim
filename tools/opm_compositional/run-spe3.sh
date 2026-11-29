@@ -17,7 +17,11 @@ done
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 out="opm/compositional/spe3"
-"${CXX:-g++}" -std=c++20 -O2 -I/usr/include -I/usr/include/dune \
+# The pinned, self-built OPM's headers, never the system's (#166).
+# shellcheck source=tools/opm_compositional/opm-env.sh
+source tools/opm_compositional/opm-env.sh
+opm_require_prefix
+"${CXX:-g++}" "${OPM_HARNESS_CXXFLAGS[@]}" \
     tools/opm_compositional/spe3_harness.cpp -o "$work/ptflash" -ldunecommon -lfmt
 "$work/ptflash" > "$work/ptflash.json"
 if "$check"; then
@@ -54,7 +58,7 @@ fi
 if ! "$check"; then
     # A dirty generation is explicitly provisional, never represented as a committed baseline.
     uv run --no-project --offline python - "$out" <<'PY'
-import hashlib, json, pathlib, subprocess, sys
+import hashlib, json, os, pathlib, subprocess, sys
 out = pathlib.Path(sys.argv[1])
 paths = [out/"reference.json", out/"ptflash.json",
          pathlib.Path("tools/jutul/spe3_reference.jl"),
@@ -66,7 +70,7 @@ manifest = {
     "verify": "bash tools/opm_compositional/run-spe3.sh --check",
     "generated_from_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
     "worktree_clean_at_generation": not subprocess.check_output(["git", "status", "--porcelain"], text=True).strip(),
-    "opm_common": subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "libopm-common-dev"], text=True),
+    "opm_common": f"{os.environ['OPM_TAG']}, self-built, opm-common {os.environ['OPM_COMMON_COMMIT']}",
     "sha256": {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths if p.exists()},
 }
 (out/"manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")

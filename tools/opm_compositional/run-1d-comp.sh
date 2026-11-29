@@ -21,8 +21,10 @@ case_dir="${repo_root}/opm/compositional/1d_comp"
 deck="${case_dir}/1D_COMP.DATA"
 fixture="${case_dir}/reference.json"
 
-binary="${FLOWEXP_COMP:-$(cd "${repo_root}/.." && pwd)/ressim-opm-build/opm-simulators/build/bin/flowexp_comp}"
-if [ ! -x "${binary}" ]; then
+# shellcheck source=tools/opm_compositional/opm-env.sh
+source "${repo_root}/tools/opm_compositional/opm-env.sh"
+binary="${FLOWEXP_COMP}"
+if ! opm_binary_loads "${binary}"; then
     echo "FAIL: ${binary} not found." >&2
     echo "      Build it first: bash tools/opm_compositional/build-flowexp-comp.sh" >&2
     echo "      Or point FLOWEXP_COMP at an existing one." >&2

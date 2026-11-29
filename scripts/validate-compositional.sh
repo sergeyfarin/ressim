@@ -136,13 +136,13 @@ run_fixture() {
         echo "FAIL: g++ not found; the OPM PTFlash harness cannot be built." >&2
         exit 1
     fi
-    if [ ! -f /usr/include/opm/material/constraintsolvers/PTFlash.hpp ]; then
-        echo "FAIL: OPM headers not installed (libopm-common-dev)." >&2
-        exit 1
-    fi
+    # The pinned, self-built OPM (#166), never the system's packages.
+    # shellcheck source=tools/opm_compositional/opm-env.sh
+    source "$repo_root/tools/opm_compositional/opm-env.sh"
+    opm_require_prefix || exit 1
     bash "$repo_root/tools/opm_compositional/generate.sh" --check
     bash "$repo_root/tools/opm_compositional/run-spe3.sh" --check --opm-only
-    echo "gate ok: the committed fixture reproduces from the installed OPM headers"
+    echo "gate ok: the committed fixture reproduces from the pinned OPM ${OPM_RELEASE} headers"
 }
 
 run_records() {
@@ -207,12 +207,21 @@ run_records() {
 
 run_reference() {
     echo "== reference: re-run the compositional cases and verify their fixtures =="
-    local binary="${FLOWEXP_COMP:-$(cd "${repo_root}/.." && pwd)/ressim-opm-build/opm-simulators/build/bin/flowexp_comp}"
-    if [ ! -x "${binary}" ]; then
+    # shellcheck source=tools/opm_compositional/opm-env.sh
+    source "$repo_root/tools/opm_compositional/opm-env.sh"
+    local binary="${FLOWEXP_COMP}"
+    if [ -e "${binary}" ] && ! opm_binary_loads "${binary}"; then
+        # Present but unusable is not "not built": the pre-#166 package-linked binary lost its
+        # libraries to an apt upgrade, and an -x test would have run it.
+        echo "FAIL: ${binary} does not load, or links an OPM library outside ${OPM_PREFIX}." >&2
+        echo "      Rebuild the pinned OPM ${OPM_RELEASE} (opm-simulators ${OPM_SIMULATORS_COMMIT})" >&2
+        echo "      with: bash tools/opm_compositional/build-flowexp-comp.sh" >&2
+        exit 1
+    elif [ ! -e "${binary}" ]; then
         echo "SKIP: flowexp_comp not built; the committed fixtures are still checked by the" >&2
         echo "      comp_reference_* tests and by the run-record comparison below, but they" >&2
         echo "      were not regenerated." >&2
-        echo "      Build it with: bash tools/opm_compositional/build-flowexp-comp.sh" >&2
+        echo "      Build the pinned OPM ${OPM_RELEASE} with: bash tools/opm_compositional/build-flowexp-comp.sh" >&2
     else
         bash "$repo_root/tools/opm_compositional/run-1d-comp.sh" --check
         bash "$repo_root/tools/opm_compositional/run-refinement.sh" --check

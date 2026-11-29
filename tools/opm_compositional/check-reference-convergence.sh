@@ -25,8 +25,10 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 census="${repo_root}/opm/compositional/reference_convergence.json"
 
-binary="${FLOWEXP_COMP:-$(cd "${repo_root}/.." && pwd)/ressim-opm-build/opm-simulators/build/bin/flowexp_comp}"
-if [ ! -x "${binary}" ]; then
+# shellcheck source=tools/opm_compositional/opm-env.sh
+source "${repo_root}/tools/opm_compositional/opm-env.sh"
+binary="${FLOWEXP_COMP}"
+if ! opm_binary_loads "${binary}"; then
     echo "SKIP: flowexp_comp not built; the census cannot be remeasured." >&2
     echo "      Build it with: bash tools/opm_compositional/build-flowexp-comp.sh" >&2
     exit 0
