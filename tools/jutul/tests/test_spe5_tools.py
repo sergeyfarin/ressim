@@ -190,6 +190,110 @@ class M1PointLookupTests(unittest.TestCase):
         self.assertIsNone(spe5_m1_points.point_for(points, "cap5", 31, "switch -1e-15"))
 
 
+INTERVAL = 30.4375 / 6
+
+
+def shut_in_replay(days, stop_day=None, cap=None, failed=None):
+    """A `ressim-spe5-shut-in/1` replay: water cut climbs 0.1 per report."""
+    reports = [{
+        "day": day, "pressure": [100.0] * 49 + [110.0] * 49 + [120.0] * 49,
+        "sw": [0.2] * 147, "sg": [0.1] * 147,
+        "producer_oil_m3_day": 10.0, "producer_gas_m3_day": 500.0, "producer_water_m3_day": 1.0,
+        "producer_gor_m3_m3": 50.0, "producer_watercut": 0.1 * (i + 1),
+        "cumulative_liquid_m3": 1.0, "cumulative_vapour_m3": 2.0, "cumulative_water_m3": 3.0,
+        "accepted_steps": 1, "failed_attempts": 0, "accepted_newton": 4, "wall_s": 0.5,
+    } for i, day in enumerate(days)]
+    stop = None if stop_day is None else {"day": stop_day, "reason": "watercut",
+                                          "producer_watercut": 0.85}
+    return {
+        "schema": "ressim-spe5-shut-in/1",
+        "settings": {"seed": "scratch", "interval_days": INTERVAL, "max_dt_days": cap,
+                     "stop_at_shut_in": True, "last_day": 7305.0, "tolerance": 1e-8,
+                     "max_attempts": 10},
+        "reached_day": days[-1], "stopped": stop, "failed": failed,
+        "peak_watercut": {"watercut": 0.1 * len(days), "day": days[-1]},
+        "totals": {"accepted_steps": len(days), "failed_attempts": 0, "accepted_newton": 4,
+                   "wall_s": 1.0},
+        "component_ids": ["C1"], "reports": reports,
+    }
+
+
+class Spe5ShutInRecordTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.input = self.dir / "replay.json"
+
+    def export(self, data):
+        self.input.write_text(json.dumps(data))
+        spe5_compare.write_shut_in_record(self.input, self.dir)
+        return json.loads((self.dir / "spe5_shut_in.comp.json").read_text())
+
+    def test_exports_the_stop_and_both_pressure_averages(self):
+        record = self.export(shut_in_replay([INTERVAL, 1.5 * INTERVAL], 1.5 * INTERVAL))
+        self.assertEqual(record["case"], "spe5_shut_in")
+        self.assertEqual(record["stop"], {"day": 1.5 * INTERVAL, "reason": "watercut"})
+        last = record["reports"][-1]
+        self.assertEqual(last["t"], 1.5 * INTERVAL)
+        self.assertAlmostEqual(last["average_pressure_bar"], 110.0)
+        # Layers 20/30/50 ft: (100*6.096 + 110*9.144 + 120*15.24) / 30.48.
+        self.assertAlmostEqual(last["pv_average_pressure_bar"],
+                               (100 * 6.096 + 110 * 9.144 + 120 * 15.24) / 30.48)
+        self.assertAlmostEqual(last["surface"]["water_cut"], 0.2)
+        self.assertEqual(record["wall_ms"], 1000.0)
+
+    def test_refuses_a_capped_or_failed_replay(self):
+        with self.assertRaisesRegex(SystemExit, "max_dt_days"):
+            self.export(shut_in_replay([INTERVAL], cap=0.5))
+        with self.assertRaisesRegex(SystemExit, "failed at 3.0 d"):
+            self.export(shut_in_replay([INTERVAL], failed={"day": 3.0}))
+        self.assertFalse((self.dir / "spe5_shut_in.comp.json").exists())
+
+
+class Spe5ShutInConvergenceTests(unittest.TestCase):
+    def jutul(self, n, stop_index):
+        return {"schema": "ressim-spe5-reference/1", "failed_at": None,
+                "stopped": {"day": stop_index * INTERVAL, "reason": "watercut", "watercut": 0.84},
+                "reports": [{"day": k * INTERVAL, "mean_p_bar": 110.0, "pv_mean_p_bar": 112.0,
+                             "producer_oil_m3_day": 11.0, "producer_gor_m3_m3": 50.0,
+                             "producer_watercut": 0.1 * k, "diagnostics": {"ministeps": 1}}
+                            for k in range(1, n + 1)]}
+
+    def run_tool(self, runs):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for i, data in enumerate(runs):
+                path = os.path.join(tmp, f"r{i}.json")
+                with open(path, "w") as f:
+                    json.dump(data, f)
+                paths.append(path)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                spe5_compare.shut_in_convergence(paths)
+            return out.getvalue()
+
+    def test_pairs_compare_through_the_earlier_stop(self):
+        days = [k * INTERVAL for k in (1, 2, 3)]
+        out = self.run_tool([
+            shut_in_replay(days + [3.5 * INTERVAL], 3.5 * INTERVAL),
+            shut_in_replay(days, 3 * INTERVAL, cap=0.5),
+            self.jutul(4, 4), self.jutul(3, 3)])
+        self.assertIn("| ResSim interval | interval | 17.7552 | watercut | 0.850000 |", out)
+        # ResSim interval vs Jutul interval: oil 10 vs 11 is 1/11, PV pressure 2.3 bar apart.
+        row = next(line for line in out.splitlines() if line.startswith("| ResSim interval vs Jutul interval"))
+        self.assertIn("9.09%", row)
+        self.assertIn("| 15.2188 |", row)
+        self.assertIn("-2.5365", row)
+
+    def test_a_run_that_never_stopped_is_named(self):
+        days = [k * INTERVAL for k in (1, 2)]
+        out = self.run_tool([shut_in_replay(days), shut_in_replay(days, 2 * INTERVAL, cap=0.5),
+                             self.jutul(2, 2), self.jutul(2, 2)])
+        self.assertIn("never", out)
+        self.assertIn("a run never stopped", out)
+
+
 class TimestepConvergenceTests(unittest.TestCase):
     def run_tool(self, runs, last=None):
         original = spe5_compare.reference_reports
