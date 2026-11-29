@@ -393,26 +393,30 @@ pub fn assemble_with_well_bhp(
     let size = cells * n;
     let mut residual = vec![0.0; size];
     // A rate-controlled well's BHP elimination couples every pair of its completion cells
-    // (`reduce_well_unknowns`), and two completions need not share a face. A single-completion
-    // well adds nothing, so its case keeps the face graph's pattern exactly. Cells outside the
-    // grid are left to the well evaluation, which reports them by well.
-    let completion_pairs = wells.iter().flat_map(|well| {
-        let connected: Vec<usize> = well
-            .completions
-            .iter()
-            .map(|c| c.cell)
-            .filter(|&c| c < cells)
-            .collect();
-        let mut pairs = Vec::new();
-        for (index, &a) in connected.iter().enumerate() {
-            for &b in &connected[index + 1..] {
-                if a != b {
-                    pairs.push((a, b));
+    // (`reduce_well_unknowns`), and two completions need not share a face. Only a rate control
+    // can contribute that elimination, so BHP-controlled and shut-in wells add nothing, and
+    // neither does a single-completion well: those cases keep the face graph's pattern exactly.
+    // Cells outside the grid are left to the well evaluation, which reports them by well.
+    let completion_pairs = wells
+        .iter()
+        .filter(|well| well.control.is_rate())
+        .flat_map(|well| {
+            let connected: Vec<usize> = well
+                .completions
+                .iter()
+                .map(|c| c.cell)
+                .filter(|&c| c < cells)
+                .collect();
+            let mut pairs = Vec::new();
+            for (index, &a) in connected.iter().enumerate() {
+                for &b in &connected[index + 1..] {
+                    if a != b {
+                        pairs.push((a, b));
+                    }
                 }
             }
-        }
-        pairs
-    });
+            pairs
+        });
     let mut jacobian = BlockSparseMatrix::from_connections(
         cells,
         n,

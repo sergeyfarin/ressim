@@ -1673,3 +1673,83 @@ fn comp_well_multi_completion_rate_schur_correction_equals_the_full_dense_solve(
         full_correction[size]
     );
 }
+
+/// #162 review: only a rate control adds completion-pair blocks to the Jacobian pattern. A
+/// BHP-controlled or shut-in multi-completion well contributes no elimination, so its case keeps
+/// the face graph's pattern exactly; a rate-controlled one gains the blocks between completions that
+/// share no face.
+#[test]
+fn comp_well_completion_pair_blocks_are_added_only_for_rate_controls() {
+    let spec = pinned::ternary().unwrap();
+    let cells = 3;
+    let layout = CompositionalLayout::new(3, cells, 0, 0).unwrap();
+    let state = CompositionalState::new(
+        &layout,
+        (0..cells).map(|_| cell(220.0, &[0.2, 0.5])).collect(),
+    )
+    .unwrap();
+    let pore_volumes = vec![1000.0; cells];
+    let rock = RockView {
+        pore_volume_ref_m3: &pore_volumes,
+        reference_pressure_bar: 200.0,
+        compressibility_per_bar: 4.0e-5,
+    };
+    let faces: Vec<Face> = (0..cells - 1)
+        .map(|i| Face {
+            cell_i: i,
+            cell_j: i + 1,
+            geom_t: 8.526_988_8e-3 * 100.0 * (100.0 * 10.0) / 100.0,
+            gravity: Gravity::OFF,
+        })
+        .collect();
+    let previous: Vec<Vec<f64>> = (0..cells)
+        .map(|c| {
+            super::accumulation::cell_inventory(&spec, &rock, c, state.cell(c))
+                .unwrap()
+                .0
+                .component_moles
+        })
+        .collect();
+    let blocks = |control: WellControl| {
+        let well = CompositionalWell {
+            id: "P1".to_string(),
+            completions: [0, 2]
+                .iter()
+                .map(|&cell| Completion {
+                    cell,
+                    well_index: WELL_INDEX * 1e-3,
+                    head_offset_bar: 0.0,
+                })
+                .collect(),
+            control,
+            injection: None,
+        };
+        assemble_with_well_bhp(
+            &spec,
+            &layout,
+            &rock,
+            &relperm(),
+            &state,
+            &faces,
+            std::slice::from_ref(&well),
+            &previous,
+            &vec![vec![0.0; 3]; cells],
+            1.0,
+            &[180.0],
+        )
+        .unwrap()
+        .jacobian
+        .stored_blocks()
+    };
+    // Three diagonal blocks and two per face.
+    let face_graph = 3 + 2 * faces.len();
+    assert_eq!(blocks(WellControl::Bhp { target_bar: 180.0 }), face_graph);
+    assert_eq!(blocks(WellControl::ShutIn), face_graph);
+    assert_eq!(
+        blocks(WellControl::MolarRate {
+            target_mol_per_day: -1.0e3,
+            bhp_limit_bar: 50.0,
+        }),
+        face_graph + 2
+    );
+}
