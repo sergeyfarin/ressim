@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import { COMPOSITIONAL_SCHEDULE_CASE_SCHEMA } from '../../compositional/types';
@@ -123,8 +125,27 @@ describe('comp_spe5_wag', () => {
         // The last event opens the gas injector for year twenty; there is no blowdown event.
         expect(events[events.length - 1].time_days).toBeCloseTo(19 * 365.25, 9);
         expect(events[events.length - 1].well).toBe('INJG');
-        expect(comp_spe5_wag.params.steps).toBe(240);
-        expect(Number(comp_spe5_wag.params.delta_t_days) * 240).toBeCloseTo(20 * 365.25, 4);
+    });
+
+    it('reports every 30.4375/6 d through the 20-year schedule, so every WAG switch is a report', () => {
+        // #154: the interval is a time-resolution choice backed by the matched-cap evidence in
+        // docs/SPE5_VALIDATION.md, not a cadence picked to make the shut-in fire.
+        const dt = Number(comp_spe5_wag.params.delta_t_days);
+        expect(dt).toBe(30.4375 / 6);
+        expect(comp_spe5_wag.params.steps).toBe(240 * 6);
+        expect(dt * 240 * 6).toBeCloseTo(20 * 365.25, 9);
+        for (const event of base.schedule ?? []) {
+            const reports = event.time_days / dt;
+            expect(Math.abs(reports - Math.round(reports)), `${event.well} @ ${event.time_days} d`)
+                .toBeLessThan(1e-9);
+        }
+    });
+
+    it('states why the interval was chosen', () => {
+        const source = readFileSync(new URL('./comp_spe5_wag.ts', import.meta.url), 'utf8');
+        expect(source).toMatch(/\*\*Report interval\.\*\* 30\.4375 \/ 6 = 5\.0729 d/);
+        expect(source).toMatch(/time-convergence evidence/);
+        expect(source).toMatch(/not to make the stop fire/);
     });
 
     it('enforces the paper GOR 10 Mscf/STB and WOR 5 shut-in criteria', () => {
