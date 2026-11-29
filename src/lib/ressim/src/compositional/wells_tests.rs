@@ -1550,3 +1550,126 @@ fn comp_well_rate_schur_correction_equals_the_full_dense_solve() {
         full_correction[n]
     );
 }
+
+/// #157: the Schur elimination of a **multi-completion** rate well is still exact algebra.
+///
+/// `J_cw J_ww^-1 J_wc` is an outer product over every pair of the well's completion cells, so it
+/// fills the cross blocks between them, not only each cell's diagonal block. Dropping the cross
+/// blocks leaves Newton with an inexact Jacobian: SPE3's two-completion wells converged linearly
+/// (contraction ~0.2-0.4 per iteration) until this was fixed. The completions here are cells 0
+/// and 2 of a three-cell column, which share no face, so the Jacobian pattern must also carry the
+/// coupling a well adds.
+#[test]
+fn comp_well_multi_completion_rate_schur_correction_equals_the_full_dense_solve() {
+    let spec = pinned::ternary().unwrap();
+    let cells = 3;
+    let layout = CompositionalLayout::new(3, cells, 0, 0).unwrap();
+    let state = CompositionalState::new(
+        &layout,
+        vec![
+            cell(220.0, &[0.2, 0.5]),
+            cell(215.0, &[0.25, 0.45]),
+            cell(210.0, &[0.3, 0.4]),
+        ],
+    )
+    .unwrap();
+    let pore_volumes = vec![1000.0; cells];
+    let rock = RockView {
+        pore_volume_ref_m3: &pore_volumes,
+        reference_pressure_bar: 200.0,
+        compressibility_per_bar: 4.0e-5,
+    };
+    let faces: Vec<Face> = (0..cells - 1)
+        .map(|i| Face {
+            cell_i: i,
+            cell_j: i + 1,
+            geom_t: 8.526_988_8e-3 * 100.0 * (100.0 * 10.0) / 100.0,
+            gravity: Gravity::OFF,
+        })
+        .collect();
+    let previous: Vec<Vec<f64>> = (0..cells)
+        .map(|c| {
+            super::accumulation::cell_inventory(&spec, &rock, c, state.cell(c))
+                .unwrap()
+                .0
+                .component_moles
+        })
+        .collect();
+    let well = CompositionalWell {
+        id: "P1".to_string(),
+        completions: vec![
+            Completion {
+                cell: 0,
+                well_index: WELL_INDEX * 1e-3,
+                head_offset_bar: 0.0,
+            },
+            Completion {
+                cell: 2,
+                well_index: WELL_INDEX * 2e-3,
+                head_offset_bar: 0.5,
+            },
+        ],
+        control: WellControl::MolarRate {
+            target_mol_per_day: -1.0e3,
+            bhp_limit_bar: 50.0,
+        },
+        injection: None,
+    };
+    let assembled = assemble_with_well_bhp(
+        &spec,
+        &layout,
+        &rock,
+        &relperm(),
+        &state,
+        &faces,
+        std::slice::from_ref(&well),
+        &previous,
+        &vec![vec![0.0; 3]; cells],
+        1.0,
+        &[180.0],
+    )
+    .unwrap();
+    let elimination = &assembled.well_eliminations[0];
+    let n = 3;
+    let size = cells * n;
+
+    // The bordered system, dense: cell rows and columns, then the BHP.
+    let mut full = vec![vec![0.0; size + 1]; size + 1];
+    for (row, line) in full.iter_mut().enumerate().take(size) {
+        for (column, value) in line.iter_mut().enumerate().take(size) {
+            *value = assembled.jacobian.get(row, column);
+        }
+        line[size] = elimination.cell_bhp_column[row];
+    }
+    assert_eq!(elimination.cell_jacobian.len(), 2);
+    for (c, row) in &elimination.cell_jacobian {
+        for v in 0..n {
+            full[size][c * n + v] = row[v];
+        }
+    }
+    full[size][size] = elimination.bhp_derivative;
+    let mut full_correction: Vec<f64> = assembled.residual.iter().map(|r| -r).collect();
+    full_correction.push(-elimination.residual);
+    solve_dense(&mut full, &mut full_correction);
+
+    let (reduced, residual) = assembled.reduce_well_unknowns().unwrap();
+    let mut reduced_correction: Vec<f64> = residual.iter().map(|r| -r).collect();
+    solve_dense(&mut reduced.to_dense(), &mut reduced_correction);
+    let bhp_correction = assembled.recover_well_updates(&reduced_correction).unwrap()[0];
+
+    for i in 0..size {
+        let scale = full_correction[i].abs().max(1e-12);
+        assert!(
+            (full_correction[i] - reduced_correction[i]).abs() < 1e-9 * scale.max(1.0),
+            "cell correction {i}: full {} vs reduced {}",
+            full_correction[i],
+            reduced_correction[i]
+        );
+    }
+    assert!(
+        (full_correction[size] - bhp_correction).abs()
+            < 1e-9 * full_correction[size].abs().max(1.0),
+        "BHP correction: full {} vs recovered {bhp_correction}",
+        full_correction[size]
+    );
+}

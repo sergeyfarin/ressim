@@ -78,6 +78,13 @@ pub enum AssemblyError {
         well: String,
         derivative: f64,
     },
+    /// The Jacobian pattern has no block coupling two completion cells of one rate-controlled
+    /// well, so its BHP cannot be eliminated exactly. The pattern carries every well's
+    /// completion pairs, so this is an assembler invariant, not a case error.
+    WellCouplingMissing {
+        well: String,
+        cells: (usize, usize),
+    },
     /// A face names a cell that is not in the grid, or connects a cell to itself.
     InvalidFace {
         face: usize,
@@ -109,6 +116,12 @@ impl core::fmt::Display for AssemblyError {
                 f,
                 "well {well}: its rate-control row has d(rate)/d(bhp) = {derivative:e}, so the \
                  BHP unknown cannot be eliminated"
+            ),
+            Self::WellCouplingMissing { well, cells } => write!(
+                f,
+                "well {well}: the Jacobian pattern has no block coupling completion cells {} and \
+                 {}",
+                cells.0, cells.1
             ),
             Self::InvalidFace { face, reason } => write!(f, "face {face}: {reason}"),
             Self::WaterMismatch {
@@ -210,9 +223,11 @@ impl AssemblyResult {
     /// ```
     ///
     /// With one scalar BHP per rate-controlled well and `J_ww` diagonal, the reduced system is
-    /// `(J_cc - J_cw J_ww^-1 J_wc) dx_c = -R_c + J_cw J_ww^-1 R_w`. The update is applied to the
-    /// diagonal blocks only, because a completion's BHP column and its rate row are both
-    /// restricted to its connected cells.
+    /// `(J_cc - J_cw J_ww^-1 J_wc) dx_c = -R_c + J_cw J_ww^-1 R_w`. A completion's BHP column and
+    /// its rate row are both restricted to the well's connected cells, but `J_cw J_wc` is their
+    /// outer product: it couples **every pair** of those cells, so a multi-completion well fills
+    /// the cross blocks between its completions as well as each diagonal block (#162). The
+    /// assembler's pattern carries those pairs.
     pub fn reduce_well_unknowns(&self) -> Result<(BlockSparseMatrix, Vec<f64>), AssemblyError> {
         let mut jacobian = self.jacobian.clone();
         let mut residual = self.residual.clone();
@@ -226,15 +241,22 @@ impl AssemblyResult {
                 });
             }
             let residual_over_a = elimination.residual / a;
-            for (cell, row) in &elimination.cell_jacobian {
-                let diagonal = jacobian.diagonal_position(*cell);
+            for (cell, _) in &elimination.cell_jacobian {
                 for i in 0..n {
                     let column = elimination.cell_bhp_column[cell * n + i];
                     if column == 0.0 {
                         continue;
                     }
-                    for v in 0..n {
-                        jacobian.block_mut(diagonal)[i * n + v] -= column * row[v] / a;
+                    for (other, row) in &elimination.cell_jacobian {
+                        let position = jacobian.position(*cell, *other).ok_or_else(|| {
+                            AssemblyError::WellCouplingMissing {
+                                well: elimination.id.clone(),
+                                cells: (*cell, *other),
+                            }
+                        })?;
+                        for v in 0..n {
+                            jacobian.block_mut(position)[i * n + v] -= column * row[v] / a;
+                        }
                     }
                     residual[cell * n + i] -= column * residual_over_a;
                 }
@@ -370,12 +392,39 @@ pub fn assemble_with_well_bhp(
 
     let size = cells * n;
     let mut residual = vec![0.0; size];
-    let mut jacobian =
-        BlockSparseMatrix::from_connections(cells, n, faces.iter().map(|f| (f.cell_i, f.cell_j)))
-            .ok_or(AssemblyError::InvalidFace {
-            face: 0,
-            reason: "the face graph does not form a Jacobian pattern",
-        })?;
+    // A rate-controlled well's BHP elimination couples every pair of its completion cells
+    // (`reduce_well_unknowns`), and two completions need not share a face. A single-completion
+    // well adds nothing, so its case keeps the face graph's pattern exactly. Cells outside the
+    // grid are left to the well evaluation, which reports them by well.
+    let completion_pairs = wells.iter().flat_map(|well| {
+        let connected: Vec<usize> = well
+            .completions
+            .iter()
+            .map(|c| c.cell)
+            .filter(|&c| c < cells)
+            .collect();
+        let mut pairs = Vec::new();
+        for (index, &a) in connected.iter().enumerate() {
+            for &b in &connected[index + 1..] {
+                if a != b {
+                    pairs.push((a, b));
+                }
+            }
+        }
+        pairs
+    });
+    let mut jacobian = BlockSparseMatrix::from_connections(
+        cells,
+        n,
+        faces
+            .iter()
+            .map(|f| (f.cell_i, f.cell_j))
+            .chain(completion_pairs),
+    )
+    .ok_or(AssemblyError::InvalidFace {
+        face: 0,
+        reason: "the face graph does not form a Jacobian pattern",
+    })?;
     let mut accumulation_blocks = Vec::with_capacity(cells);
     let mut inventories = Vec::with_capacity(cells);
     let mut scaling = Vec::with_capacity(cells);
