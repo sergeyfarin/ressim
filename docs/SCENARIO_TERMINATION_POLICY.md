@@ -219,12 +219,16 @@ terminationPolicy: {
 - Black-oil carries the policy on the **create** payload and the worker evaluates it after each
   accepted simulator step.
 - Compositional carries it on each **run request** (so a restored case gets its scenario policy
-  again) and the session evaluates it after each **report** step, from the accepted snapshot's
-  surface rates. Eclipse evaluates `WECON` every timestep, so a compositional stop can arrive up to
-  one report late. Do not move one into the other's home; they are read at different lifecycle
-  points.
-- If a condition matches, the matching report is emitted even when the snapshot interval would
-  have skipped it, so the stopping report is in the run's history.
+  again) and the session evaluates it after every **accepted engine step**, from that step's
+  snapshot surface rates, as Eclipse evaluates `WECON` every timestep (#154). A report interval can
+  hold several accepted steps when the engine cuts one; a crossing on an intermediate step stops
+  the batch there, before any later step in the interval is attempted, so neither a value that
+  falls back by the report time nor a later failing step can hide it. Do not move one into the
+  other's home; they are read at different lifecycle points.
+- If a condition matches, the matching state is emitted even when the snapshot interval would
+  have skipped it, so the stopping report is in the run's history. A compositional stop can fall
+  between report times; the stop carries its simulated time (`terminatedAtDays`), and
+  `completedSteps` counts only whole report intervals.
 - The run then finishes through the normal completion path rather than the manual-stop or failure
   path. The stop message names the condition, and the compositional record keeps the completed
   step count and termination summary. A match on the final requested step is a normal completion,
@@ -237,11 +241,13 @@ terminationPolicy: {
 - Evaluation is based on aggregate reported producer or injector totals, not per-well selection.
 - `scope` values are forward-looking in part; today the runtime mostly evaluates aggregate producer-side metrics.
 - A compositional condition is not evaluated until the snapshot reports surface rates (the first
-  report after the case is created, not the t = 0 state).
+  accepted step after the case is created, not the t = 0 state).
 - A compositional match ends the **whole batch**, not just the producer. With one producer the
   producer curves are the same, but injection and pressure history stop there too. Shutting in a
   single well while the rest of the case continues needs a schedule event, not this policy.
 - The policy is scenario metadata carried by the run request, not part of `CompositionalCaseConfig`.
-  Native replays and the planned JutulDarcy reference therefore run without it; a comparison must
+  Native replays and JutulDarcy references therefore do not read it. SPE5's shut-in replay
+  (`compositional/spe5_shut_in_tests.rs`) and its sub-monthly JutulDarcy fixture
+  (`SPE5_STOP_AT_SHUT_IN=1`) apply the same two thresholds themselves; any other comparison must
   apply the same stop or truncate both sides at the stopping report.
 - If finer per-well stopping is needed later, extend runtime reporting first rather than changing scenario syntax.

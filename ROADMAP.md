@@ -115,13 +115,14 @@ and C13's product integration is complete (#29). Next:
   both simulators are 24–33% from their own 0.5 d runs in oil rate, and at matched caps they agree
   to within 1.0%. SPE5 order from here:
   1. [#154 — Run Case 1 to its shut-in at a sub-monthly interval](https://github.com/sergeyfarin/ressim/issues/154).
-     The worker checks the policy after every accepted engine step (today it checks once per
-     report interval). The reference is a separate sub-monthly JutulDarcy fixture, and each
-     simulator's stop time and reason is compared. It closes
+     The worker checks the policy after every accepted engine step. The reference is a separate
+     sub-monthly JutulDarcy fixture, and each simulator's stop time and reason is compared; both
+     stop on water cut at 6285.34 d. It closes
      [#98](https://github.com/sergeyfarin/ressim/issues/98).
-  2. Pore-volume-weighted average pressure on both sides (both are arithmetic cell means today).
-     Then the scorecard row and bands against the JutulDarcy fixture, through the earlier stop:
-     oil rate, GOR, pressure and stop time.
+  2. Pore-volume-weighted average pressure on both sides (the #154 shut-in comparison reports a
+     static pore-volume-weighted mean beside the arithmetic one). Then the scorecard row and bands
+     against the JutulDarcy fixture, through the earlier stop: oil rate, GOR, pressure and stop
+     time.
   3. Published Killough–Kossack compositional participants' Scenario One curves, digitized and
      banded on the quantities the paper plots: cumulative oil (SPE 16000 Figure 9) and
      pore-volume-weighted average reservoir pressure (Figure 12).

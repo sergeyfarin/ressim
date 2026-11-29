@@ -238,6 +238,80 @@ describe('CompositionalSession', () => {
     expect(session.timeDays).toBe(2);
   });
 
+  // #154: the policy is evaluated after every accepted engine step, not once per report interval.
+  // The engine accepts 0.25 d of each request here, so a 1 d report takes four calls; calls 5-8
+  // are the second report.
+  const crossingOnCall = (call: number) => (step: number) => [{
+    liquid_m3_per_day: -100,
+    vapour_m3_per_day: step === call ? -15_000 : -5_000,
+  }];
+  const gorPolicy = {
+    mode: 'any' as const,
+    conditions: [{ kind: 'gor-threshold' as const, relation: 'gte' as const, value: 100, scope: 'producer' as const }],
+  };
+
+  it('stops on a crossing at an intermediate accepted step that falls back before the report', async () => {
+    const engine = fakeEngine({ maxDtDays: 0.25, surfaceRates: crossingOnCall(6) });
+    const stepSpy = vi.spyOn(engine, 'step');
+    const session = CompositionalSession.create(factory(engine), config());
+    const seen: Array<[number, number]> = [];
+    const stop = await session.run(
+      { steps: 4, dtDays: 1, snapshotEvery: 4, terminationPolicy: gorPolicy },
+      (snapshot, stepIndex) => seen.push([snapshot.time_days, stepIndex]),
+    );
+
+    // GOR is 150 only after call 6, at 1.5 d; by the 2 d report it is back at 50.
+    expect(stop.reason).toBe('completed');
+    if (stop.reason === 'completed') {
+      expect(stop.termination?.actualValue).toBeCloseTo(150, 9);
+      expect(stop.terminatedAtDays).toBe(1.5);
+    }
+    // One whole report interval, then part of the second.
+    expect(stop.completedSteps).toBe(1);
+    expect(seen).toEqual([[1.5, 1]]);
+    expect(session.timeDays).toBe(1.5);
+    expect(stepSpy).toHaveBeenCalledTimes(6);
+  });
+
+  it('stops on the crossing step before a later step in the same interval can fail', async () => {
+    // Call 6 crosses; call 7, later in the same interval, would fail.
+    const engine = fakeEngine({ maxDtDays: 0.25, failAtStep: 6, surfaceRates: crossingOnCall(6) });
+    const stepSpy = vi.spyOn(engine, 'step');
+    const session = CompositionalSession.create(factory(engine), config());
+    const seen: number[] = [];
+    const stop = await session.run(
+      { steps: 4, dtDays: 1, terminationPolicy: gorPolicy },
+      (snapshot) => seen.push(snapshot.time_days),
+    );
+
+    expect(stop.reason).toBe('completed');
+    if (stop.reason === 'completed') {
+      expect(stop.termination?.summary).toContain('GOR threshold reached');
+      expect(stop.terminatedAtDays).toBe(1.5);
+    }
+    expect(stop.completedSteps).toBe(1);
+    expect(seen).toEqual([1, 1.5]);
+    // The failing step is never attempted.
+    expect(stepSpy).toHaveBeenCalledTimes(6);
+  });
+
+  it('calls a crossing inside the final interval an early stop, and one at its end not', async () => {
+    const inside = CompositionalSession.create(
+      factory(fakeEngine({ maxDtDays: 0.25, surfaceRates: crossingOnCall(7) })),
+      config(),
+    );
+    const early = await inside.run({ steps: 2, dtDays: 1, terminationPolicy: gorPolicy }, () => {});
+    expect(early.reason === 'completed' && early.termination).toBeTruthy();
+    expect(early.completedSteps).toBe(1);
+
+    const atEnd = CompositionalSession.create(
+      factory(fakeEngine({ maxDtDays: 0.25, surfaceRates: crossingOnCall(8) })),
+      config(),
+    );
+    expect(await atEnd.run({ steps: 2, dtDays: 1, terminationPolicy: gorPolicy }, () => {}))
+      .toEqual({ reason: 'completed', completedSteps: 2 });
+  });
+
   it('runs to the requested horizon when no termination condition matches', async () => {
     const engine = fakeEngine({
       surfaceRates: () => [{ liquid_m3_per_day: -100, vapour_m3_per_day: -5_000 }],
@@ -370,6 +444,25 @@ describe('compositionalStopMessage', () => {
       completedSteps: 2,
       message: 'Finished 2 steps early: GOR threshold reached.',
       terminationSummary: 'GOR threshold reached.',
+    });
+  });
+
+  it('carries the time of the matching step when it is known', () => {
+    expect(compositionalStopMessage({
+      reason: 'completed',
+      completedSteps: 1,
+      terminatedAtDays: 1.5,
+      termination: {
+        summary: 'GOR threshold reached.',
+        condition: { kind: 'gor-threshold', relation: 'gte', value: 100, scope: 'producer' },
+        actualValue: 150,
+      },
+    })).toEqual({
+      reason: 'completed',
+      completedSteps: 1,
+      message: 'Finished 1 steps early, at 1.500 days: GOR threshold reached.',
+      terminationSummary: 'GOR threshold reached.',
+      terminatedAtDays: 1.5,
     });
   });
 

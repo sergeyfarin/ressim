@@ -21,6 +21,7 @@ try:
         merge_scorecard,
         main,
         scorecard_metrics,
+        spe5_relative_gor,
     )
 except ModuleNotFoundError:
     case_family = None
@@ -30,6 +31,7 @@ except ModuleNotFoundError:
     main = None
     merge_scorecard = None
     scorecard_metrics = None
+    spe5_relative_gor = None
 
 
 @unittest.skipIf(compare_comp_case is None, "requires Flow's numpy environment")
@@ -262,6 +264,281 @@ class Spe5DiagnosticTests(unittest.TestCase):
             with self.subTest(flag=flag), self.assertRaisesRegex(SystemExit, r"diagnostic"):
                 self.run_cli("--case", "spe5", "--scorecard", str(self.dir / "card.json"), flag)
         self.assertFalse(self.out.exists())
+
+
+@unittest.skipIf(main is None, "requires Flow's numpy environment")
+class Spe5ShutInTests(unittest.TestCase):
+    """#154: the sub-monthly comparison detects each side's stop over its own record."""
+
+    INTERVAL = 30.4375 / 6
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.out = self.dir / "comparison.json"
+        self.reference_path = self.dir / "reference.json"
+        # JutulDarcy fires the water-cut stop at its fourth report.
+        self.reference = {
+            "schema": "ressim-spe5-reference/1",
+            "completed": True,
+            "failed_at": None,
+            "watercut_limit": 0.8,
+            "gor_limit_m3_m3": 300.0,
+            "stopped": {"day": 4 * self.INTERVAL, "reason": "watercut"},
+            "reports": [{
+                "day": i * self.INTERVAL,
+                "cell33_p_bar": 100.0,
+                "cell33_sw": 0.2,
+                "cell33_sg": 0.3,
+                "mean_p_bar": 100.0,
+                "pv_mean_p_bar": 99.0,
+                "producer_oil_m3_day": 30.0,
+                "producer_gor_m3_m3": 200.0,
+                "producer_watercut": [0.5, 0.6, 0.7, 0.85][i - 1],
+            } for i in range(1, 5)],
+        }
+        (self.dir / "trajectory_cases.json").write_text(json.dumps({
+            "cases": [],
+            "diagnostics": [{"case": "spe5_shut_in", "reference": str(self.reference_path),
+                             "format": "spe5-shut-in-v1"}],
+        }))
+        # ResSim crosses one report later than JutulDarcy, at report 5.
+        self.record = {
+            "case": "spe5_shut_in",
+            "solver": "compositional",
+            "run": "comp",
+            "wall_ms": 1.0,
+            "stop": {"day": 5 * self.INTERVAL, "reason": "watercut"},
+            "reports": [self.ressim_report(i * self.INTERVAL, wc)
+                        for i, wc in zip(range(1, 6), (0.5, 0.6, 0.7, 0.75, 0.81))],
+        }
+
+    @staticmethod
+    def ressim_report(t, water_cut, scheduled=True):
+        return {
+            "t": t,
+            "scheduled": scheduled,
+            "p": [101.0] * 147,
+            "sw": [0.0] * 33 + [0.25] + [0.0] * 113,
+            "sg": [0.3] * 147,
+            "average_pressure_bar": 101.0,
+            "pv_average_pressure_bar": 99.5,
+            "surface": {"liquid_rate_m3_per_day": 20.0, "gas_liquid_ratio": 250.0,
+                        "water_cut": water_cut},
+            "wall_ms": 1.0,
+        }
+
+    def run_cli(self, *options):
+        self.reference_path.write_text(json.dumps(self.reference))
+        (self.dir / "spe5_shut_in.comp.json").write_text(json.dumps(self.record))
+        argv = ["compare_small_direct.py", "--ressim-dir", str(self.dir),
+                "--comp-reference-dir", str(self.dir), "--json", str(self.out),
+                "--case", "spe5_shut_in", *options]
+        with patch("sys.argv", argv), redirect_stdout(StringIO()) as output:
+            self.assertEqual(main(), 0)
+        return output.getvalue(), json.loads(self.out.read_text())["spe5_shut_in"]
+
+    def test_a_later_ressim_stop_is_found_and_the_trajectory_ends_at_the_earlier_one(self):
+        output, entry = self.run_cli("--markdown")
+        scope = entry["comparison_scope"]
+        stops = scope["stops"]
+        self.assertEqual(stops["reference"]["day"], 4 * self.INTERVAL)
+        self.assertEqual(stops["ressim"]["day"], 5 * self.INTERVAL)
+        self.assertEqual(stops["ressim"]["reason"], "watercut")
+        self.assertTrue(stops["ressim"]["on_report_time"])
+        self.assertAlmostEqual(stops["difference_days"], self.INTERVAL, places=12)
+        self.assertTrue(stops["same_reason"])
+        self.assertEqual(scope["reports"], 4)
+        worst = entry["runs"]["comp"]["summary_errors"]["worst"]
+        self.assertAlmostEqual(worst["producer_water_cut"], 0.1, places=12)
+        self.assertAlmostEqual(worst["pv_mean_p_bar"], 0.5, places=12)
+        worst_fields = entry["runs"]["comp"]["vs_flow"]["worst"]
+        self.assertEqual(worst_fields["p"], 1.0)
+        self.assertAlmostEqual(worst_fields["sw"], 0.05, places=12)
+        self.assertEqual(worst_fields["sg"], 0.0)
+        self.assertNotIn("between reports", output)
+        self.assertIn("+5.0729 d", output)
+
+    def test_a_ressim_stop_between_reports_ends_the_trajectory_before_it(self):
+        # The per-step policy fired at 3.5 intervals, inside the fourth report interval.
+        self.record["reports"] = self.record["reports"][:3] + [
+            self.ressim_report(3.5 * self.INTERVAL, 0.82, scheduled=False)]
+        self.record["stop"] = {"day": 3.5 * self.INTERVAL, "reason": "watercut"}
+        output, entry = self.run_cli()
+        scope = entry["comparison_scope"]
+        self.assertFalse(scope["stops"]["ressim"]["on_report_time"])
+        self.assertAlmostEqual(scope["stops"]["difference_days"], -0.5 * self.INTERVAL, places=12)
+        self.assertEqual(scope["reports"], 3)
+        self.assertEqual(scope["stops"]["ressim"]["report"], 4)
+        self.assertEqual(scope["stops"]["difference_reports"], 0)
+        self.assertIn("between reports", output)
+
+    def test_a_stop_a_hair_before_a_report_is_not_taken_for_that_report(self):
+        # 1e-5 d before report four is within a 1e-6 relative time tolerance there; the replay's
+        # flag, not the time, decides that it is the stopping step.
+        self.record["reports"] = self.record["reports"][:3] + [
+            self.ressim_report(4 * self.INTERVAL - 1e-5, 0.82, scheduled=False)]
+        self.record["stop"] = {"day": 4 * self.INTERVAL - 1e-5, "reason": "watercut"}
+        output, entry = self.run_cli()
+        scope = entry["comparison_scope"]
+        self.assertEqual(scope["reports"], 3)
+        self.assertFalse(scope["stops"]["ressim"]["on_report_time"])
+        self.assertEqual(scope["stops"]["difference_reports"], 0)
+        self.assertIn("between reports", output)
+
+    def test_clock_roundoff_on_a_shared_report_stop_is_aligned_by_report(self):
+        # Within the replay's report-boundary tolerance (interval * 1e-9) either side of report
+        # four, where JutulDarcy also stops: the same report, compared over all four.
+        self.record["reports"] = self.record["reports"][:4]
+        self.record["reports"][3]["surface"]["water_cut"] = 0.81
+        for offset in (-3e-9, 3e-9):
+            with self.subTest(offset=offset):
+                day = 4 * self.INTERVAL + offset
+                self.record["reports"][3]["t"] = day
+                self.record["stop"] = {"day": day, "reason": "watercut"}
+                _, entry = self.run_cli()
+                scope = entry["comparison_scope"]
+                self.assertEqual(scope["reports"], 4)
+                self.assertEqual(scope["stops"]["difference_reports"], 0)
+                self.assertAlmostEqual(scope["stops"]["difference_days"], offset, places=12)
+
+    def test_identical_gas_only_rates_score_no_gor_difference(self):
+        # JutulDarcy floors the oil rate and stores a large finite GOR; ResSim's is unbounded.
+        for report in self.record["reports"][:4]:
+            report["surface"].update(liquid_rate_m3_per_day=0.0, vapour_rate_m3_per_day=5.0,
+                                     gas_liquid_ratio=None)
+        for report in self.reference["reports"]:
+            report.update(producer_oil_m3_day=0.0, producer_gas_m3_day=5.0,
+                          producer_gor_m3_m3=5.0 / 86400 / 1e-14)
+        self.record["stop"] = {"day": self.INTERVAL, "reason": "gor"}
+        self.reference["stopped"] = {"day": self.INTERVAL, "reason": "gor"}
+        _, entry = self.run_cli()
+        scope = entry["comparison_scope"]
+        # The reference stop is read on the generator's stored ratio; scoring uses the shared
+        # zero-oil reading.
+        self.assertEqual(scope["stops"]["reference"]["gor"], 5.0 / 86400 / 1e-14)
+        self.assertTrue(scope["stops"]["ressim"]["gor_unbounded"])
+        self.assertEqual(entry["runs"]["comp"]["summary_errors"]["worst"]["producer_gor_relative"], 0.0)
+
+    def test_the_reference_stop_is_verified_on_the_generators_gor(self):
+        # Zero oil and 1e-12 m3/s of gas: the generator stores 1e-12 / 1e-14 = 100 m3/m3, below
+        # the limit, so it records no GOR stop there and fires on water cut at report four.
+        self.reference["reports"][0].update(producer_oil_m3_day=0.0,
+                                            producer_gas_m3_day=1e-12 * 86400,
+                                            producer_gor_m3_m3=100.0)
+        _, entry = self.run_cli()
+        stop = entry["comparison_scope"]["stops"]["reference"]
+        self.assertEqual((stop["report"], stop["reason"]), (4, "watercut"))
+        # Scored on the shared convention, that report is unbounded against ResSim's 250.
+        self.assertEqual(entry["runs"]["comp"]["summary_errors"]["worst"]["producer_gor_relative"], 1.0)
+
+    def test_a_stop_before_the_first_report_still_reports_both_stops(self):
+        self.record["reports"] = [self.ressim_report(0.5 * self.INTERVAL, 0.82, scheduled=False)]
+        self.record["stop"] = {"day": 0.5 * self.INTERVAL, "reason": "watercut"}
+        output, entry = self.run_cli("--markdown")
+        scope = entry["comparison_scope"]
+        self.assertEqual(scope["reports"], 0)
+        self.assertIsNone(scope["through_day"])
+        self.assertEqual(scope["stops"]["ressim"]["report"], 1)
+        self.assertEqual(scope["stops"]["reference"]["report"], 4)
+        self.assertEqual(entry["runs"], {})
+        self.assertIn("no trajectory to compare", output)
+        self.assertIn("ResSim - JutulDarcy = -17.7552 d, -3 reports", output)
+
+    def test_a_gas_only_report_is_an_unbounded_gor_shut_in(self):
+        # Vapour with no liquid: the replay stores the unbounded GOR as null.
+        self.record["reports"][4]["surface"].update(
+            liquid_rate_m3_per_day=0.0, vapour_rate_m3_per_day=5.0, gas_liquid_ratio=None,
+            water_cut=0.5)
+        self.record["stop"]["reason"] = "gor"
+        output, entry = self.run_cli()
+        stop = entry["comparison_scope"]["stops"]["ressim"]
+        self.assertEqual(stop["reason"], "gor")
+        self.assertTrue(stop["gor_unbounded"])
+        self.assertIsNone(stop["gor"])
+        self.assertIn("GOR unbounded", output)
+
+    def test_an_unbounded_gor_stays_out_of_the_finite_arithmetic(self):
+        inf = float("inf")
+        differences = spe5_relative_gor([inf, inf, 100.0, None, 0.0], [inf, 1e16, 50.0, None, 0.0], "c")
+        self.assertEqual(differences.tolist(), [0.0, 1.0, 0.5, 0.0, 0.0])
+        with self.assertRaises(SystemExit):
+            spe5_relative_gor([float("nan")], [1.0], "c")
+
+    def test_a_different_condition_is_reported(self):
+        self.record["reports"][4]["surface"].update(water_cut=0.7, gas_liquid_ratio=310.0)
+        self.record["stop"]["reason"] = "gor"
+        _, entry = self.run_cli()
+        stops = entry["comparison_scope"]["stops"]
+        self.assertEqual(stops["ressim"]["reason"], "gor")
+        self.assertFalse(stops["same_reason"])
+
+    def test_either_side_that_never_stops_fails_clearly(self):
+        self.record["reports"][4]["surface"]["water_cut"] = 0.79
+        del self.record["stop"]
+        with self.assertRaisesRegex(SystemExit, r"ResSim record never reaches a declared shut-in"):
+            self.run_cli()
+        self.setUp()
+        self.reference["reports"][3]["producer_watercut"] = 0.79
+        with self.assertRaisesRegex(SystemExit, r"reference never reaches a declared shut-in"):
+            self.run_cli()
+
+    def test_a_stop_that_disagrees_with_its_own_reports_is_rejected(self):
+        self.record["stop"]["day"] = 4 * self.INTERVAL
+        with self.assertRaisesRegex(SystemExit, r"replay stopped at"):
+            self.run_cli()
+        self.setUp()
+        self.reference["stopped"]["day"] = 3 * self.INTERVAL
+        with self.assertRaisesRegex(SystemExit, r"recorded stop"):
+            self.run_cli()
+
+    def test_the_reference_must_report_at_the_scenario_interval(self):
+        self.reference["reports"][1]["day"] = 30.4375
+        with self.assertRaisesRegex(SystemExit, r"every 30.4375/6 d"):
+            self.run_cli()
+
+    def test_ressim_must_cover_the_shared_window(self):
+        self.record["reports"] = self.record["reports"][:1] + [
+            self.ressim_report(4.5 * self.INTERVAL, 0.82, scheduled=False)]
+        self.record["stop"] = {"day": 4.5 * self.INTERVAL, "reason": "watercut"}
+        with self.assertRaisesRegex(SystemExit, r"not in the interval after the last report \(5.0729 d\)"):
+            self.run_cli()
+        self.setUp()
+        # ResSim stops later on a report, but its record has a single report.
+        self.record["reports"] = self.record["reports"][:1]
+        self.record["reports"][0]["surface"]["water_cut"] = 0.81
+        self.record["stop"] = {"day": self.INTERVAL, "reason": "watercut"}
+        self.reference["reports"][0]["producer_watercut"] = 0.85
+        self.reference["stopped"]["day"] = self.INTERVAL
+        _, entry = self.run_cli()
+        self.assertEqual(entry["comparison_scope"]["reports"], 1)
+        self.setUp()
+        self.record["reports"] = self.record["reports"][:2]
+        self.record["reports"][1]["surface"]["water_cut"] = 0.81
+        self.record["stop"] = {"day": 2 * self.INTERVAL, "reason": "watercut"}
+        self.reference["reports"] = self.reference["reports"][:1]
+        self.reference["reports"][0]["producer_watercut"] = 0.1
+        self.reference["reports"].append(dict(self.reference["reports"][0], day=2 * self.INTERVAL,
+                                              producer_watercut=0.1))
+        self.reference["reports"].append(dict(self.reference["reports"][0], day=3 * self.INTERVAL,
+                                              producer_watercut=0.85))
+        self.reference["stopped"]["day"] = 3 * self.INTERVAL
+        _, entry = self.run_cli()
+        self.assertEqual(entry["comparison_scope"]["reports"], 2)
+
+    def test_scheduled_reports_must_sit_on_the_report_times(self):
+        self.record["reports"] = [self.record["reports"][0], self.record["reports"][4]]
+        with self.assertRaisesRegex(SystemExit, r"report 1 is at 25.36\d+ d, the reference says 10.14"):
+            self.run_cli()
+        self.setUp()
+        self.record["reports"][1]["scheduled"] = False
+        with self.assertRaisesRegex(SystemExit, r"only the last report may fall between"):
+            self.run_cli()
+        self.setUp()
+        del self.record["reports"][2]["scheduled"]
+        with self.assertRaisesRegex(SystemExit, r"needs its `scheduled` flag"):
+            self.run_cli()
 
 
 @unittest.skipIf(comp_record_cumulatives is None, "requires Flow's numpy environment")

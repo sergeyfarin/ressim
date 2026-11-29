@@ -36,9 +36,17 @@ import type {
  *
  * **Shut-in criteria.** The paper stops the producer at GOR 10 Mscf/STB or WOR 5 STB/STB. Both are
  * declared in `terminationPolicy` (#98): the separator gas/liquid ratio is evaluated in the
- * engine's m³/m³ units, and WOR 5 is the equivalent surface water cut 5/6. The session stops at the
- * first report that meets either condition. The current from-scratch replay has not reached either
- * threshold; the month-215 trial is fixed and it now fails later, in month 218 (#112).
+ * engine's m³/m³ units, and WOR 5 is the equivalent surface water cut 5/6. The session checks the
+ * policy after every accepted engine step and stops at the first one that meets either condition
+ * (#154). The offered case is the published Case 1, so it ends there; the 20-year no-stop horizon
+ * is a #116 research fixture, not this scenario.
+ *
+ * **Report interval.** 30.4375 / 6 = 5.0729 d, six per month, so every WAG switch (each on a month
+ * boundary) stays on a report boundary. The interval is chosen from the time-convergence evidence
+ * in `docs/SPE5_VALIDATION.md`, not to make the stop fire: at monthly steps ResSim and JutulDarcy
+ * each move by 24–33% in oil rate against their own 0.5 d runs, while at a 5 d cap they move by
+ * 8.2% and agree with each other to 0.9%. The engine takes at most one interval per step, so the
+ * interval is also the largest step the case is run at.
  */
 
 /** 500 ft in metres. */
@@ -82,6 +90,13 @@ const INJECTOR_BHP_LIMIT_BAR = 10000 * 0.0689476;
  */
 const GOR_SHUT_IN_M3_PER_M3 = (10 * 1000 * 0.028316846592) / 0.158987294928;
 const WATER_CUT_AT_WOR_5 = 5 / 6;
+
+/** The deck's calendar-average month. */
+const MONTH_DAYS = 30.4375;
+/** Six reports per month: the largest step the case is run at (see "Report interval" above). */
+const REPORTS_PER_MONTH = 6;
+/** 20 years, the deck's schedule. The shut-in ends the published case well before it. */
+const SCHEDULE_MONTHS = 240;
 
 const WELL_RADIUS_M = 0.25 * 0.3048;
 /** `COMPDAT` item 9 is a diameter; these are the deck's 0.5 ft. */
@@ -195,7 +210,7 @@ function builtRelperm(): CompositionalRelPermConfig {
  *
  * Two years of production, then one-year water and one-year gas slugs, starting with water in year
  * three and ending with gas in year twenty. `365.25` is the deck's calendar average and keeps every
- * switch on a monthly report boundary.
+ * switch on a month boundary, and so on a report boundary.
  */
 function wagSchedule(): CompositionalWellEvent[] {
     const events: CompositionalWellEvent[] = [];
@@ -311,7 +326,7 @@ export const comp_spe5_wag: Scenario = {
     description:
         'SPE5 Case 1: two years of production, then eighteen years of one-year water/gas slugs in a layered 7×7×3 reservoir. Six hydrocarbon components exchange between oil and gas, so the miscible front is not a black-oil saturation shock.',
     analyticalMethodSummary:
-        'Simulation-only — no closed-form solution. The independent compositional JutulDarcy reference for the same grid, rock, fluid, relative permeability and WAG schedule is committed at opm/compositional/spe5/reference.json; the scenario stays withheld until its comparator, scorecard row and published compositional curves land. docs/SPE5_VALIDATION.md records the comparison through month 217 and the month-218 phase-appearance evidence.',
+        'Simulation-only — no closed-form solution. The independent compositional JutulDarcy reference for the same grid, rock, fluid, relative permeability and WAG schedule, at the same 5.0729 d reports to its shut-in, is committed at opm/compositional/spe5/shut_in/reference.json; both simulators stop on water cut at 6285.34 d. The scenario stays withheld until its scorecard row, published compositional curves and browser budget land. docs/SPE5_VALIDATION.md records the comparison.',
     analyticalMethodReference:
         'Killough, J.E. & Kossack, C.A. (1987) “Fifth Comparative Solution Project: Evaluation of Miscible Flood Simulators”, SPE 16000, Ninth SPE Symposium on Reservoir Simulation. Case deck: OPM/opm-tests spe5/SPE5CASE1.DATA, Open Database License. Fluid: OPM Spe5FluidSystem.hpp. Validation: docs/SPE5_VALIDATION.md.',
     chartLayoutKey: 'compositional',
@@ -373,9 +388,10 @@ export const comp_spe5_wag: Scenario = {
         gravityEnabled: true,
         capillaryEnabled: false,
         fimEnabled: true,
-        // 20 years at the deck's calendar average month; every WAG switch lands on a report time.
-        delta_t_days: 30.4375,
-        steps: 240,
+        // 5.0729 d reports through the deck's 20-year schedule; every WAG switch lands on a report
+        // time. The shut-in policy ends the run first (see "Report interval" above).
+        delta_t_days: MONTH_DAYS / REPORTS_PER_MONTH,
+        steps: SCHEDULE_MONTHS * REPORTS_PER_MONTH,
     },
     sensitivities: [],
 };

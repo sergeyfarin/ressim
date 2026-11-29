@@ -149,6 +149,21 @@ function max_timestep_days()
     v == "default" ? nothing : parse(Float64, v)
 end
 
+# Reports per 30.4375 d month. Unset, one: the monthly reference. #154's sub-monthly fixture sets
+# 6, the scenario's 5.0729 d interval, which keeps every WAG switch on a report boundary.
+function reports_per_month()
+    v = get(ENV, "SPE5_REPORTS_PER_MONTH", "1")
+    n = parse(Int, v)
+    n >= 1 || error("SPE5_REPORTS_PER_MONTH must be a positive integer, got $(v)")
+    n
+end
+
+report_step_days() = 30.4375 / reports_per_month()
+
+# `1`: end the run at the first report that fires the declared shut-in, as the scenario does
+# (#154). Unset, the run continues to 7305 d and only records that report (#116).
+stop_at_shut_in() = get(ENV, "SPE5_STOP_AT_SHUT_IN", "0") == "1"
+
 # Keyword arguments every SPE5 script passes to `simulate_reservoir`.
 function simulate_kwargs()
     dt = max_timestep_days()
@@ -158,7 +173,7 @@ end
 # The resolved model configuration, so a reference's provenance says what was run, not only which
 # settings were requested.
 function model_configuration(model, parameters)
-    Dict(
+    config = Dict(
         "julia" => string(VERSION),
         "jutuldarcy" => string(pkgversion(JutulDarcy)),
         "well_volume_setting" => something(default_well_volume(), "jutuldarcy-default"),
@@ -166,9 +181,13 @@ function model_configuration(model, parameters)
                                   for w in (:PROD, :INJW, :INJG)),
         "simple_well" => true,
         "max_timestep_days" => something(max_timestep_days(), "jutuldarcy-default (1 year)"),
-        "report_step_days" => 30.4375,
+        "report_step_days" => report_step_days(),
         "tolerances" => Dict("tol_cnv" => 1e-3, "tol_mb" => 1e-7),
     )
+    # Only a run that ends at the shut-in names its horizon, so the monthly reference's resolved
+    # configuration, and its `run-spe5.sh --check`, are unchanged.
+    stop_at_shut_in() && (config["horizon"] = "first declared shut-in")
+    config
 end
 
 function write_configuration(path, model, parameters)
@@ -338,6 +357,10 @@ function report_diagnostics(result, i)
         "final_reservoir_mb" => mb)
 end
 
+# Static pore-volume weights. dx, dy and porosity are uniform, so a cell's pore volume is its
+# layer's thickness times a constant.
+const PV_WEIGHTS = [DZ[(cell - 1) ÷ (NX * NY) + 1] for cell in 1:CELLS]
+
 function period_reports(result, year0)
     out = Dict[]
     wells = result.wells[:PROD]
@@ -353,7 +376,7 @@ function period_reports(result, year0)
         gor = max(abs(qg), abs(qo)) > 1e-14 ? abs(qg) / max(abs(qo), 1e-14) : nothing
         watercut = abs(qw) / max(abs(qw) + abs(qo), 1e-14)
         diag = report_diagnostics(result, i)
-        push!(out, Dict(
+        report = Dict(
             "day" => year0 * 365.25 + result.wells.time[i] / 86400.0,
             "mean_p_bar" => sum(p) / length(p),
             "min_p_bar" => minimum(p),
@@ -371,7 +394,13 @@ function period_reports(result, year0)
             "producer_control" => string(wells[:control][i]),
             "producer_bhp_bar" => wells[:bhp][i] / 1e5,
             "diagnostics" => diag,
-        ))
+        )
+        # The #154 fixture also reports the pore-volume-weighted mean the published Case 1 plots.
+        # The monthly reference keeps its key set, so its `--check` is unchanged.
+        if stop_at_shut_in()
+            report["pv_mean_p_bar"] = sum(p .* PV_WEIGHTS) / sum(PV_WEIGHTS)
+        end
+        push!(out, report)
     end
     out
 end
@@ -398,7 +427,8 @@ function main(out_path)
     println("configuration: ", JSON.json(model_configuration(model, parameters)))
     state = initial_state(model, mesh)
     lim = limits()
-    dt = 30.4375 * 86400.0
+    per_month = reports_per_month()
+    dt = report_step_days() * 86400.0
     periods = [(0, 2, :none)]
     for cycle in 0:8
         push!(periods, (2 + 2 * cycle, 3 + 2 * cycle, :water))
@@ -409,7 +439,7 @@ function main(out_path)
     failed_at = nothing
     stopped = nothing
     for (year0, year1, kind) in periods
-        steps = round(Int, (year1 - year0) * 365.25 / 30.4375)
+        steps = round(Int, (year1 - year0) * 365.25 / 30.4375) * per_month
         forces = setup_reservoir_forces(model; control = controls(kind), limits = lim)
         println("period $(year0)-$(year1) $(kind), $(steps) steps")
         result = try
@@ -432,8 +462,17 @@ function main(out_path)
             stopped = stop_record(reports)
             if !isnothing(stopped)
                 println("  declared stop fires at $(stopped["day"]) d by $(stopped["reason"]); " *
-                    "continuing to the end of the schedule")
+                    (stop_at_shut_in() ? "ending the run there" :
+                        "continuing to the end of the schedule"))
             end
+        end
+        if stop_at_shut_in() && !isnothing(stopped)
+            # The published Case 1 ends at the shut-in: nothing after the firing report is kept.
+            last = findfirst(r -> r["day"] == stopped["day"], reports)
+            resize!(reports, last)
+            println("  stopped at $(reports[end]["day"]) d")
+            flush(stdout)
+            break
         end
         last_report = reports[end]
         println("  reached $(last_report["day"]) d, mean p $(last_report["mean_p_bar"]), " *
