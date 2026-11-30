@@ -1160,11 +1160,11 @@ impl CompositionalCase {
         self.run.time_days()
     }
 
-    /// Whether each well ran at its BHP limit in the last accepted solve, in configuration order.
-    /// Reporting only, and not part of [`Snapshot`]: empty before the first accepted step and
-    /// after a restore.
-    pub(crate) fn well_on_bhp_limit(&self) -> &[bool] {
-        self.run.well_on_bhp_limit()
+    /// Each well's control in the last accepted solve, in configuration order: whether it ran at
+    /// its BHP limit, with that solve's BHP. Reporting only, and not part of [`Snapshot`]: empty
+    /// before the first accepted step and after a restore.
+    pub(crate) fn accepted_well_controls(&self) -> &[super::timestep::AcceptedWellControl] {
+        self.run.accepted_well_controls()
     }
 
     /// Grid dimensions as `[nx, ny, nz]`. A uniform 1D column is `[cells, 1, 1]`.

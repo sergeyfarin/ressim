@@ -155,9 +155,23 @@ pub struct CompositionalRun {
     /// Carried for reporting and restart evidence, not as a Newton initial guess: the solve starts
     /// from the control's own pressure interval so a retry and a fresh run follow the same path.
     well_bhp_bar: Vec<f64>,
-    /// Whether each well ran at its BHP limit in the last accepted solve. Reporting only, like
+    /// Each well's control in the last accepted solve. Reporting only, like
     /// [`Self::well_bhp_bar`]; empty until a step with wells is accepted, and after a restore.
-    well_on_bhp_limit: Vec<bool>,
+    accepted_well_controls: Vec<AcceptedWellControl>,
+}
+
+/// One well's control in an accepted solve: whether it ran at its BHP limit, and the BHP it ran
+/// at. Reporting only.
+///
+/// The two are kept together because a schedule event at the end of the step replaces the reported
+/// [`CompositionalRun::well_bhp_bar`] (a well it shuts in reports zero) but not the solve this
+/// describes, so pairing the flag with the reported BHP can join a `true` limit to 0 bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AcceptedWellControl {
+    /// The well ran at its BHP limit rather than at its rate target.
+    pub on_bhp_limit: bool,
+    /// The flowing BHP of the accepted solve [bar].
+    pub bhp_bar: f64,
 }
 
 impl CompositionalRun {
@@ -174,7 +188,7 @@ impl CompositionalRun {
             cumulative_well_surface_volumes: None,
             cumulative_well_surface_production_volumes: None,
             well_bhp_bar: Vec::new(),
-            well_on_bhp_limit: Vec::new(),
+            accepted_well_controls: Vec::new(),
         }
     }
 
@@ -282,10 +296,11 @@ impl CompositionalRun {
         &self.well_bhp_bar
     }
 
-    /// Whether each well ran at its BHP limit in the last accepted solve; empty until a well step is
-    /// accepted, and after a restore (checkpoints do not carry it).
-    pub fn well_on_bhp_limit(&self) -> &[bool] {
-        &self.well_on_bhp_limit
+    /// Each well's control in the last accepted solve: its BHP-limit flag with the BHP of that same
+    /// solve. Empty until a well step is accepted, and after a restore (checkpoints do not carry
+    /// it).
+    pub fn accepted_well_controls(&self) -> &[AcceptedWellControl] {
+        &self.accepted_well_controls
     }
 
     /// Restore the accepted flowing BHPs from a checkpoint.
@@ -388,7 +403,15 @@ impl CompositionalRun {
                 Ok(accepted) => {
                     let accepted_well_rates = newton.accepted_well_rates.clone();
                     let accepted_well_bhp = newton.accepted_well_bhp.clone();
-                    let accepted_well_on_bhp_limit = newton.accepted_well_on_bhp_limit.clone();
+                    let accepted_well_controls: Vec<AcceptedWellControl> = newton
+                        .accepted_well_on_bhp_limit
+                        .iter()
+                        .zip(&accepted_well_bhp)
+                        .map(|(&on_bhp_limit, &bhp_bar)| AcceptedWellControl {
+                            on_bhp_limit,
+                            bhp_bar,
+                        })
+                        .collect();
                     report.attempts.push(AttemptReport {
                         dt_days: dt,
                         newton,
@@ -398,7 +421,7 @@ impl CompositionalRun {
                     self.state = accepted;
                     self.time_days += dt;
                     self.well_bhp_bar = accepted_well_bhp;
-                    self.well_on_bhp_limit = accepted_well_on_bhp_limit;
+                    self.accepted_well_controls = accepted_well_controls;
                     let width = sources.first().map_or(0, Vec::len);
                     if self.cumulative_source_moles.len() < width {
                         self.cumulative_source_moles.resize(width, 0.0);

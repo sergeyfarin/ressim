@@ -126,7 +126,7 @@ run_thermo() {
     run_filter comp_spe3_        11   # #51/#52/#157: fluid/separator/CVD/1D gates, the authored payload, its datum convention
     run_filter comp_spe5_         9   # #52: payload, EOS gradient, closed-well equilibrium, seed states, #154 shut-in policy
     run_filter comp_water_       18   # #46: immiscible water, Stone II, FD Jacobian, conservation, JutulDarcy
-    run_filter comp_schedule_    10   # #50: WAG, both short boundaries, restore policy, mass ledger and restart
+    run_filter comp_schedule_    11   # #50: WAG, both short boundaries, restore policy, mass ledger and restart; #157 accepted control at a shut-in
     run_filter schedule::tests::  5   # #50/#17: the engine-neutral event envelope, ordering and clock rules
 }
 

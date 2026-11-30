@@ -33,6 +33,7 @@
 //! | `SPE3_SEED_OUT` | on a failure, write the checkpoint at the start of the failing call here; the record gives the call's request |
 //! | `SPE3_LAST_DAY` | stop at this report time instead of 15 years |
 use super::api::{CaseConfig, Checkpoint, CompositionalCase, Snapshot, WellControlConfig};
+use super::timestep::AcceptedWellControl;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -195,12 +196,20 @@ impl Counts {
     }
 }
 
-/// The first accepted step at which a well ran at its BHP limit in the accepted solve.
-fn bhp_limited(day: f64, interval: usize, snapshot: &Snapshot, well: usize) -> Value {
+/// The first accepted step at which a well ran at its BHP limit in the accepted solve. The BHP is
+/// that solve's, not the snapshot's: a step that ends on a shut-in event reports 0 bar for the
+/// well afterwards, though the solve ran at its limit.
+fn bhp_limited(
+    day: f64,
+    interval: usize,
+    snapshot: &Snapshot,
+    well: usize,
+    control: &AcceptedWellControl,
+) -> Value {
     json!({
         "day": day, "year": day / 365.25, "interval": interval,
         "gas_m3_day": well_rates(snapshot, well).1.abs(),
-        "bhp_bar": snapshot.well_bhp_bar.get(well),
+        "bhp_bar": control.bhp_bar,
     })
 }
 
@@ -299,13 +308,19 @@ fn run(last_day: f64) -> Outcome {
             // The accepted solve's control, attributed to this interval. A shut-in well reports
             // `false`, and the step that ends on the injector's shut-in event still ran the
             // cycling control, so no step is excluded by its time.
-            let on_limit = case.well_on_bhp_limit();
-            assert_eq!(on_limit.len(), 2, "one control flag per well");
+            let controls = case.accepted_well_controls();
+            assert_eq!(controls.len(), 2, "one accepted control per well");
             for (well, slot) in [(0, &mut producer_left_rate), (1, &mut injector_left_rate)] {
-                if on_limit[well] {
+                if controls[well].on_bhp_limit {
                     limited[well] += 1;
                     if slot.is_none() {
-                        *slot = Some(bhp_limited(day, interval + 1, &snapshot, well));
+                        *slot = Some(bhp_limited(
+                            day,
+                            interval + 1,
+                            &snapshot,
+                            well,
+                            &controls[well],
+                        ));
                     }
                 }
             }
@@ -458,15 +473,17 @@ fn comp_spe3_datum_pressure_is_the_initial_datum_pressure() {
 /// (#164). Until that is fixed the test is a no-regression contract, not a completion check: the
 /// run must get at least that far, close every component balance after every accepted step, and
 /// keep the datum pressure above 2500 psia through the ten years of cycling. When #164 lands,
-/// require completion instead. A prefix run (`SPE3_LAST_DAY` before 4109.0625 d) must instead reach
-/// its own last report with no failure.
+/// require completion instead. An explicit `SPE3_LAST_DAY`, before or after 4109.0625 d, must
+/// instead reach its own last report with no failure: the recorded-reach floor belongs to the
+/// default run only, so a target past the failure fails rather than passing on the floor.
 #[test]
 #[ignore = "SPE3 Case 1 (modified) over 15 years at monthly reports; minutes; run with --release"]
 fn comp_spe3_full_horizon_replay() {
-    let last_day = std::env::var("SPE3_LAST_DAY")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(HORIZON_DAYS);
+    let requested: Option<f64> = std::env::var("SPE3_LAST_DAY").ok().map(|v| {
+        v.parse()
+            .unwrap_or_else(|_| panic!("SPE3_LAST_DAY={v:?} is not a day"))
+    });
+    let last_day = requested.unwrap_or(HORIZON_DAYS);
     let outcome = run(last_day);
     if let Ok(path) = std::env::var("SPE3_REPLAY_OUT") {
         write(&path, &outcome.body);
@@ -475,11 +492,11 @@ fn comp_spe3_full_horizon_replay() {
         "reached {:.4} d, worst relative component balance {:e}",
         outcome.reached_day, outcome.worst_relative_balance
     );
-    if last_day < RECORDED_REACH_DAYS {
-        // An explicit prefix must reach its own last report with no failure.
+    if requested.is_some() {
+        // An explicit target must reach its own last report with no failure.
         assert!(
             outcome.failure.is_none() && (outcome.reached_day - last_day).abs() < 1e-6,
-            "the {last_day} d prefix stopped at {:.4} d: {:?}",
+            "the requested {last_day} d run stopped at {:.4} d: {:?}",
             outcome.reached_day,
             outcome.failure
         );

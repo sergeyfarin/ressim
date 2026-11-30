@@ -768,3 +768,42 @@ fn comp_schedule_shut_in_zeroes_the_source_the_run_uses() {
     assert_eq!(run.cumulative_well_moles()[0], vec![0.0, 0.0, 0.0]);
     assert_eq!(run.well_bhp_bar()[0], 0.0);
 }
+
+/// #157 review: a step that ends on a shut-in event was solved with the well open. Afterwards the
+/// reported BHP is zero (the well no longer flows), but the accepted control still describes the
+/// solve: the BHP limit it ran at, and that solve's BHP, not the zero the boundary reports.
+#[test]
+fn comp_schedule_accepted_control_keeps_its_bhp_across_a_shut_in_boundary() {
+    let limit_bar = 170.0;
+    let mut config = wag_case();
+    // A target the producer cannot deliver, so the solve runs at its BHP limit.
+    config.wells[1].control = WellControlConfig::MolarRate {
+        target_moles_per_day: -1.0e9,
+        bhp_limit_bar: limit_bar,
+    };
+    config.schedule = vec![WellEventConfig {
+        time_days: 0.5,
+        well: "PROD".to_string(),
+        change: WellChangeConfig {
+            control: Some(WellControlConfig::ShutIn),
+            injection: None,
+        },
+    }];
+    let mut case = CompositionalCase::new(config).unwrap();
+    let outcome = case.step(0.5);
+    assert!(outcome.succeeded(), "{outcome:?}");
+    assert_eq!(case.time_days(), 0.5);
+
+    assert_eq!(
+        case.snapshot().well_bhp_bar[1],
+        0.0,
+        "shut in at the boundary"
+    );
+    let control = case.accepted_well_controls()[1];
+    assert!(control.on_bhp_limit, "the accepted solve ran at its limit");
+    assert!(
+        (control.bhp_bar - limit_bar).abs() < 1e-9,
+        "accepted BHP {} bar, limit {limit_bar} bar",
+        control.bhp_bar
+    );
+}
