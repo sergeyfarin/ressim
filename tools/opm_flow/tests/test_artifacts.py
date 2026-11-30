@@ -10,7 +10,7 @@ import pytest
 import subprocess
 
 from opm_flow_tool import artifacts
-from opm_flow_tool.artifacts import RUN_DECK_FILE, RUN_VERSION_FILE, build_artifact, deck_hash, run_flow
+from opm_flow_tool.artifacts import RUN_RECORD_FILE, build_artifact, deck_hash, flow_run_args, run_flow
 from opm_flow_tool.cases import CASES
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -40,8 +40,8 @@ def _wf_bl1d_fixture_case():
 
 def _record_run(run_dir, case, version):
     """What `run_flow` writes beside a successful run of `case`."""
-    (run_dir / RUN_VERSION_FILE).write_text(f"{version}\n", encoding="utf-8")
-    (run_dir / RUN_DECK_FILE).write_text(f"{deck_hash(case.deck)}\n", encoding="utf-8")
+    record = {"flow": version, "deckSha256": deck_hash(case.deck), "flowArgs": flow_run_args(case)}
+    (run_dir / RUN_RECORD_FILE).write_text(json.dumps(record), encoding="utf-8")
 
 
 def _run_with_fixture(tmp_path, case, fixture="wf_bl1d_sample.RSM", text=None):
@@ -86,7 +86,7 @@ def test_build_artifact_refuses_a_run_that_does_not_record_its_flow(tmp_path):
     case = CASES["wf_bl1d"]
     (tmp_path / "runs" / case.key).mkdir(parents=True)
 
-    with pytest.raises(RuntimeError, match="has no FLOW_VERSION"):
+    with pytest.raises(RuntimeError, match="has no RUN.json"):
         build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=tmp_path / "runs")
 
 
@@ -398,7 +398,7 @@ def test_a_failed_run_keeps_the_previous_run_and_publishes_nothing_new(tmp_path,
         run_flow(edited, run_root)
 
     assert (run_root / case.key / rsm).read_text() == before
-    assert sorted(p.name for p in run_root.iterdir()) == ["decks", case.key]
+    assert sorted(p.name for p in run_root.iterdir()) == [case.key]
     with pytest.raises(RuntimeError, match="not wf_bl1d's current deck"):
         build_artifact(edited, artifact_dir=tmp_path / "a", run_root=run_root)
 
@@ -425,3 +425,47 @@ def test_a_flow_that_cannot_report_its_version_records_nothing(tmp_path, monkeyp
     assert not (tmp_path / "runs" / case.key).exists()
     with pytest.raises(RuntimeError, match="flow --version"):
         build_artifact(case, artifact_dir=tmp_path / "a", run_root=tmp_path / "runs")
+
+
+def test_a_run_with_other_flow_options_is_not_published(tmp_path, monkeypatch):
+    # #166 review: a gravity-off run, then only the case's Flow option changed to gravity on. The
+    # gravity-off curves were published with `--enable-gravity=true` in their provenance.
+    case = dataclasses.replace(_wf_bl1d_fixture_case(), flow_args=("--enable-gravity=false",))
+    rsm = f"{case.deck_name.removesuffix('.DATA')}.RSM"
+    run_root = tmp_path / "runs"
+    _use_fake_flow(monkeypatch, _FakeFlow(files={rsm: (FIXTURES / "wf_bl1d_sample.RSM").read_text()}))
+    run_flow(case, run_root)
+    assert json.loads(build_artifact(case, artifact_dir=tmp_path / "a", run_root=run_root).read_text())["status"] == "parsed"
+
+    gravity_on = dataclasses.replace(case, flow_args=("--enable-gravity=true",))
+    with pytest.raises(RuntimeError, match="was run with Flow options"):
+        build_artifact(gravity_on, artifact_dir=tmp_path / "a", run_root=run_root)
+
+
+def test_flow_reads_the_deck_staged_in_its_own_run_directory(tmp_path, monkeypatch):
+    # #166 review: two overlapping runs of one case shared one input deck path, so the first could
+    # run the second's deck under its own deck hash. Each run now stages its deck privately.
+    case = _wf_bl1d_fixture_case()
+    other = dataclasses.replace(case, deck=case.deck + "\n-- porosity 0.30\n")
+    run_root = tmp_path / "runs"
+    seen = {}
+
+    class Overlapping(_FakeFlow):
+        def __call__(self, argv, **kwargs):
+            if argv[1:] != ["--version"] and "first" not in seen:
+                seen["first"] = True
+                # A second run of the same case starts and finishes while the first is paused just
+                # before Flow opens its deck.
+                run_flow(other, run_root)
+                seen["first_deck"] = Path(argv[1]).read_text(encoding="utf-8")
+                seen["first_deck_dir"] = Path(argv[1]).parent
+                seen["first_out"] = Path(next(a for a in argv if a.startswith("--output-dir=")).split("=", 1)[1])
+            return super().__call__(argv, **kwargs)
+
+    _use_fake_flow(monkeypatch, Overlapping())
+    run_flow(case, run_root)
+
+    assert seen["first_deck"] == case.deck
+    assert seen["first_deck_dir"] == seen["first_out"]
+    record = json.loads((run_root / case.key / RUN_RECORD_FILE).read_text())
+    assert record["deckSha256"] == deck_hash(case.deck)
