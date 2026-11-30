@@ -813,3 +813,38 @@ does not enable it. ResSim injecting more surface gas than Flow is consistent wi
 local-vs-regional difference shrinking too. That does not prove the residual is only this semantics, and refinement alone does
 not isolate a gas-PVT interpolation defect; the remaining error is tracked in
 [#104](https://github.com/sergeyfarin/ressim/issues/104).
+
+### Black-oil `flow` moves to 2026.10, and nothing moves with it (#166, base `66fc8fcc`)
+
+On 2026-11-29 an apt upgrade replaced the packaged `flow 2026.04` with `flow 2026.10`. The owner's
+decision on #166 is that black-oil Flow follows the packaged release; the compositional reference
+stays on a self-built 2026.04 (PR #168). Every black-oil reference was therefore rerun on 2026.10:
+
+- **Cross-solver scorecard.** `validate-cross-solver.sh --update` on `66fc8fcc` (clean tree), with
+  the Flow cache emptied so every run is fresh. On all 25 black-oil decks, Flow's own accepted
+  substeps and Newton counts are unchanged, and all 889 gated metrics are identical to the 2026.04
+  record: 814 per-run metrics (worst and final cell Δp/ΔSw/ΔSg, cumulatives, substeps, Newton,
+  Newton ratio) and 75 from the 25 invariant sparse/dense pairs (Δp, ΔSw, ΔSg each). Only the
+  `measured` provenance and wall times changed.
+- **Catalog artifacts.** All 19 `tools/opm_flow` cases rerun (`run-flow`, then `build-artifacts
+  all`): 21,431 points, identical to the 2026.04 artifacts at the precision of Flow's `.RSM`
+  output, with the same curves, x values and deck hashes. The committed files change only in
+  `flowVersion` and `provenance.simulator`. Rerun again with `66fc8fcc`'s fresh-directory
+  `run-flow`: all 19 files byte-identical.
+
+Before this re-recording the cache in `compare_small_direct.py` was keyed on the deck alone, so a
+`--check` after the upgrade would have reused the 2026.04 runs and passed without running 2026.10.
+The cache now keys on the deck and `flow --version`, `--check` notes each case whose scorecard
+entry was measured with another Flow, and `validate-cross-solver.sh` fails, rather than skipping
+with exit 0, when `flow` or `opm.io` is missing. `build-artifacts` likewise takes an artifact's
+Flow version from the `FLOW_VERSION` file `run-flow` writes beside the run, not from whichever
+`flow` is installed when it parses.
+
+Both tools now make a Flow run in a fresh directory and swap it in only once Flow succeeds, so a
+failed run leaves the previous one and its stamp intact, and output an earlier deck left behind is
+never read as the new deck's. `run-flow` also records the deck's hash (`DECK_SHA256`), and
+`build-artifacts` refuses a run of any deck but the case's current one. A `flow` on `PATH` whose
+`flow --version` fails or prints nothing stops both tools before anything is recorded.
+
+The earlier sections keep their `flow 2026.04` labels: those are the versions they were measured
+with, and their numbers reproduce unchanged on 2026.10.

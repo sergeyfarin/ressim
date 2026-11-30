@@ -9,7 +9,7 @@ OPM Flow is the industrial open-source simulator used as offline ground truth. T
 
 ## Requirements
 
-- `flow` binary installed locally; check `flow --version`. Not guaranteed present in every sandbox, but was available and used for the 2026-07-16 real runs (`flow 2026.04`) — don't assume it's absent without checking.
+- `flow` binary installed locally; check `flow --version`. Not guaranteed present in every sandbox — don't assume it's absent without checking. Black-oil Flow follows the packaged OPM release (2026.10 since 2026-11-29, #166); the compositional `flowexp_comp` is a separate, self-built, pinned 2026.04 (`tools/opm_compositional/`). An OPM upgrade means rerunning the references: the cross-solver cache and `build-artifacts` both key on the Flow version, so a stale run is never relabelled.
 - Python via `uv` (project convention for all Python tooling). Dev dependency group `dev` (pytest) — run tests with `uv run pytest` from `tools/opm_flow/`.
 
 ## Commands (from repo root)
