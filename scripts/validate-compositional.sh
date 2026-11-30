@@ -116,17 +116,17 @@ run_thermo() {
     run_filter comp_newton_      10   # C10 Newton solve and update policy
     run_filter comp_rollback_    10   # C10 timestep lifecycle, retry and commit
     run_filter comp_linear_      11   # C10 block-sparse Jacobian, sparse LU and CPR (#49)
-    run_filter comp_well_        29   # C11 wells: sources, derivatives, controls, multi-completion
+    run_filter comp_well_        36   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern
     run_filter comp_reference_   11   # C12 on 1D_COMP and #47's 2-D quarter five spot, against OPM
     run_filter comp_skin_         3   # C12's well-conditioned 1D variant: the cumulative target
     run_filter comp_depletion_    9   # C12's second fixture: single-cell depletion, rate and BHP
     run_filter comp_matched_      1   # C12 at the reference's own timestep - see the forensics doc
     run_filter comp_oracle_       3   # the oracle convergence census, and the band rule it enforces
     run_filter comp_injection_    1   # surface-rate control on a MIXTURE, against OPM's own flash
-    run_filter comp_spe3_        10   # #51/#52: fluid/separator/CVD/1D gates and the authored payload
+    run_filter comp_spe3_        11   # #51/#52/#157: fluid/separator/CVD/1D gates, the authored payload, its datum convention
     run_filter comp_spe5_         9   # #52: payload, EOS gradient, closed-well equilibrium, seed states, #154 shut-in policy
     run_filter comp_water_       18   # #46: immiscible water, Stone II, FD Jacobian, conservation, JutulDarcy
-    run_filter comp_schedule_    10   # #50: WAG, both short boundaries, restore policy, mass ledger and restart
+    run_filter comp_schedule_    11   # #50: WAG, both short boundaries, restore policy, mass ledger and restart; #157 accepted control at a shut-in
     run_filter schedule::tests::  5   # #50/#17: the engine-neutral event envelope, ordering and clock rules
 }
 

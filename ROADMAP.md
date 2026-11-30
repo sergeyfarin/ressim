@@ -136,8 +136,11 @@ and C13's product integration is complete (#29). Next:
   month-218 crossing) continues as P3 research.
 
   SPE3 starts with [#157 — a full-horizon native replay of the authored payload](https://github.com/sergeyfarin/ressim/issues/157).
-  That replay has never been run. It shows whether SPE3 meets a #116-class wall near its dew point,
-  and whether pressure at the 7500 ft datum crosses the 2500 psia separator rule. That decides
+  The replay has now been run (`docs/SPE3_VALIDATION.md`, "Full-horizon replay (#157)"). It needed
+  [#162](https://github.com/sergeyfarin/ressim/issues/162), a Jacobian fix for multi-completion rate
+  wells, and it fails in the blowdown at 4109 d on a separator stability trial
+  ([#164](https://github.com/sergeyfarin/ressim/issues/164)). The datum pressure stays above 2500 psia
+  through cycling and crosses it between the reports at 3743.8125 d and 3774.25 d. That decides
   how much of [#96 — Switchable separator train](https://github.com/sergeyfarin/ressim/issues/96)
   the **fixed-recycle variant** needs. Published Case 1 needs the same evidence from the
   produced-gas recycle path before #96 can be waived for it. SPE3 then needs

@@ -242,6 +242,14 @@ pub struct CompositionalWell {
     pub injection: Option<InjectedFluid>,
 }
 
+impl WellControl {
+    /// A molar or surface rate target: the controls that put a rate row and a BHP unknown into
+    /// the Newton system.
+    pub fn is_rate(&self) -> bool {
+        matches!(self, Self::MolarRate { .. } | Self::SurfaceRate { .. })
+    }
+}
+
 impl CompositionalWell {
     /// A single-completion well, which is what most tests and the simplest cases need.
     pub fn single(

@@ -104,7 +104,16 @@ eliminates the BHP locally,
 dx_w = J_ww^-1 (-R_w - J_wc dx_c)
 ```
 
-so the linear solve and CPR still see the same cell-block shape they saw before. The surface-rate
+so the linear solve and CPR still see the same cell-block shape they saw before. `J_cw` and `J_wc`
+are both restricted to the well's completion cells, but their product couples **every pair** of
+those cells: a multi-completion well fills the cross blocks between its completions, not only each
+cell's diagonal block, and the Jacobian pattern carries each well's completion pairs because two
+completions need not share a face. Until #162 the update reached the diagonal blocks only. The
+residual stayed exact, but SPE3's two-completion wells converged linearly (contraction 0.2–0.4 per
+iteration) and needed four accepted steps and five failed attempts per monthly report; with the
+cross blocks the first report converges in one attempt and six iterations.
+`comp_well_multi_completion_rate_schur_correction_equals_the_full_dense_solve` checks the reduced
+correction against the bordered dense solve for two completions that share no face. The surface-rate
 row's derivative is analytic for the single-stage separation every pinned fluid uses: it chains
 the existing `flash_derivatives` at surface conditions through `d(beta)/d(z)` and
 `d(rho)/d(z)`. A liquid-cascade train, whose derivative only affects Newton's rate, uses a

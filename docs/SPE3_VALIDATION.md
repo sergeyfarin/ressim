@@ -142,8 +142,9 @@ published nine-component characterization, the deck's four-layer grid and two-co
 6200 Mscf/d separator-gas production, 4700 Mscf/d recycle for ten years, then shut-in for the
 five-year blowdown. It is exported as `opm/compositional/spe3/case.json` and is **withheld from the
 picker**, because the recycle is not yet the published one, the independent 3-D JutulDarcy reference
-and its scorecard row are not committed, and the full run has not been exercised. Nothing on this
-page claims that reservoir run.
+and its scorecard row are not committed, and the full run fails in year 12 (#164; see
+"Full-horizon replay (#157)" below). Nothing on this page claims that reservoir run matches a
+reference.
 
 ### Explicit admission gap: frozen recycle composition
 
@@ -165,12 +166,154 @@ benchmark's fluid model. A published comparison should use the compositional par
   datum. The completion head offsets use the same gradient. A closed-well replay holds the initial
   pressure (Δp < 0.01 bar over one day) and water saturation (ΔSw < 1e-6).
 - **High-pressure train throughout.** The engine carries one separator train per case. #51 records
-  the published rule that the primary switches to 315 psia below 2500 psia reservoir pressure; a
-  run that crosses it would need a runtime switch the engine does not have. The blowdown tail is
-  where that matters.
+  the published rule that the primary switches to 315 psia when reservoir pressure at the 7500 ft
+  datum falls below 2500 psia; a run that crosses it would need a runtime switch the engine does
+  not have (#96). The #157 replay measures where this payload crosses: between the reports at
+  3743.8125 d and 3774.25 d, the third and fourth months of blowdown.
 - **Metadata agreement.** The generic `producerI/producerJ` are `(6, 6)`, matching the decoded
   completion cells, so spatial profiles sample the producer's actual location.
 
 The reservoir case needs the same things as SPE5: produced-gas recycle (#97), a JutulDarcy 3-D
-reference, its rows on the shared scorecard, and a full-horizon replay. It should not be offered
-before those exist.
+reference, its rows on the shared scorecard, and a full-horizon replay that completes (#164). It
+should not be offered before those exist.
+
+## Full-horizon replay (#157)
+
+`comp_spe3_full_horizon_replay` (`compositional/spe3_full_horizon_tests.rs`, `#[ignore]`) runs the
+authored payload from scratch at its monthly reports, the loop `CompositionalSession.run` uses:
+each 30.4375 d interval is advanced by `step(target - now)` until the report time. Every tolerance,
+solver option, the fixed 815 psia train and the frozen recycle composition are as authored. The
+module documentation lists the record's fields and the `SPE3_*` environment variables.
+
+**Pressure conventions.** *Datum pressure* is the quantity the separator rule names: each cell's
+pressure referred to 7500 ft with the case's initial EOS gradient (0.030348685 bar/m), then
+pore-volume weighted. The datum is 25 ft below the base of the reservoir (7315–7475 ft). At t = 0
+every referred cell is exactly 3550 psia, which `comp_spe3_datum_pressure_is_the_initial_datum_pressure`
+pins; over the run the referred cells stay within about ±20 psi of the weighted value. *Average
+reservoir pressure*, for the published endpoint, is ResSim's convention: the pore-volume-weighted
+mean of cell pressures with static pore volumes. Kenyon–Behie (SPE 12278, pp. 983–984) end the run
+at 15 years or 1,000 psi average reservoir pressure, whichever is first, without saying how they
+average.
+
+### Result
+
+Recorded on `c41a6b33`, release, one core, AMD EPYC 3251. A first run on `976e2afa` (the #162
+fix, before the review changes to the driver) gave the same failure, counts, balance and seed:
+
+```bash
+SPE3_REPLAY_OUT=replay.json SPE3_SEED_OUT=seed.json \
+  cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_full_horizon_replay -- --ignored --nocapture
+```
+
+**The run fails at 4109.0625 d**, the start of report 136, in the 16th month of blowdown. All ten
+attempts of that call fail. The last failure is the producer's separator flash: `stability test
+failed: LiquidLike trial did not converge in 100000 iterations (residual norm 8.33e-27, K norm
+617.8)`. The trial's residual is at roundoff, but its sum never stops moving by less than the
+`1e-14` step tolerance (#164, likely mechanism). The failing call is the interval's first (no
+accepted step before it; its request is the whole 30.4375 d report), and its starting state is
+frozen as
+`opm/compositional/spe3/stall_4109.json`, and `comp_spe3_seed_4109_reproduces_the_separator_stability_failure`
+reproduces the identical message in about 11 s. Until #164 is fixed, the replay asserts that it
+reaches at least 4109.0625 d, closes every component balance to `1e-9` after every accepted step,
+and keeps the datum pressure above 2500 psia through the cycling years. That floor
+applies to the default run only: a run with an explicit `SPE3_LAST_DAY`, before or after that day,
+must reach its own last report with no failure.
+
+Wall time 1,944 s (32 min; 2,125 s on the first run) and peak resident memory 38 MB for 135
+reports: 180 accepted steps,
+66 failed attempts and 1,223 Newton iterations in accepted attempts. The signed component balance,
+`inventory − initial − Σ well moles` per component and water, is at most `6.85e-11` of the initial
+inventory after every accepted step.
+
+| Year | Day | Datum, PV (psia) | Average, PV (psia) | Separator gas (Mscf/d) | Condensate (STB/d) | Injector BHP (psia) | Two-phase cells | Steps | Failed | Newton | Wall (s) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 365.25 | 3411.0 | 3396.9 | 6200 | 672 | 3425.5 | 299 | 16 | 6 | 85 | 469 |
+| 2 | 730.50 | 3302.4 | 3288.3 | 6200 | 616 | 3317.0 | 290 | 31 | 26 | 204 | 390 |
+| 3 | 1095.75 | 3201.3 | 3187.2 | 6200 | 567 | 3216.0 | 280 | 25 | 14 | 153 | 196 |
+| 4 | 1461.00 | 3105.9 | 3091.9 | 6200 | 517 | 3120.6 | 271 | 12 | 0 | 106 | 148 |
+| 5 | 1826.25 | 3015.2 | 3001.1 | 6200 | 458 | 3029.9 | 266 | 13 | 1 | 84 | 124 |
+| 6 | 2191.50 | 2928.1 | 2914.0 | 6200 | 399 | 2942.9 | 261 | 13 | 1 | 100 | 117 |
+| 7 | 2556.75 | 2844.0 | 2829.9 | 6200 | 343 | 2859.0 | 257 | 15 | 4 | 106 | 136 |
+| 8 | 2922.00 | 2762.2 | 2748.1 | 6200 | 290 | 2777.4 | 253 | 14 | 2 | 103 | 116 |
+| 9 | 3287.25 | 2682.2 | 2668.1 | 6200 | 247 | 2697.7 | 253 | 13 | 1 | 97 | 90 |
+| 10 | 3652.50 | 2603.8 | 2589.7 | 6200 | 215 | shut | 247 | 13 | 1 | 95 | 75 |
+| 11 | 4017.75 | 2292.1 | 2278.0 | 6200 | 177 | shut | 251 | 12 | 0 | 72 | 58 |
+| 12, to report 135 | 4109.06 | 2217.2 | 2203.1 | 6200 | 168 | shut | 251 | 3 | 0 | 18 | 14 |
+| failing call (report 136) | 4109.06 | | | | | | | 0 | 10 | 0 | 11 |
+
+Values are at the year's last report; steps, failed attempts, Newton and wall time are the year's
+totals, all from the `c41a6b33` record. The failing call's ten attempts and 11.0 s are on their
+own row, because no report contains them; the rows then add up to the run's totals (180 steps, 66
+failed attempts, 1,223 Newton, 1,932.7 s of reports plus 11.0 s, 1,944 s). The first run's
+annual timings, on `976e2afa` (2,125 s), are not shown. On the same machine, with identical step, attempt and
+Newton counts, they differ from these by −4 % to +29 % per year, so read the Wall column as an
+order of magnitude.
+
+Gas and condensate are separator volumes at
+standard conditions (1 Mscf = 28.316846592 m³, 1 STB = 0.158987294928 m³).
+
+What each question of #157 gets:
+
+- **Robustness.** No failure in the ten cycling years once #162 was fixed; the first failure is in
+  the blowdown (#164). The failed attempts before it each cost a step cut, not the run. An
+  attempt-level trace of years 1–3 (46 failed attempts, the same counts as the recorded run)
+  classifies them: 41 are a producer BHP update that overshoots the completion pressures and makes
+  the rate row singular (#163); 3 are the #164 separator stability trial, which a shorter step
+  recovered from here; 2 are a producer completion rejected for crossflow. None is a Newton
+  iteration-cap hit. Months 1–10 have no failed attempt at all.
+- **Datum pressure and #96.** The datum pressure falls 139 psi in year 1 (3550 to 3411.0 psia) and 78 psi in year 10
+  (production 6200 Mscf/d against 4700 Mscf/d of recycle) and stays above 2500 psia throughout:
+  its minimum is **2603.8 psia at 3652.5 d**, the last cycling day. The crossing is bracketed by
+  two consecutive accepted states (one step per report in year 11): **report 123 at 3743.8125 d,
+  2523.7 psia**, the last verified above 2500 psia, and **report 124 at 3774.25 d, 2497.4 psia**,
+  the first below. It then falls about 26 psi
+  a month after that.
+- **Average pressure and the endpoint.** 2589.7 psia at the end of cycling and 2203.1 psia at the
+  failure, so the run never reaches 1,000 psia. Which endpoint ends this run (15 years, or 1,000 psi
+  first) is **undetermined** until #164 lets it continue. At the last months' rate, about 25 psi a
+  month, the blowdown would need about 48 more months against the 45 left in the horizon; that is
+  too close for a linear extrapolation to settle.
+- **Control mode.** Taken from the engine, not inferred from rates: the accepted solve reports
+  whether each rate-controlled well ran at its BHP limit, and the replay counts it per report. **No
+  accepted step of either well ran at its BHP limit**, including the step that ends on the
+  injector's shut-in event.
+- **Producer.** On its 6200 Mscf/d separator-gas target throughout: its BHP stays 3.2–4.1 bar
+  below the datum pressure (its lowest is 2170 psia, at the failure), far from the 500 psia limit.
+  Condensate falls from 685 STB/d in month 1 to 168 STB/d.
+- **Injector.** 4700 Mscf/d throughout cycling; its BHP peaks at 3556 psia (245.2 bar) in month 1
+  against the 4000 psia limit and falls with the reservoir. It shuts at 3652.5 d as scheduled.
+- **Cumulatives at the failure.** 25.48 Bscf of separator gas and 1.747 MMSTB of condensate
+  produced, 17.17 Bscf injected, 148 STB of water produced.
+
+**Cost, and #162.** The first replay, on `929a1203`, needed four accepted steps and five failed
+20-iteration attempts per monthly report, and its wall time grew from 172 s for month 1 to 1,027 s
+for month 5. Newton converged linearly (contraction 0.2–0.4 per iteration) with full steps and exact
+linear solves. Probes isolated it to rate control on a two-completion well: the Schur elimination
+dropped the cross blocks between completions (#162). With them, month 1 takes one attempt, six
+iterations and 8 s.
+
+### What this allows for #96 (fixed-recycle variant only)
+
+The fixed 815 psia train is valid for **the ten cycling years and the first three blowdown months
+of this modified payload**: the datum pressure stays at or above 2523.7 psia through report 123
+(3743.8125 d), and report 124 (3774.25 d) is already below 2500 psia. So #96's option 3 (keep the
+fixed train and restrict the case to the high-pressure window) is admissible for the fixed-recycle
+variant only if the case stops at report 123, 3743.8125 d, the last report verified above the
+switch pressure. That drops almost all of the five-year blowdown and the published endpoint.
+Running the blowdown needs option 1 or 2.
+
+This does **not** waive #96 for published Case 1. With produced-gas recycling (#97) the injected
+composition, and with it the pressure path, differ; published Case 1 needs the same datum-pressure
+record from the recycle path before #96 can be waived for it.
+
+### Reproducers
+
+```bash
+# The replay (32-35 min); writes the record and, on a failure, the failing call's starting
+# checkpoint (the record gives that call's request). SPE3_LAST_DAY=<day> runs to that report and
+# fails unless it gets there:
+SPE3_REPLAY_OUT=replay.json SPE3_SEED_OUT=seed.json \
+  cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_full_horizon_replay -- --ignored --nocapture
+# The #164 failure from its frozen seed (11 s):
+cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_seed_4109 -- --ignored --nocapture
+```

@@ -21,9 +21,10 @@ import type {
  * **The separator train is fixed at its initial high-pressure primary (815 psia).** #51 records
  * the published rule that the primary switches to 315 psia below 2500 psia reservoir pressure.
  * The compositional engine carries one separator train per case, so a run that crosses that
- * pressure would need a runtime switch it does not have. The scenario states the pressure at
- * which that matters rather than hiding it; the cycling period is above it in the reference run,
- * and the blowdown tail is labelled in `docs/SPE3_VALIDATION.md`.
+ * pressure would need a runtime switch it does not have (#96). The native replay (#157) keeps the
+ * 7500 ft datum pressure above 2500 psia through the ten cycling years; it crosses between the
+ * reports at 3743.8125 d and 3774.25 d, the third and fourth months of blowdown.
+ * `docs/SPE3_VALIDATION.md` records the path.
  *
  * **The published project solicited compositional simulations.** The OPM deck available locally
  * is a black-oil approximation with `VAPOIL`, not the benchmark itself; it is a grid, rock, well
