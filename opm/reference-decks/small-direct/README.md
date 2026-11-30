@@ -837,14 +837,17 @@ Before this re-recording the cache in `compare_small_direct.py` was keyed on the
 The cache now keys on the deck and `flow --version`, `--check` notes each case whose scorecard
 entry was measured with another Flow, and `validate-cross-solver.sh` fails, rather than skipping
 with exit 0, when `flow` or `opm.io` is missing. `build-artifacts` likewise takes an artifact's
-Flow version from the `FLOW_VERSION` file `run-flow` writes beside the run, not from whichever
+Flow version from the `RUN.json` record `run-flow` writes beside the run, not from whichever
 `flow` is installed when it parses.
 
 Both tools now make a Flow run in a fresh directory and swap it in only once Flow succeeds, so a
 failed run leaves the previous one and its stamp intact, and output an earlier deck left behind is
-never read as the new deck's. `run-flow` also records the deck's hash (`DECK_SHA256`), and
-`build-artifacts` refuses a run of any deck but the case's current one. A `flow` on `PATH` whose
-`flow --version` fails or prints nothing stops both tools before anything is recorded.
+never read as the new deck's. `run-flow` stages the deck inside that directory, so an overlapping
+run of the same case cannot swap the deck Flow reads, and its `RUN.json` records the deck's hash and
+the Flow options beside the version. `build-artifacts` refuses a run whose deck or options are not
+the case's current ones. A `flow` on `PATH` whose `flow --version` fails or prints nothing stops a
+Flow run or a black-oil scorecard write before anything is recorded; a compositional-only write
+never asks it and records no Flow.
 
 The earlier sections keep their `flow 2026.04` labels: those are the versions they were measured
 with, and their numbers reproduce unchanged on 2026.10.
