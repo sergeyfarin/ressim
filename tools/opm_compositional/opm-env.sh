@@ -15,9 +15,12 @@
 #   OPM_BUILD_DIR               where the sources and build trees live (default ../ressim-opm-build)
 #   OPM_PREFIX                  the private install prefix
 #   FLOWEXP_COMP                the binary (an existing FLOWEXP_COMP in the environment wins)
+#   OPM_SUMMARY, OPM_CONVERTECL the prefix's `summary` and `convertECL`, which every reference run
+#                               calls by these absolute paths, never by name from PATH
 #   OPM_HARNESS_CXXFLAGS        flags for the header-only PTFlash harnesses
-#   PATH                        with the prefix's `convertECL`, `summary`, ... first
-# and the functions `opm_require_prefix` and `opm_binary_loads`.
+# and the functions `opm_require_prefix`, `opm_binary_loads` and `opm_runtime_loads`. Every path
+# is absolute: a relative OPM_BUILD_DIR or FLOWEXP_COMP is resolved against the directory this is
+# sourced from, before any runner changes into its scratch directory.
 
 OPM_RELEASE="2026.04"
 OPM_COMMON_COMMIT="0ea62974f24d70fc2b3e30d6aae8b76ef000dac1"
@@ -26,12 +29,26 @@ OPM_SIMULATORS_COMMIT="b82f21dba405286c4c4446614dd3bf9cdebf7a2c"
 OPM_TAG="release/${OPM_RELEASE}/final"
 export OPM_RELEASE OPM_TAG OPM_COMMON_COMMIT OPM_GRID_COMMIT OPM_SIMULATORS_COMMIT
 
+# "$1" made absolute against the current directory, without requiring that it exists yet.
+_opm_absolute() {
+    case "$1" in
+        /*) printf '%s\n' "$1" ;;
+        *) printf '%s/%s\n' "${PWD}" "$1" ;;
+    esac
+}
+
 _opm_env_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-OPM_BUILD_DIR="${OPM_BUILD_DIR:-$(cd "${_opm_env_root}/.." && pwd)/ressim-opm-build}"
+OPM_BUILD_DIR="$(_opm_absolute "${OPM_BUILD_DIR:-$(cd "${_opm_env_root}/.." && pwd)/ressim-opm-build}")"
 OPM_PREFIX="${OPM_BUILD_DIR}/install-${OPM_RELEASE}"
 OPM_STAMP="${OPM_PREFIX}/ressim-opm-commits"
-FLOWEXP_COMP="${FLOWEXP_COMP:-${OPM_BUILD_DIR}/opm-simulators/build/bin/flowexp_comp}"
-export PATH="${OPM_PREFIX}/bin:${PATH}"
+FLOWEXP_COMP="$(_opm_absolute "${FLOWEXP_COMP:-${OPM_BUILD_DIR}/opm-simulators/build/bin/flowexp_comp}")"
+# The reference extraction reads summaries and restarts through these. They are named by absolute
+# path, not found on PATH: with the prefix's copies missing, PATH would fall through to the system
+# OPM's (`/usr/bin/summary`, linked to whatever release apt installed), and the run would still
+# claim the pinned build.
+OPM_SUMMARY="${OPM_PREFIX}/bin/summary"
+OPM_CONVERTECL="${OPM_PREFIX}/bin/convertECL"
+export OPM_BUILD_DIR OPM_PREFIX FLOWEXP_COMP OPM_SUMMARY OPM_CONVERTECL
 
 # -std=c++20 is required, not preferred: opm/material/Constants.hpp and PolynomialUtils.hpp use
 # std::numbers, and dune/common/std/algorithm.hh hard-errors without three-way comparison. The
@@ -65,4 +82,16 @@ opm_binary_loads() {
     if grep -E "libopm[a-z]*\.so" <<<"${libs}" | grep -vq "${OPM_PREFIX}/"; then
         return 1
     fi
+}
+
+# True when the binary and both helpers a reference run needs load from the private prefix. On
+# failure it names the first one that does not.
+opm_runtime_loads() {
+    local program
+    for program in "${FLOWEXP_COMP}" "${OPM_SUMMARY}" "${OPM_CONVERTECL}"; do
+        if ! opm_binary_loads "${program}"; then
+            echo "not usable: ${program} (missing, not loadable, or linked to an OPM library outside ${OPM_PREFIX})" >&2
+            return 1
+        fi
+    done
 }

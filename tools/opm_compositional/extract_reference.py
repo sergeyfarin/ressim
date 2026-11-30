@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -95,6 +96,21 @@ def parse_formatted_restart(path: Path) -> list[dict]:
     return steps
 
 
+def opm_tool(variable: str) -> str:
+    """The pinned OPM helper `opm-env.sh` names, by absolute path (#166).
+
+    Never looked up on PATH: with the private prefix's copy missing, PATH would fall through to the
+    system OPM's, whose release apt chooses, and the fixture would still claim the pinned build.
+    """
+    path = os.environ.get(variable)
+    if not path or not os.path.isabs(path) or not os.access(path, os.X_OK):
+        raise SystemExit(
+            f"{variable}={path!r} is not an executable absolute path; run through a script that "
+            "sources tools/opm_compositional/opm-env.sh"
+        )
+    return path
+
+
 def read_summary(smspec: Path, vectors: list[str]) -> dict[str, list[float]]:
     """Read summary vectors through opm-common's `summary` tool.
 
@@ -104,7 +120,7 @@ def read_summary(smspec: Path, vectors: list[str]) -> dict[str, list[float]]:
     """
     requested = ["TIME", *vectors]
     result = subprocess.run(
-        ["summary", "-n", str(smspec), *requested],
+        [opm_tool("OPM_SUMMARY"), "-n", str(smspec), *requested],
         capture_output=True,
         text=True,
         check=False,
@@ -146,7 +162,7 @@ def main() -> None:
         unrst = args.case.with_suffix(".UNRST")
         if not unrst.exists():
             raise SystemExit(f"neither {funrst} nor {unrst} exists")
-        subprocess.run(["convertECL", str(unrst)], check=True, capture_output=True)
+        subprocess.run([opm_tool("OPM_CONVERTECL"), str(unrst)], check=True, capture_output=True)
 
     steps = parse_formatted_restart(funrst)
     steps = [s for s in steps if "PRESSURE" in s]

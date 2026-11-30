@@ -21,8 +21,8 @@ CELL_COUNTS=(10 20 40)
 # shellcheck source=tools/opm_compositional/opm-env.sh
 source "${repo_root}/tools/opm_compositional/opm-env.sh"
 binary="${FLOWEXP_COMP}"
-if ! opm_binary_loads "${binary}"; then
-    echo "FAIL: ${binary} not found." >&2
+if ! opm_runtime_loads; then
+    echo "FAIL: the pinned OPM ${OPM_RELEASE} flowexp_comp, summary or convertECL is not usable." >&2
     echo "      Build it first: bash tools/opm_compositional/build-flowexp-comp.sh" >&2
     exit 1
 fi

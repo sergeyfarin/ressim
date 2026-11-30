@@ -210,10 +210,11 @@ run_reference() {
     # shellcheck source=tools/opm_compositional/opm-env.sh
     source "$repo_root/tools/opm_compositional/opm-env.sh"
     local binary="${FLOWEXP_COMP}"
-    if [ -e "${binary}" ] && ! opm_binary_loads "${binary}"; then
+    if [ -e "${binary}" ] && ! opm_runtime_loads; then
         # Present but unusable is not "not built": the pre-#166 package-linked binary lost its
-        # libraries to an apt upgrade, and an -x test would have run it.
-        echo "FAIL: ${binary} does not load, or links an OPM library outside ${OPM_PREFIX}." >&2
+        # libraries to an apt upgrade, and an -x test would have run it. The prefix's `summary`
+        # and `convertECL` must load too, or the extraction would be done by the system's OPM.
+        echo "FAIL: flowexp_comp, summary or convertECL does not load from ${OPM_PREFIX}." >&2
         echo "      Rebuild the pinned OPM ${OPM_RELEASE} (opm-simulators ${OPM_SIMULATORS_COMMIT})" >&2
         echo "      with: bash tools/opm_compositional/build-flowexp-comp.sh" >&2
         exit 1

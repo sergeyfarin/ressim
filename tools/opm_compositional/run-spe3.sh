@@ -4,6 +4,10 @@
 # and tools/jutul's pinned environment, already instantiated as documented there.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
+# The pinned, self-built OPM's headers, never the system's (#166). Sourced before the cd below, so
+# a relative OPM_BUILD_DIR resolves against the caller's directory.
+# shellcheck source=tools/opm_compositional/opm-env.sh
+source "$root/tools/opm_compositional/opm-env.sh"
 cd "$root"
 check=false
 opm_only=false
@@ -17,9 +21,6 @@ done
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 out="opm/compositional/spe3"
-# The pinned, self-built OPM's headers, never the system's (#166).
-# shellcheck source=tools/opm_compositional/opm-env.sh
-source tools/opm_compositional/opm-env.sh
 opm_require_prefix
 "${CXX:-g++}" "${OPM_HARNESS_CXXFLAGS[@]}" \
     tools/opm_compositional/spe3_harness.cpp -o "$work/ptflash" -ldunecommon -lfmt
