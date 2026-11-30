@@ -40,7 +40,12 @@ prefix, so no OPM shared library is loaded at run time (`ldd` shows only Dune an
 third-party libraries). It took 17 min 46 s on eight cores, peak 2.2 GB, and leaves about 1 GB
 outside the repository. Every script here sources `opm-env.sh`: the
 harnesses compile against the prefix's headers, and `flowexp_comp`, `convertECL` and `summary`
-come from the prefix. The system's OPM packages are not used. They follow the current OPM release
+come from the prefix, called by absolute path (`FLOWEXP_COMP`, `OPM_CONVERTECL`, `OPM_SUMMARY`),
+never by name from `PATH`; a runner refuses to start unless all three load from the prefix. A
+relative `OPM_BUILD_DIR` or `FLOWEXP_COMP` means the caller's directory. The build refuses a
+source tree that differs from the pinned commit, apart from untracked `build/` directories and
+its own `CMakeLists.txt` patch, which it regenerates from the commit's file every run, and it
+checks again before writing the stamp. The system's OPM packages are not used. They follow the current OPM release
 for black-oil `flow` (2026.10 since 2026-11-29), which is not a compositional reference: OPM
 presents 2026.10's compositional simulator as a limited technology preview. Until #166 these
 scripts compiled against `/usr/include`, and an apt upgrade broke them. Dune, Boost and fmt still

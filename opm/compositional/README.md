@@ -132,7 +132,10 @@ That removed the 2026.04 libraries the package-linked `flowexp_comp` was linked 
 (`libopmgrid.so.2026.04 => not found`) and the `ThreeComponentFluidSystem.hh` header the C0 harness
 includes, and 2026.04 is no longer installable from the PPA. All three OPM modules are now built from
 source at the pinned 2026.04 final commits, and every script sources `opm-env.sh`, so the harnesses,
-`flowexp_comp`, `convertECL` and `summary` all come from the private prefix.
+`flowexp_comp`, `convertECL` and `summary` all come from the private prefix. The helpers are called
+by absolute path and checked to load from the prefix before a run, so a missing prefix copy cannot
+fall through to the system's `/usr/bin/summary`; the build refuses a source tree that is not exactly
+the pinned commit plus its scripted `CMakeLists.txt` patch.
 
 With the 2026.10 packages still installed, `bash scripts/validate-compositional.sh all` passes and
 **every fixture reproduced byte for byte**: `ptflash_fixtures.json`, `spe3/ptflash.json`, all nine
