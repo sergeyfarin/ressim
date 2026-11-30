@@ -51,26 +51,108 @@ checkout opm-common "${OPM_COMMON_COMMIT}"
 checkout opm-grid "${OPM_GRID_COMMIT}"
 checkout opm-simulators "${OPM_SIMULATORS_COMMIT}"
 
-# The pinned commit is not enough: the working tree must be that commit. A modified or added
-# source file would be built while the stamp names only the official revision. The one change
-# allowed is the scripted CMakeLists.txt patch below, which is regenerated from the commit's own
-# file each run, so no other edit to it can survive. Build trees (`build/`) are not sources.
+# The pinned commit is not enough: the working tree must be that commit. A modified, added or
+# Git-ignored source file would be built while the stamp names only the official revision, so
+# ignored files count too (a stray `config.h` is picked up by the compiler whether or not Git
+# tracks it), and so does an index entry flagged assume-unchanged or skip-worktree, which hides
+# an edit from `git status`. The one change allowed is the scripted CMakeLists.txt patch below,
+# checked for its exact content separately. Build trees (`build/`) are not sources.
 verify_source() {
-    local module="$1" allowed="${2:-}" src="${OPM_BUILD_DIR}/$1" changes
-    changes="$(git -C "${src}" status --porcelain --untracked-files=all | grep -v '^?? build/' || true)"
+    local module="$1" allowed="${2:-}" src="${OPM_BUILD_DIR}/$1" changes hidden
+    changes="$(git -C "${src}" status --porcelain --ignored=matching --untracked-files=all |
+        grep -vE '^(\?\?|!!) build/' || true)"
     if [ -n "${allowed}" ]; then
         changes="$(grep -vxF " M ${allowed}" <<<"${changes}" || true)"
     fi
+    hidden="$(git -C "${src}" ls-files -v | grep -v '^H ' | sed 's/^/hidden by the index: /' || true)"
+    changes="$(printf '%s\n%s\n' "${changes}" "${hidden}" | sed '/^$/d')"
     if [ -n "${changes}" ]; then
         echo "FAIL: ${src} differs from ${OPM_TAG}:" >&2
         echo "${changes}" >&2
         echo "      Refusing to build or stamp a modified source tree. Restore it with" >&2
-        echo "      git -C ${src} checkout -- . && git -C ${src} clean -fd -e build/" >&2
+        echo "      git -C ${src} checkout -- . && git -C ${src} clean -fdx -e build/" >&2
+        if [ -n "${hidden}" ]; then
+            echo "      and clear the index flags with git update-index --no-assume-unchanged" >&2
+            echo "      --no-skip-worktree on each file named." >&2
+        fi
         exit 1
     fi
 }
 verify_source opm-common
 verify_source opm-grid
+verify_source opm-simulators CMakeLists.txt
+
+# --- Three build-tree patches. None changes OPM's behaviour; all three exist because this is a
+# --- targeted build of one executable in an environment that lacks some optional test dependencies.
+#
+#   1. `target_sources(test_* ...)` is unconditional, and the test targets do not exist when
+#      BUILD_TESTING is off.
+#   2. `install(TARGETS flow ...)` runs even when the `flow` target was not created.
+#   3. `test_tuning_trgmbe` and `test_tuning_tsinit_nextstep` are added unconditionally and link
+#      Boost::unit_test_framework, which `libboost-test-dev` provides and which is not installed
+#      here. Guarding them avoids installing a system package for two tests unrelated to
+#      `flowexp_comp`.
+#
+# The patched file is always derived from the pinned commit's own CMakeLists.txt, never from the
+# file on disk. The file on disk must be either that pristine file or exactly the patched one:
+# anything else is someone's edit, refused before it is overwritten. The pristine file is
+# patched, the patched one is left alone, so a re-run neither stacks the patch nor touches the
+# build. `check` only verifies, and runs again before the stamp.
+cmake_patch() {
+python3 - "$1" "${OPM_BUILD_DIR}/opm-simulators" <<'PY'
+import os, re, subprocess, sys
+mode, src = sys.argv[1:]
+path = os.path.join(src, "CMakeLists.txt")
+pristine = s = subprocess.run(["git", "-C", src, "show", "HEAD:CMakeLists.txt"],
+                              check=True, capture_output=True, text=True).stdout
+
+s = re.sub(
+    r"^(\s*)target_sources\((test_[A-Za-z0-9_]+) PRIVATE \$<TARGET_OBJECTS:moduleVersion>\)$",
+    r"\1if(TARGET \2)\n\1  target_sources(\2 PRIVATE $<TARGET_OBJECTS:moduleVersion>)\n\1endif()",
+    s, flags=re.M)
+
+s = s.replace("""  if (BUILD_FLOW)
+    install(TARGETS flow DESTINATION bin)""",
+"""  if (BUILD_FLOW AND TARGET flow)
+    install(TARGETS flow DESTINATION bin)""")
+
+old = """  opm_add_test(test_tuning_trgmbe
+    ONLY_COMPILE
+    SOURCES
+      tests/test_tuning_TRGMBE.cpp
+    LIBRARIES
+      Boost::unit_test_framework
+  )
+
+  opm_add_test(test_tuning_tsinit_nextstep
+    ONLY_COMPILE
+    SOURCES
+      tests/test_tuning_TSINIT_NEXTSTEP.cpp
+     LIBRARIES
+      Boost::unit_test_framework opmcommon
+  )"""
+new = """  # ResSim build-tree patch: these link Boost::unit_test_framework, which is not installed here
+  # and is unrelated to flowexp_comp.
+  if(TARGET Boost::unit_test_framework)
+""" + "\n".join("  " + line if line.strip() else line for line in old.splitlines()) + """
+  endif()"""
+assert old in s, "the Boost test block moved; re-check the patch against this revision"
+s = s.replace(old, new, 1)
+with open(path) as f:
+    current = f.read()
+if current == s:
+    print("patches already applied", file=sys.stderr)
+elif mode == "apply" and current == pristine:
+    with open(path, "w") as f:
+        f.write(s)
+    print("patches applied", file=sys.stderr)
+else:
+    sys.exit(f"FAIL: {path} is neither the pinned commit's file nor exactly its scripted patch.\n"
+             f"      Refusing to overwrite or build an edit. Restore it with\n"
+             f"      git -C {src} checkout -- CMakeLists.txt")
+PY
+}
+cmake_patch apply
 
 # A build tree configured against anything but the private prefix (the pre-#166 package-linked one)
 # is discarded rather than reconfigured, because CMake caches every package location it found.
@@ -109,70 +191,6 @@ install_module() {
 install_module opm-common -DENABLE_MOCKSIM=OFF -DOPM_ENABLE_EMBEDDED_PYTHON=OFF
 install_module opm-grid
 
-# --- Three build-tree patches. None changes OPM's behaviour; all three exist because this is a
-# --- targeted build of one executable in an environment that lacks some optional test dependencies.
-#
-#   1. `target_sources(test_* ...)` is unconditional, and the test targets do not exist when
-#      BUILD_TESTING is off.
-#   2. `install(TARGETS flow ...)` runs even when the `flow` target was not created.
-#   3. `test_tuning_trgmbe` and `test_tuning_tsinit_nextstep` are added unconditionally and link
-#      Boost::unit_test_framework, which `libboost-test-dev` provides and which is not installed
-#      here. Guarding them avoids installing a system package for two tests unrelated to
-#      `flowexp_comp`.
-#
-# The patched file is always derived from the pinned commit's own CMakeLists.txt, never from the
-# file on disk, and rewritten only when it differs, so a re-run neither stacks the patch nor
-# touches the build.
-python3 - "${OPM_BUILD_DIR}/opm-simulators" <<'PY'
-import os, re, subprocess, sys
-src = sys.argv[1]
-path = os.path.join(src, "CMakeLists.txt")
-s = subprocess.run(["git", "-C", src, "show", "HEAD:CMakeLists.txt"],
-                   check=True, capture_output=True, text=True).stdout
-
-s = re.sub(
-    r"^(\s*)target_sources\((test_[A-Za-z0-9_]+) PRIVATE \$<TARGET_OBJECTS:moduleVersion>\)$",
-    r"\1if(TARGET \2)\n\1  target_sources(\2 PRIVATE $<TARGET_OBJECTS:moduleVersion>)\n\1endif()",
-    s, flags=re.M)
-
-s = s.replace("""  if (BUILD_FLOW)
-    install(TARGETS flow DESTINATION bin)""",
-"""  if (BUILD_FLOW AND TARGET flow)
-    install(TARGETS flow DESTINATION bin)""")
-
-old = """  opm_add_test(test_tuning_trgmbe
-    ONLY_COMPILE
-    SOURCES
-      tests/test_tuning_TRGMBE.cpp
-    LIBRARIES
-      Boost::unit_test_framework
-  )
-
-  opm_add_test(test_tuning_tsinit_nextstep
-    ONLY_COMPILE
-    SOURCES
-      tests/test_tuning_TSINIT_NEXTSTEP.cpp
-     LIBRARIES
-      Boost::unit_test_framework opmcommon
-  )"""
-new = """  # ResSim build-tree patch: these link Boost::unit_test_framework, which is not installed here
-  # and is unrelated to flowexp_comp.
-  if(TARGET Boost::unit_test_framework)
-""" + "\n".join("  " + line if line.strip() else line for line in old.splitlines()) + """
-  endif()"""
-assert old in s, "the Boost test block moved; re-check the patch against this revision"
-s = s.replace(old, new, 1)
-with open(path) as f:
-    current = f.read()
-if current == s:
-    print("patches already applied", file=sys.stderr)
-else:
-    with open(path, "w") as f:
-        f.write(s)
-    print("patches applied", file=sys.stderr)
-PY
-verify_source opm-simulators CMakeLists.txt
-
 
 # opm-simulators: only `flowexp_comp` is built, in its build tree, not installed.
 # OPM_COMPILE_COMPONENTS restricts the instantiated component counts. ResSim's V1 is N=2 and N=3,
@@ -201,6 +219,7 @@ done
 verify_source opm-common
 verify_source opm-grid
 verify_source opm-simulators CMakeLists.txt
+cmake_patch check
 opm_expected_stamp > "${OPM_STAMP}"
 
 for binary in "${FLOWEXP_COMP}" "${OPM_PREFIX}/bin/convertECL" "${OPM_PREFIX}/bin/summary"; do
