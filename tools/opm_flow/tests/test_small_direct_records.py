@@ -22,6 +22,7 @@ try:
         flow_version,
         merge_scorecard,
         main,
+        provenance,
         run_flow,
         scorecard_metrics,
         spe5_relative_gor,
@@ -35,6 +36,7 @@ except ModuleNotFoundError:
     run_flow = None
     main = None
     merge_scorecard = None
+    provenance = None
     scorecard_metrics = None
     spe5_relative_gor = None
 
@@ -766,6 +768,24 @@ class FlowCacheTests(unittest.TestCase):
         wall, calls = self.run_with("flow 2026.10")
         self.assertIsNotNone(wall)
         self.assertEqual(len(calls), 1)
+
+
+
+@unittest.skipIf(main is None, "requires Flow's numpy environment")
+class ScorecardProvenanceTests(unittest.TestCase):
+    """The scorecard's `flow` is the black-oil Flow; only a black-oil write asks for it (#166)."""
+
+    def broken_flow(self):
+        return patch("compare_small_direct.flow_version", side_effect=SystemExit("`flow --version` failed"))
+
+    def test_a_compositional_write_never_queries_flow(self):
+        with self.broken_flow():
+            prov = provenance("bash scripts/validate-compositional.sh update-scorecard", black_oil=False)
+        self.assertIsNone(prov["flow"])
+
+    def test_a_black_oil_write_still_requires_a_working_flow(self):
+        with self.broken_flow(), self.assertRaisesRegex(SystemExit, "flow --version"):
+            provenance("bash scripts/validate-cross-solver.sh --update", black_oil=True)
 
 
 if __name__ == "__main__":

@@ -903,12 +903,15 @@ def git(*argv: str) -> str:
     return subprocess.run(["git", "-C", str(REPO), *argv], capture_output=True, text=True).stdout.strip()
 
 
-def provenance(command: str) -> dict:
+def provenance(command: str, black_oil: bool) -> dict:
+    """Who measured a scorecard write. `flow` is the black-oil Flow, so a write that measured no
+    black-oil case records none and never queries it: compositional cases are graded against
+    committed `flowexp_comp` fixtures, and a broken system `flow` must not block them (#166)."""
     return {
         "commit": git("rev-parse", "--short", "HEAD"),
         "dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
         "date": datetime.date.today().isoformat(),
-        "flow": flow_version(),
+        "flow": flow_version() if black_oil else None,
         "command": command,
     }
 
@@ -1321,8 +1324,11 @@ def main() -> int:
     if args.write_scorecard:
         if args.case:
             parser.error("--write-scorecard records every case; drop --case")
-        prov = provenance(args.provenance_command)
         measured = {case: scorecard_metrics(e) for case, e in report.items()}
+        prov = provenance(
+            args.provenance_command,
+            black_oil=any(case_family(entry) == "black-oil" for entry in measured.values()),
+        )
         for entry in measured.values():
             entry["measured"] = dict(prov)
         card, kept = merge_scorecard(scorecard, measured, prov, args.prune_scorecard)
@@ -1339,7 +1345,7 @@ def main() -> int:
         failures, improvements, notes = check(report, scorecard)
         p = scorecard["provenance"]
         print(f"\nscorecard: {args.scorecard} (measured at {p['commit']}{' dirty' if p['dirty'] else ''}, "
-              f"{p['date']}, {p['flow']})")
+              f"{p['date']}, {p.get('flow') or 'no black-oil Flow'})")
         for n in notes:
             print(f"  note: {n}")
         for i in improvements:
