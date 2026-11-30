@@ -64,7 +64,7 @@ fn comp_state_composition_sums_to_one_after_any_admissible_update() {
 }
 
 /// Independent coordinates summing above one would give a negative dependent component, which is
-/// not a state. Rejected rather than clamped.
+/// not a state. Rejected rather than clamped, beyond the roundoff band of forming `1 - sum` (#159).
 #[test]
 fn comp_state_rejects_a_negative_dependent_component() {
     assert!(matches!(
@@ -73,6 +73,62 @@ fn comp_state_rejects_a_negative_dependent_component() {
     ));
     // Exactly one is admissible: the dependent component is absent, not negative.
     assert!(CompositionalCellState::new(150.0, vec![0.7, 0.3]).is_ok());
+}
+
+/// #159: SPE5's injector cell after a year of injecting C1/C3/C6 gas. Its dependent component
+/// (C20) is exactly zero, and Newton's step on it is analytically zero (+5.8e-33), but adding
+/// updates of about 1e-17 to C3 = 0.2 and C6 = 0.03 rounds each by one ulp. The independent sum
+/// then exceeds one by one ulp, and `1 - sum` is -2.2e-16. That is the roundoff of forming the sum,
+/// not material removed, so the dependent component is absent, not negative.
+#[test]
+fn comp_state_a_one_ulp_overshoot_of_one_is_an_absent_dependent_component() {
+    // The accepted iterate and Newton direction of the failing SPE5 call (`stall_4377.json`, third
+    // iteration), at the full step the bound allowed.
+    let z = [
+        0.7700000000003046,
+        0.199999999999747,
+        0.02999999999992969,
+        1.624805145954721e-14,
+        2.674430047225443e-15,
+    ];
+    let dz = [
+        -3.64573090685608e-17,
+        3.118185461886853e-17,
+        5.275454449690555e-18,
+        1.3194786743987304e-30,
+        3.9269117962936805e-31,
+    ];
+    let l = layout(6, 1);
+    let accepted = CompositionalState::new(&l, vec![cell(200.0, &z)]).unwrap();
+    assert_eq!(accepted.cell(0).dependent_z(), 0.0);
+
+    let mut trial = accepted.begin_trial();
+    for (value, step) in trial.cell_mut(0).independent_z_mut().iter_mut().zip(dz) {
+        *value += step;
+    }
+    let raw = 1.0 - trial.cells()[0].independent_z().iter().sum::<f64>();
+    assert_eq!(
+        raw,
+        -f64::EPSILON,
+        "the update no longer reproduces the one-ulp overshoot"
+    );
+
+    let committed = trial
+        .commit()
+        .expect("a one-ulp overshoot is roundoff, not a negative component");
+    assert_eq!(committed.cell(0).dependent_z(), 0.0);
+    assert_eq!(committed.cell(0).overall_composition()[5], 0.0);
+}
+
+/// The band is the roundoff of forming `1 - sum`, nothing wider: an overshoot past it is still a
+/// negative dependent component.
+#[test]
+fn comp_state_rejects_a_dependent_overshoot_beyond_roundoff() {
+    // Three components: the band is 2 eps for a sum of one.
+    assert!(CompositionalCellState::new(150.0, vec![0.7, 0.3 + 4.0 * f64::EPSILON]).is_err());
+    assert!(CompositionalCellState::new(150.0, vec![0.7, 0.30000000000001]).is_err());
+    let at_band = CompositionalCellState::new(150.0, vec![0.7, 0.3 + f64::EPSILON]).unwrap();
+    assert_eq!(at_band.dependent_z(), 0.0);
 }
 
 #[test]

@@ -176,8 +176,37 @@ impl CompositionalCellState {
     }
 
     /// Dependent overall mole fraction, `1 - sum(z_0..z_(N-2))`.
+    ///
+    /// A value below zero by no more than the roundoff of forming that difference
+    /// (`dependent_roundoff_band`) is an absent component and reads as exactly zero (#159).
+    /// An absent dependent component cannot be represented more precisely than that: when the
+    /// other components sum to one, a Newton update that is analytically zero for it still rounds
+    /// each large independent coordinate by up to half an ulp, and the sum can land one ulp above
+    /// one. The stored independent coordinates are never changed; only this derived value reads the
+    /// band as zero. Anything further below zero is returned as computed, and `validate`
+    /// rejects it.
     pub fn dependent_z(&self) -> f64 {
+        let raw = self.raw_dependent_z();
+        if raw < 0.0 && raw >= -self.dependent_roundoff_band() {
+            0.0
+        } else {
+            raw
+        }
+    }
+
+    /// `1 - sum(z_0..z_(N-2))` as computed, with no roundoff band.
+    fn raw_dependent_z(&self) -> f64 {
         1.0 - self.independent_z.iter().sum::<f64>()
+    }
+
+    /// How far below zero `1 - sum(z)` can land from roundoff alone: `(N-1) eps sum|z|`.
+    ///
+    /// Forming a sum of `N-1` terms rounds by at most `(N-2) u sum|z|`, with `u = eps / 2`, and
+    /// rounding each term after a Newton update adds at most `u sum|z|`. So `(N-1) u sum|z|`
+    /// bounds the error; the band is twice that. For SPE5 (six components) it is about 1.1e-15.
+    fn dependent_roundoff_band(&self) -> f64 {
+        let magnitude: f64 = self.independent_z.iter().map(|z| z.abs()).sum();
+        self.independent_z.len() as f64 * f64::EPSILON * magnitude
     }
 
     /// The full overall composition, `N` entries.
@@ -213,6 +242,7 @@ impl CompositionalCellState {
                 });
             }
         }
+        // Within the roundoff band this reads as zero (#159); below it, the raw value is reported.
         let dependent = self.dependent_z();
         if dependent < 0.0 {
             return Err(StateError::DependentCompositionNegative { cell, dependent });
