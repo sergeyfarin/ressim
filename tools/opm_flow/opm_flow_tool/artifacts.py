@@ -4,6 +4,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,42 +31,83 @@ def write_deck(case: OpmCase, output: Path | None = None) -> Path:
 
 
 def flow_version() -> str | None:
+    """`flow --version` of the Flow on PATH, or None when there is none.
+
+    A Flow that is on PATH but cannot report its version is an error rather than None or its error
+    text, which would otherwise be recorded as the version that produced an artifact (#166).
+    """
     flow = shutil.which("flow")
     if not flow:
         return None
-    result = subprocess.run([flow, "--version"], check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    return result.stdout.strip() or None
+    result = subprocess.run([flow, "--version"], check=False, text=True, capture_output=True)
+    version = result.stdout.strip()
+    if result.returncode != 0 or not version:
+        detail = (result.stderr or result.stdout).strip() or "no output"
+        raise RuntimeError(f"`flow --version` failed (exit {result.returncode}): {detail}")
+    return version
 
 
-# Written beside a run's output: the Flow that produced it. An artifact is attributed to the Flow
-# that ran its deck, not to whichever Flow is installed when `build-artifacts` parses the run (#166).
+# Written beside a run's output: the Flow that produced it, and the hash of the deck it ran. An
+# artifact is attributed to the Flow that ran its deck, not to whichever Flow is installed when
+# `build-artifacts` parses the run, and only a run of the case's current deck is published (#166).
 RUN_VERSION_FILE = "FLOW_VERSION"
+RUN_DECK_FILE = "DECK_SHA256"
 
 
 def run_flow(case: OpmCase, run_root: Path = DEFAULT_RUN_ROOT) -> Path:
+    """Run the case's deck and return its run directory.
+
+    Flow runs in a fresh directory, which replaces the case's run directory only once Flow has
+    succeeded. Nothing a previous run left behind (a summary the new deck no longer asks for, say)
+    can be published as this deck's output, and a failed run leaves the previous one intact.
+    """
     flow = shutil.which("flow")
     if not flow:
         raise RuntimeError("OPM Flow executable `flow` was not found on PATH")
+    version = flow_version()
     deck_path = write_deck(case, run_root / "decks" / case.deck_name)
     output_dir = run_root / case.key
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / RUN_VERSION_FILE).unlink(missing_ok=True)
-    subprocess.run(
-        [flow, str(deck_path), f"--output-dir={output_dir}", "--enable-terminal-output=false", *case.flow_args],
-        check=True,
-    )
-    (output_dir / RUN_VERSION_FILE).write_text(f"{flow_version()}\n", encoding="utf-8")
+    fresh = Path(tempfile.mkdtemp(prefix=f".{case.key}.", dir=run_root))
+    try:
+        subprocess.run(
+            [flow, str(deck_path), f"--output-dir={fresh}", "--enable-terminal-output=false", *case.flow_args],
+            check=True,
+        )
+        (fresh / RUN_VERSION_FILE).write_text(f"{version}\n", encoding="utf-8")
+        (fresh / RUN_DECK_FILE).write_text(f"{deck_hash(case.deck)}\n", encoding="utf-8")
+        if output_dir.exists():
+            shutil.rmtree(output_dir)
+        fresh.rename(output_dir)
+    except BaseException:
+        shutil.rmtree(fresh, ignore_errors=True)
+        raise
     return output_dir
+
+
+def _run_record(run_dir: Path, name: str) -> str:
+    stamp = run_dir / name
+    if not stamp.is_file():
+        raise RuntimeError(f"{run_dir} has no {name}; rerun `run-flow` before `build-artifacts`")
+    value = stamp.read_text(encoding="utf-8").strip()
+    if not value:
+        raise RuntimeError(f"{run_dir}/{name} is empty; rerun `run-flow` before `build-artifacts`")
+    return value
 
 
 def run_flow_version(run_dir: Path) -> str:
     """The Flow that produced `run_dir`, as `run_flow` recorded it."""
-    stamp = run_dir / RUN_VERSION_FILE
-    if not stamp.is_file():
+    return _run_record(run_dir, RUN_VERSION_FILE)
+
+
+def check_run_deck(case: OpmCase, run_dir: Path) -> None:
+    """Refuse a run directory that `run_flow` did not make from the case's current deck."""
+    recorded = _run_record(run_dir, RUN_DECK_FILE)
+    current = deck_hash(case.deck)
+    if recorded != current:
         raise RuntimeError(
-            f"{run_dir} does not record which Flow produced it; rerun `run-flow` before `build-artifacts`"
+            f"{run_dir} is a run of deck {recorded[:12]}, not {case.key}'s current deck {current[:12]}; "
+            f"rerun `run-flow {case.key}`"
         )
-    return stamp.read_text(encoding="utf-8").strip()
 
 
 def _deck_is_metric(deck: str) -> bool:
@@ -251,6 +293,7 @@ def build_artifact(
     run_dir = run_root / case.key
     if run_dir.is_dir():
         flow = run_flow_version(run_dir)
+        check_run_deck(case, run_dir)
         series, status, notes, x_axis = _build_series(case, run_dir)
     else:
         flow = flow_version()
