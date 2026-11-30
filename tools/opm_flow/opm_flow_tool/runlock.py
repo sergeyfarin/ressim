@@ -2,9 +2,10 @@
 
 A run directory is replaced whole by a rerun (fresh directory, then swap). A reader that checks a
 run's record and then parses its output must see one run throughout: if the swap lands in
-between, it validates one run and consumes another. Readers hold the lock shared from the check
-until they have read everything they need; a rerun takes it exclusively only for the swap, so Flow
-itself runs unlocked and readers of other cases are never blocked.
+between, it validates one run and consumes another. Readers hold the lock shared from looking the
+run up until they have read everything they need, so they also never see a swap half done (the
+old run removed, the new one not yet renamed in). A rerun takes it exclusively only for the swap,
+so Flow itself runs unlocked and readers of other cases are never blocked.
 
 The lock is an advisory `flock` on a file beside the run directory, never inside it, so it survives
 the swap. POSIX only, like the rest of the Flow tooling.

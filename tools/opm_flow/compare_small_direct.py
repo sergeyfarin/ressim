@@ -177,8 +177,11 @@ def run_flow(case: str, out: Path, deck_roots: list[Path] | None = None) -> floa
     deck = find_deck(case, deck_roots or list(DECK_ROOTS))
     stamp_path = out / "deck.sha"
     stamp = flow_stamp(deck)
-    if (out / "CASE.INFOSTEP").exists() and stamp_path.exists() and stamp_path.read_text() == stamp:
-        return None
+    # Under the lock, so a rerun's swap (old run removed, new one not yet renamed in) is never
+    # seen half done.
+    with run_lock(out, exclusive=False):
+        if (out / "CASE.INFOSTEP").exists() and stamp_path.exists() and stamp_path.read_text() == stamp:
+            return None
     out.parent.mkdir(parents=True, exist_ok=True)
     fresh = Path(tempfile.mkdtemp(prefix=f".{out.name}.", dir=out.parent))
     try:

@@ -511,3 +511,39 @@ def test_a_rerun_cannot_replace_a_run_while_build_artifacts_reads_it(tmp_path, m
     assert artifact["status"] == "parsed"
     assert artifact["deckHash"] == deck_hash(case.deck)
     assert json.loads((run_root / case.key / RUN_RECORD_FILE).read_text())["deckSha256"] == deck_hash(other.deck)
+
+
+def test_build_artifacts_during_a_rerun_swap_waits_for_the_new_run(tmp_path, monkeypatch):
+    # #166 review: an identical rerun had removed the old run directory and not yet renamed the
+    # new one in. build-artifacts took that gap for a case never run and overwrote the parsed
+    # artifact with empty deck-ready metadata.
+    case = _wf_bl1d_fixture_case()
+    rsm = f"{case.deck_name.removesuffix('.DATA')}.RSM"
+    run_root = tmp_path / "runs"
+    _use_fake_flow(monkeypatch, _FakeFlow(files={rsm: (FIXTURES / "wf_bl1d_sample.RSM").read_text()}))
+    run_flow(case, run_root)
+
+    gap = {}
+    remove = shutil.rmtree
+
+    def build():
+        path = build_artifact(case, artifact_dir=tmp_path / "a", run_root=run_root)
+        gap["artifact"] = json.loads(path.read_text())
+
+    def rmtree(path, *args, **kwargs):
+        remove(path, *args, **kwargs)
+        if Path(path) == run_root / case.key and "thread" not in gap:
+            # The old run is gone and the new one is not yet in place.
+            gap["thread"] = threading.Thread(target=build)
+            gap["thread"].start()
+            gap["thread"].join(timeout=0.5)
+            gap["blocked"] = gap["thread"].is_alive()
+
+    monkeypatch.setattr(artifacts.shutil, "rmtree", rmtree)
+    run_flow(case, run_root)
+    gap["thread"].join(timeout=10)
+
+    assert gap["blocked"]
+    assert gap["artifact"]["status"] == "parsed"
+    assert gap["artifact"]["series"]
+

@@ -309,12 +309,15 @@ def build_artifact(
     generated_at = generated_at or datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
     run_dir = run_root / case.key
-    if run_dir.is_dir():
-        # One run from the record check through the parse: a rerun cannot swap in between.
-        with run_lock(run_dir, exclusive=False):
+    # One run from the lookup through the parse. A rerun cannot swap in between, and its swap's
+    # moment between removing the old run and renaming the new one in is not mistaken for a case
+    # that has never run.
+    with run_lock(run_dir, exclusive=False):
+        ran = run_dir.is_dir()
+        if ran:
             flow = checked_run_flow_version(case, run_dir)
             series, status, notes, x_axis = _build_series(case, run_dir)
-    else:
+    if not ran:
         flow = flow_version()
         series, status, notes, x_axis = (
             [],

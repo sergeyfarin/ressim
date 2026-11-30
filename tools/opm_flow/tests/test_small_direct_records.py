@@ -4,6 +4,7 @@ Runs with Flow's system Python via uv. The artifact-only environment lacks numpy
 skip there, like the inventory-accounting tests.
 """
 import json
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -768,6 +769,45 @@ class FlowCacheTests(unittest.TestCase):
         self.assertTrue(state["blocked"])
         self.assertEqual(flow["conv"], "original")
         self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "modified")
+
+    def test_a_cache_lookup_during_a_rerun_swap_waits_for_the_new_run(self):
+        # #166 review: a rerun had removed the old run and not yet renamed the new one in. The
+        # unlocked lookup found no run there (and reran Flow) or a run without its stamp
+        # (FileNotFoundError on deck.sha).
+        self.run_with("flow 2026.04", infostep="old")
+        calls, gap = [], {}
+        remove = shutil.rmtree
+
+        def fake_run(argv, **kwargs):
+            if argv[:2] == ["flow", "--version"]:
+                return SimpleNamespace(returncode=0, stdout="flow 2026.10\n", stderr="")
+            calls.append(argv)
+            out = Path(next(a for a in argv if a.startswith("--output-dir=")).split("=", 1)[1])
+            (out / "CASE.INFOSTEP").write_text("new")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        def lookup():
+            gap["wall"] = run_flow("case-a", self.out, self.roots)
+
+        def rmtree(path, *args, **kwargs):
+            remove(path, *args, **kwargs)
+            if Path(path) == self.out and "thread" not in gap:
+                # The old run is gone and the new one is not yet in place.
+                gap["thread"] = threading.Thread(target=lookup)
+                gap["thread"].start()
+                gap["thread"].join(timeout=0.5)
+                gap["blocked"] = gap["thread"].is_alive()
+
+        flow_version.cache_clear()
+        with patch("compare_small_direct.subprocess.run", side_effect=fake_run), \
+                patch("compare_small_direct.shutil.rmtree", side_effect=rmtree):
+            self.assertIsNotNone(run_flow("case-a", self.out, self.roots))
+            gap["thread"].join(timeout=10)
+
+        self.assertTrue(gap["blocked"])
+        self.assertIsNone(gap.get("wall", "the lookup raised"))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "new")
 
     def test_a_run_replaced_before_it_is_read_is_refused(self):
         self.run_with("flow 2026.10", infostep="original")
