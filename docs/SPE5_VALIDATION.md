@@ -187,30 +187,31 @@ recorded but not stopping (`SPE5_SHUT_IN_STOP=0`), through 6391.875 d; printed b
 | Run | Max dt (d) | Peak water cut | Day | First firing step | Reached day | Work | Failed |
 |---|---|---|---|---|---|---|---|
 | ResSim | 5 | 0.871339 | 6325.9271 | 6285.2708 (watercut) | 6391.8750 | 2,520 steps / 5 failed, 2,211 s | no |
-| ResSim | 2.5 | — | — | none | 4377.8638 | 2,590 steps / 20 failed, 1,366 s | 4377.8638 |
+| ResSim | 2.5 | 0.876334 | 6331.0000 | 6282.7708 (watercut) | 6391.8750 | 3,781 steps / 3 failed, 2,421 s | no |
 | ResSim | 2 | 0.877382 | 6331.0000 | 6282.2708 (watercut) | 6391.8750 | 3,781 steps / 1 failed, 2,889 s | no |
 | ResSim | 1 | 0.878907 | 6333.0000 | 6281.2708 (watercut) | 6391.8750 | 7,560 steps / 2 failed, 5,814 s | no |
 
-Peak change between successive runs with a peak: +0.0060, +0.0015; limit 5/6 = 0.833333
+Peak change between successive runs: +0.0050, +0.0010, +0.0015; limit 5/6 = 0.833333
 
-- **The peak converges well above `5/6`:** 0.8713 at 5 d, 0.8774 at 2 d, 0.8789 at 1 d. The
-  changes shrink (+0.0060 over 5 → 2 d, +0.0015 over 2 → 1 d), towards roughly 0.880, about 0.046
-  above the limit. On #98's 2026-11-05 path (before #119/#122) the same refinement peaked at
+- **The peak converges well above `5/6`:** 0.8713 at 5 d, 0.8763 at 2.5 d, 0.8774 at 2 d, 0.8789
+  at 1 d. Each halving shrinks the change (+0.0050 over 5 → 2.5 d, +0.0015 over 2 → 1 d), towards
+  roughly 0.880, about 0.046 above the limit. On #98's 2026-11-05 path (before #119/#122) the same refinement peaked at
   0.8405 / 0.8421 / 0.8432, a margin of 0.011; that measurement is superseded by this one, from
   scratch on the current engine.
-- **The first crossing converges too:** 6285.27, 6282.27, 6281.27 d. The scenario-interval stop at
+- **The first crossing converges too:** 6285.27, 6282.77, 6282.27, 6281.27 d. The scenario-interval stop at
   6285.34 d is therefore about 4 d, less than one interval, after the refined crossing. The stop is
   not an artifact of the interval: every refined run crosses, earlier, and keeps rising past it.
-- **The 2.5 d run failed before the window**, at 4377.8638 d: an `Admissibility` failure in the
-  injector cell, where the dependent component (C20, absent from the injection gas) sits at
-  roundoff and the trial state's `1 - Σz` is −2.2e-16. That is an engine defect independent of
-  this case's timing, filed as [#159](https://github.com/sergeyfarin/ressim/issues/159). The 2 d
-  run stands in for it; no 2.5 d number is claimed. Its row is the rerun on `e0e22fee`, which
-  counts the failing interval's work (4 accepted steps, 20 failed attempts, 10 of them in the
-  failing call); the first run's totals left that interval out. The failure is the same: same
-  day, same message, identical last report. The scenario interval and the 5, 2 and 1 d runs
-  did not meet it.
-- These runs and the 0.5 d runs below used a release build of `66235cdc` (engine identical to
+- **The 2.5 d run** first failed at 4377.8638 d, on an `Admissibility` failure in the injector
+  cell: the dependent component (C20, absent from the injection gas) is exactly zero, and adding
+  Newton updates of about 1e-17 to C3 and C6 rounded each by one ulp, so the trial's `1 - Σz` was
+  −2.2e-16. That was an engine defect independent of this case's timing, fixed in
+  [#159](https://github.com/sergeyfarin/ressim/issues/159): `1 - Σz` within the roundoff of
+  forming it reads as zero. The row is the rerun with that fix (a release build of the engine
+  committed in `dc7904a7`, built before that commit's comment-only edits): its 862 reports before the old failure are identical to the failing run's, and it
+  reaches 6391.875 d with 3 failed attempts in all. The 2 d run, which stood in for it before
+  #159, is kept. The scenario interval is bit-identical with the fix (same 1,239 reports, stop at
+  6285.34375 d, water cut 0.8344920492842325).
+- These runs (except the 2.5 d rerun) and the 0.5 d runs below used a release build of `66235cdc` (engine identical to
   `master` at `612dc78a`) with up to seven runs sharing an eight-core box, so wall times are
   indicative only.
 
