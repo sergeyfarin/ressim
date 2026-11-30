@@ -53,8 +53,10 @@ import functools
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -135,11 +137,20 @@ def discovered_deck_cases(deck_roots: list[Path]) -> set[str]:
 
 @functools.cache
 def flow_version() -> str | None:
-    """`flow --version` of the Flow on PATH, or None when there is none."""
+    """`flow --version` of the Flow on PATH, or None when there is none.
+
+    A Flow that is on PATH but cannot report its version is an error, not None: its output would
+    be recorded, and cached, under no version at all (#166).
+    """
     try:
-        return subprocess.run(["flow", "--version"], capture_output=True, text=True).stdout.strip() or None
+        result = subprocess.run(["flow", "--version"], capture_output=True, text=True)
     except FileNotFoundError:
         return None
+    version = result.stdout.strip()
+    if result.returncode != 0 or not version:
+        detail = (result.stderr or result.stdout).strip() or "no output"
+        raise SystemExit(f"`flow --version` failed (exit {result.returncode}): {detail}")
+    return version
 
 
 def flow_stamp(deck: Path) -> str:
@@ -148,32 +159,49 @@ def flow_stamp(deck: Path) -> str:
     The version is part of it because an OPM upgrade changes Flow's answer without changing the
     deck; a stamp of the deck alone let a 2026.10 check reuse 2026.04 output (#166).
     """
-    return f"{hashlib.sha256(deck.read_bytes()).hexdigest()}\n{flow_version()}\n"
+    version = flow_version()
+    if version is None:
+        raise SystemExit("OPM Flow (`flow`) is not on PATH")
+    return f"{hashlib.sha256(deck.read_bytes()).hexdigest()}\n{version}\n"
 
 
 def run_flow(case: str, out: Path, deck_roots: list[Path] | None = None) -> float | None:
-    """Run Flow unless `out` already holds a finished run of this exact deck by this Flow."""
+    """Run Flow unless `out` already holds a finished run of this exact deck by this Flow.
+
+    A run is made in a fresh sibling directory, stamped there, and replaces `out` only once Flow
+    has succeeded. A failed run leaves `out` as it was, so no stamp can ever describe output that
+    a different deck or a half-finished run wrote (#166).
+    """
     deck = find_deck(case, deck_roots or list(DECK_ROOTS))
     stamp_path = out / "deck.sha"
     stamp = flow_stamp(deck)
     if (out / "CASE.INFOSTEP").exists() and stamp_path.exists() and stamp_path.read_text() == stamp:
         return None
-    out.mkdir(parents=True, exist_ok=True)
-    started = time.perf_counter()
-    subprocess.run(
-        [
-            "flow",
-            str(deck),
-            f"--output-dir={out}",
-            *deck_flow_args(deck),
-            "--output-extra-convergence-info=steps,iterations",
-        ],
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    stamp_path.write_text(stamp)
-    return (time.perf_counter() - started) * 1e3
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fresh = Path(tempfile.mkdtemp(prefix=f".{out.name}.", dir=out.parent))
+    try:
+        started = time.perf_counter()
+        subprocess.run(
+            [
+                "flow",
+                str(deck),
+                f"--output-dir={fresh}",
+                *deck_flow_args(deck),
+                "--output-extra-convergence-info=steps,iterations",
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        wall_ms = (time.perf_counter() - started) * 1e3
+        (fresh / "deck.sha").write_text(stamp)
+        if out.exists():
+            shutil.rmtree(out)
+        fresh.rename(out)
+    except BaseException:
+        shutil.rmtree(fresh, ignore_errors=True)
+        raise
+    return wall_ms
 
 
 def flow_convergence(out: Path) -> dict:

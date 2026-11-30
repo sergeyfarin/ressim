@@ -4,6 +4,7 @@ Runs with Flow's system Python via uv. The artifact-only environment lacks numpy
 skip there, like the inventory-accounting tests.
 """
 import json
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -688,15 +689,18 @@ class FlowCacheTests(unittest.TestCase):
         flow_version.cache_clear()
         self.tmp.cleanup()
 
-    def run_with(self, version):
+    def run_with(self, version, infostep="", fail=False, version_rc=0):
         calls = []
 
         def fake_run(argv, **kwargs):
             if argv[:2] == ["flow", "--version"]:
-                return SimpleNamespace(stdout=f"{version}\n")
+                return SimpleNamespace(returncode=version_rc, stdout=f"{version}\n", stderr="")
             calls.append(argv)
-            (self.out / "CASE.INFOSTEP").write_text("")
-            return SimpleNamespace(stdout="")
+            out = Path(next(a for a in argv if a.startswith("--output-dir=")).split("=", 1)[1])
+            (out / "CASE.INFOSTEP").write_text(infostep)
+            if fail:
+                raise subprocess.CalledProcessError(1, argv)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
 
         flow_version.cache_clear()
         with patch("compare_small_direct.subprocess.run", side_effect=fake_run):
@@ -714,6 +718,46 @@ class FlowCacheTests(unittest.TestCase):
         wall, calls = self.run_with("flow 2026.10")
         self.assertIsNotNone(wall)
         self.assertEqual(len(calls), 1)
+
+    def test_a_failed_rerun_leaves_the_cached_run_and_its_stamp_alone(self):
+        # #166 review: Flow wrote a modified deck's output, then failed. The old stamp still
+        # matched the original deck, so restoring it reused the modified output.
+        self.run_with("flow 2026.10", infostep="original")
+        deck = self.roots[0] / "case-a" / "CASE.DATA"
+        original = deck.read_text()
+        deck.write_text(original + "-- modified\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_with("flow 2026.10", infostep="modified", fail=True)
+        self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "original")
+        self.assertEqual(sorted(p.name for p in self.out.parent.iterdir()), ["case-a"])
+
+        deck.write_text(original)
+        wall, calls = self.run_with("flow 2026.10")
+        self.assertIsNone(wall)
+        self.assertEqual(calls, [])
+        self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "original")
+
+    def test_a_rerun_replaces_the_previous_output_entirely(self):
+        self.run_with("flow 2026.04", infostep="old")
+        (self.out / "STALE.RSM").write_text("from an earlier deck")
+        self.run_with("flow 2026.10", infostep="new")
+        self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "new")
+        self.assertFalse((self.out / "STALE.RSM").exists())
+
+    def test_a_flow_that_cannot_report_its_version_is_never_stamped(self):
+        for version, rc in (("Error: unknown option", 2), ("", 0)):
+            with self.subTest(version=version, rc=rc):
+                with self.assertRaises(SystemExit) as raised:
+                    self.run_with(version, version_rc=rc)
+                self.assertIn("flow --version", str(raised.exception))
+                self.assertFalse(self.out.exists())
+
+    def test_no_flow_on_path_is_an_error_not_a_none_stamp(self):
+        flow_version.cache_clear()
+        with patch("compare_small_direct.subprocess.run", side_effect=FileNotFoundError):
+            with self.assertRaises(SystemExit):
+                run_flow("case-a", self.out, self.roots)
+        self.assertFalse(self.out.exists())
 
     def test_a_deck_only_stamp_from_before_the_fix_reruns(self):
         self.run_with("flow 2026.10")
