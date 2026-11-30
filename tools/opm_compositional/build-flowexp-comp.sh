@@ -57,14 +57,22 @@ checkout opm-simulators "${OPM_SIMULATORS_COMMIT}"
 # tracks it), and so does an index entry flagged assume-unchanged or skip-worktree, which hides
 # an edit from `git status`. The one change allowed is the scripted CMakeLists.txt patch below,
 # checked for its exact content separately. Build trees (`build/`) are not sources.
+#
+# Each Git inspection is run on its own and its exit status checked before its output is filtered:
+# a failing `git status` prints nothing on stdout, which would otherwise read as a clean tree.
 verify_source() {
-    local module="$1" allowed="${2:-}" src="${OPM_BUILD_DIR}/$1" changes hidden
-    changes="$(git -C "${src}" status --porcelain --ignored=matching --untracked-files=all |
-        grep -vE '^(\?\?|!!) build/' || true)"
+    local module="$1" allowed="${2:-}" src="${OPM_BUILD_DIR}/$1" status index changes hidden
+    if ! status="$(git -C "${src}" status --porcelain --ignored=matching --untracked-files=all)" ||
+        ! index="$(git -C "${src}" ls-files -v)"; then
+        echo "FAIL: Git could not inspect ${src}, so it cannot be verified as ${OPM_TAG}." >&2
+        echo "      Refusing to build or stamp an unverified source tree." >&2
+        exit 1
+    fi
+    changes="$(grep -vE '^(\?\?|!!) build/' <<<"${status}" || true)"
     if [ -n "${allowed}" ]; then
         changes="$(grep -vxF " M ${allowed}" <<<"${changes}" || true)"
     fi
-    hidden="$(git -C "${src}" ls-files -v | grep -v '^H ' | sed 's/^/hidden by the index: /' || true)"
+    hidden="$(grep -v '^H ' <<<"${index}" | sed 's/^/hidden by the index: /' || true)"
     changes="$(printf '%s\n%s\n' "${changes}" "${hidden}" | sed '/^$/d')"
     if [ -n "${changes}" ]; then
         echo "FAIL: ${src} differs from ${OPM_TAG}:" >&2
