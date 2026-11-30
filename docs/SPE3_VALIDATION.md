@@ -261,7 +261,7 @@ What each question of #157 gets:
   the rate row singular (#163); 3 are the #164 separator stability trial, which a shorter step
   recovered from here; 2 are a producer completion rejected for crossflow. None is a Newton
   iteration-cap hit. Months 1–10 have no failed attempt at all.
-- **Datum pressure and #96.** The datum pressure falls 126 psi in year 1 and 78 psi in year 10
+- **Datum pressure and #96.** The datum pressure falls 139 psi in year 1 (3550 to 3411.0 psia) and 78 psi in year 10
   (production 6200 Mscf/d against 4700 Mscf/d of recycle) and stays above 2500 psia throughout:
   its minimum is **2603.8 psia at 3652.5 d**, the last cycling day. The crossing is bracketed by
   two consecutive accepted states (one step per report in year 11): **report 123 at 3743.8125 d,
