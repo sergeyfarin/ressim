@@ -215,8 +215,9 @@ frozen as
 `opm/compositional/spe3/stall_4109.json`, and `comp_spe3_seed_4109_reproduces_the_separator_stability_failure`
 reproduces the identical message in about 11 s. Until #164 is fixed, the replay asserts that it
 reaches at least 4109.0625 d, closes every component balance to `1e-9` after every accepted step,
-and keeps the datum pressure above 2500 psia through the cycling years. A prefix run
-(`SPE3_LAST_DAY` before that day) must instead reach its own last report with no failure.
+and keeps the datum pressure above 2500 psia through the cycling years. That floor
+applies to the default run only: a run with an explicit `SPE3_LAST_DAY`, before or after that day,
+must reach its own last report with no failure.
 
 Wall time 1,944 s (32 min; 2,125 s on the first run) and peak resident memory 38 MB for 135
 reports: 180 accepted steps,
@@ -226,21 +227,29 @@ inventory after every accepted step.
 
 | Year | Day | Datum, PV (psia) | Average, PV (psia) | Separator gas (Mscf/d) | Condensate (STB/d) | Injector BHP (psia) | Two-phase cells | Steps | Failed | Newton | Wall (s) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 365.25 | 3411.0 | 3396.9 | 6200 | 672 | 3425.5 | 299 | 16 | 6 | 85 | 448 |
-| 2 | 730.50 | 3302.4 | 3288.3 | 6200 | 616 | 3317.0 | 290 | 31 | 26 | 204 | 405 |
-| 3 | 1095.75 | 3201.3 | 3187.2 | 6200 | 567 | 3216.0 | 280 | 25 | 14 | 153 | 249 |
-| 4 | 1461.00 | 3105.9 | 3091.9 | 6200 | 517 | 3120.6 | 271 | 12 | 0 | 106 | 183 |
-| 5 | 1826.25 | 3015.2 | 3001.1 | 6200 | 458 | 3029.9 | 266 | 13 | 1 | 84 | 160 |
-| 6 | 2191.50 | 2928.1 | 2914.0 | 6200 | 399 | 2942.9 | 261 | 13 | 1 | 100 | 144 |
-| 7 | 2556.75 | 2844.0 | 2829.9 | 6200 | 343 | 2859.0 | 257 | 15 | 4 | 106 | 153 |
-| 8 | 2922.00 | 2762.2 | 2748.1 | 6200 | 290 | 2777.4 | 253 | 14 | 2 | 103 | 124 |
-| 9 | 3287.25 | 2682.2 | 2668.1 | 6200 | 247 | 2697.7 | 253 | 13 | 1 | 97 | 96 |
-| 10 | 3652.50 | 2603.8 | 2589.7 | 6200 | 215 | shut | 247 | 13 | 1 | 95 | 80 |
-| 11 | 4017.75 | 2292.1 | 2278.0 | 6200 | 177 | shut | 251 | 12 | 0 | 72 | 57 |
-| 12, to report 135 | 4109.06 | 2217.2 | 2203.1 | 6200 | 168 | shut | 251 | 3 | 10 | 18 | 14 |
+| 1 | 365.25 | 3411.0 | 3396.9 | 6200 | 672 | 3425.5 | 299 | 16 | 6 | 85 | 469 |
+| 2 | 730.50 | 3302.4 | 3288.3 | 6200 | 616 | 3317.0 | 290 | 31 | 26 | 204 | 390 |
+| 3 | 1095.75 | 3201.3 | 3187.2 | 6200 | 567 | 3216.0 | 280 | 25 | 14 | 153 | 196 |
+| 4 | 1461.00 | 3105.9 | 3091.9 | 6200 | 517 | 3120.6 | 271 | 12 | 0 | 106 | 148 |
+| 5 | 1826.25 | 3015.2 | 3001.1 | 6200 | 458 | 3029.9 | 266 | 13 | 1 | 84 | 124 |
+| 6 | 2191.50 | 2928.1 | 2914.0 | 6200 | 399 | 2942.9 | 261 | 13 | 1 | 100 | 117 |
+| 7 | 2556.75 | 2844.0 | 2829.9 | 6200 | 343 | 2859.0 | 257 | 15 | 4 | 106 | 136 |
+| 8 | 2922.00 | 2762.2 | 2748.1 | 6200 | 290 | 2777.4 | 253 | 14 | 2 | 103 | 116 |
+| 9 | 3287.25 | 2682.2 | 2668.1 | 6200 | 247 | 2697.7 | 253 | 13 | 1 | 97 | 90 |
+| 10 | 3652.50 | 2603.8 | 2589.7 | 6200 | 215 | shut | 247 | 13 | 1 | 95 | 75 |
+| 11 | 4017.75 | 2292.1 | 2278.0 | 6200 | 177 | shut | 251 | 12 | 0 | 72 | 58 |
+| 12, to report 135 | 4109.06 | 2217.2 | 2203.1 | 6200 | 168 | shut | 251 | 3 | 0 | 18 | 14 |
+| failing call (report 136) | 4109.06 | | | | | | | 0 | 10 | 0 | 11 |
 
 Values are at the year's last report; steps, failed attempts, Newton and wall time are the year's
-totals (year 12's ten failures are the failing call). Gas and condensate are separator volumes at
+totals, all from the `c41a6b33` record. The failing call's ten attempts and 11.0 s are on their
+own row, because no report contains them; the rows then add up to the run's totals (180 steps, 66
+failed attempts, 1,223 Newton, 1,932.7 s of reports plus 11.0 s, 1,944 s). The first run's
+annual timings, on `976e2afa` (2,125 s), are not shown. On the same machine, with identical step, attempt and
+Newton counts, they differ from these by −4 % to +29 % per year, so read the Wall column as an
+order of magnitude.
+
+Gas and condensate are separator volumes at
 standard conditions (1 Mscf = 28.316846592 m³, 1 STB = 0.158987294928 m³).
 
 What each question of #157 gets:
@@ -301,7 +310,8 @@ record from the recycle path before #96 can be waived for it.
 
 ```bash
 # The replay (32-35 min); writes the record and, on a failure, the failing call's starting
-# checkpoint (the record gives that call's request). SPE3_LAST_DAY=<day> runs a prefix:
+# checkpoint (the record gives that call's request). SPE3_LAST_DAY=<day> runs to that report and
+# fails unless it gets there:
 SPE3_REPLAY_OUT=replay.json SPE3_SEED_OUT=seed.json \
   cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_full_horizon_replay -- --ignored --nocapture
 # The #164 failure from its frozen seed (11 s):
