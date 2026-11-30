@@ -37,6 +37,11 @@ def flow_version() -> str | None:
     return result.stdout.strip() or None
 
 
+# Written beside a run's output: the Flow that produced it. An artifact is attributed to the Flow
+# that ran its deck, not to whichever Flow is installed when `build-artifacts` parses the run (#166).
+RUN_VERSION_FILE = "FLOW_VERSION"
+
+
 def run_flow(case: OpmCase, run_root: Path = DEFAULT_RUN_ROOT) -> Path:
     flow = shutil.which("flow")
     if not flow:
@@ -44,11 +49,23 @@ def run_flow(case: OpmCase, run_root: Path = DEFAULT_RUN_ROOT) -> Path:
     deck_path = write_deck(case, run_root / "decks" / case.deck_name)
     output_dir = run_root / case.key
     output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / RUN_VERSION_FILE).unlink(missing_ok=True)
     subprocess.run(
         [flow, str(deck_path), f"--output-dir={output_dir}", "--enable-terminal-output=false", *case.flow_args],
         check=True,
     )
+    (output_dir / RUN_VERSION_FILE).write_text(f"{flow_version()}\n", encoding="utf-8")
     return output_dir
+
+
+def run_flow_version(run_dir: Path) -> str:
+    """The Flow that produced `run_dir`, as `run_flow` recorded it."""
+    stamp = run_dir / RUN_VERSION_FILE
+    if not stamp.is_file():
+        raise RuntimeError(
+            f"{run_dir} does not record which Flow produced it; rerun `run-flow` before `build-artifacts`"
+        )
+    return stamp.read_text(encoding="utf-8").strip()
 
 
 def _deck_is_metric(deck: str) -> bool:
@@ -233,8 +250,10 @@ def build_artifact(
 
     run_dir = run_root / case.key
     if run_dir.is_dir():
+        flow = run_flow_version(run_dir)
         series, status, notes, x_axis = _build_series(case, run_dir)
     else:
+        flow = flow_version()
         series, status, notes, x_axis = (
             [],
             "deck-ready",
@@ -242,7 +261,6 @@ def build_artifact(
             None,
         )
 
-    flow = flow_version()
     artifact = {
         "schemaVersion": SCHEMA_VERSION,
         "sourceType": "opm-flow-precomputed",

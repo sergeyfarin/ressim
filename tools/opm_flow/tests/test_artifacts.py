@@ -5,7 +5,9 @@ import json
 import shutil
 from pathlib import Path
 
-from opm_flow_tool.artifacts import build_artifact
+import pytest
+
+from opm_flow_tool.artifacts import RUN_VERSION_FILE, build_artifact
 from opm_flow_tool.cases import CASES
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -37,6 +39,7 @@ def _run_with_fixture(tmp_path, case, fixture="wf_bl1d_sample.RSM", text=None):
     run_root = tmp_path / "runs"
     run_dir = run_root / case.key
     run_dir.mkdir(parents=True)
+    (run_dir / RUN_VERSION_FILE).write_text("flow 2026.10\n", encoding="utf-8")
     target = run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM"
     if text is None:
         shutil.copy(FIXTURES / fixture, target)
@@ -55,10 +58,34 @@ def test_build_artifact_stays_deck_ready_when_no_run_directory_exists(tmp_path):
     assert artifact["series"] == []
 
 
+def test_build_artifact_names_the_flow_that_ran_the_deck_not_the_installed_one(tmp_path, monkeypatch):
+    # #166: a run made by 2026.04 and parsed after an upgrade must still say 2026.04.
+    monkeypatch.setattr("opm_flow_tool.artifacts.flow_version", lambda: "flow 2026.10")
+    case = _wf_bl1d_fixture_case()
+    run_dir = tmp_path / "runs" / case.key
+    run_dir.mkdir(parents=True)
+    (run_dir / RUN_VERSION_FILE).write_text("flow 2026.04\n", encoding="utf-8")
+    shutil.copy(FIXTURES / "wf_bl1d_sample.RSM", run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM")
+
+    artifact = json.loads(build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=tmp_path / "runs").read_text())
+
+    assert artifact["flowVersion"] == "flow 2026.04"
+    assert artifact["provenance"]["simulator"] == "flow 2026.04"
+
+
+def test_build_artifact_refuses_a_run_that_does_not_record_its_flow(tmp_path):
+    case = CASES["wf_bl1d"]
+    (tmp_path / "runs" / case.key).mkdir(parents=True)
+
+    with pytest.raises(RuntimeError, match="does not record which Flow"):
+        build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=tmp_path / "runs")
+
+
 def test_build_artifact_stays_flow_run_when_run_dir_exists_but_no_rsm(tmp_path):
     case = CASES["wf_bl1d"]
     run_root = tmp_path / "runs"
     (run_root / case.key).mkdir(parents=True)
+    (run_root / case.key / RUN_VERSION_FILE).write_text("flow 2026.10\n", encoding="utf-8")
 
     output = build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=run_root)
 
@@ -111,6 +138,7 @@ def test_build_artifact_publishes_time_to_pvi_mapping(tmp_path):
     run_root = tmp_path / "runs"
     run_dir = run_root / case.key
     run_dir.mkdir(parents=True)
+    (run_dir / RUN_VERSION_FILE).write_text("flow 2026.10\n", encoding="utf-8")
     shutil.copy(FIXTURES / "wf_bl1d_sample.RSM", run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM")
 
     artifact = json.loads(
@@ -134,6 +162,7 @@ def test_build_artifact_notes_a_declared_but_missing_injection_vector(tmp_path):
     run_root = tmp_path / "runs"
     run_dir = run_root / case.key
     run_dir.mkdir(parents=True)
+    (run_dir / RUN_VERSION_FILE).write_text("flow 2026.10\n", encoding="utf-8")
     shutil.copy(FIXTURES / "wf_bl1d_sample.RSM", run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM")
 
     artifact = json.loads(
@@ -159,6 +188,7 @@ def test_build_artifact_parses_well_scoped_vectors_for_spe1(tmp_path):
     run_root = tmp_path / "runs"
     run_dir = run_root / case.key
     run_dir.mkdir(parents=True)
+    (run_dir / RUN_VERSION_FILE).write_text("flow 2026.10\n", encoding="utf-8")
     shutil.copy(FIXTURES / "spe1_gas_injection_sample.RSM", run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM")
 
     output = build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=run_root)
@@ -193,6 +223,7 @@ def test_build_artifact_reports_error_status_on_malformed_summary(tmp_path):
     run_root = tmp_path / "runs"
     run_dir = run_root / case.key
     run_dir.mkdir(parents=True)
+    (run_dir / RUN_VERSION_FILE).write_text("flow 2026.10\n", encoding="utf-8")
     (run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM").write_text("not a real summary file", encoding="utf-8")
 
     output = build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=run_root)
@@ -275,6 +306,7 @@ def test_the_cli_exits_nonzero_when_an_artifact_fails(tmp_path, monkeypatch):
     case = _wf_bl1d_fixture_case()
     run_dir = tmp_path / "runs" / case.key
     run_dir.mkdir(parents=True)
+    (run_dir / RUN_VERSION_FILE).write_text("flow 2026.10\n", encoding="utf-8")
     (run_dir / "WF_BL1D.RSM").write_text("not a summary", encoding="utf-8")
     monkeypatch.setitem(cli.CASES, case.key, case)
 
