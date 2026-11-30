@@ -222,7 +222,7 @@ must reach its own last report with no failure.
 Wall time 1,944 s (32 min; 2,125 s on the first run) and peak resident memory 38 MB for 135
 reports: 180 accepted steps,
 66 failed attempts and 1,223 Newton iterations in accepted attempts. The signed component balance,
-`inventory − initial − Σ well moles` per component and water, is at most `6.5e-11` of the initial
+`inventory − initial − Σ well moles` per component and water, is at most `6.85e-11` of the initial
 inventory after every accepted step.
 
 | Year | Day | Datum, PV (psia) | Average, PV (psia) | Separator gas (Mscf/d) | Condensate (STB/d) | Injector BHP (psia) | Two-phase cells | Steps | Failed | Newton | Wall (s) |
