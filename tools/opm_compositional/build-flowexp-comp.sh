@@ -51,6 +51,27 @@ checkout opm-common "${OPM_COMMON_COMMIT}"
 checkout opm-grid "${OPM_GRID_COMMIT}"
 checkout opm-simulators "${OPM_SIMULATORS_COMMIT}"
 
+# The pinned commit is not enough: the working tree must be that commit. A modified or added
+# source file would be built while the stamp names only the official revision. The one change
+# allowed is the scripted CMakeLists.txt patch below, which is regenerated from the commit's own
+# file each run, so no other edit to it can survive. Build trees (`build/`) are not sources.
+verify_source() {
+    local module="$1" allowed="${2:-}" src="${OPM_BUILD_DIR}/$1" changes
+    changes="$(git -C "${src}" status --porcelain --untracked-files=all | grep -v '^?? build/' || true)"
+    if [ -n "${allowed}" ]; then
+        changes="$(grep -vxF " M ${allowed}" <<<"${changes}" || true)"
+    fi
+    if [ -n "${changes}" ]; then
+        echo "FAIL: ${src} differs from ${OPM_TAG}:" >&2
+        echo "${changes}" >&2
+        echo "      Refusing to build or stamp a modified source tree. Restore it with" >&2
+        echo "      git -C ${src} checkout -- . && git -C ${src} clean -fd -e build/" >&2
+        exit 1
+    fi
+}
+verify_source opm-common
+verify_source opm-grid
+
 # A build tree configured against anything but the private prefix (the pre-#166 package-linked one)
 # is discarded rather than reconfigured, because CMake caches every package location it found.
 fresh_build_dir() {
@@ -98,14 +119,15 @@ install_module opm-grid
 #      here. Guarding them avoids installing a system package for two tests unrelated to
 #      `flowexp_comp`.
 #
-# Applied idempotently so a re-run is safe.
-python3 - "${OPM_BUILD_DIR}/opm-simulators/CMakeLists.txt" <<'PY'
-import re, sys
-path = sys.argv[1]
-s = open(path).read()
-if "ResSim build-tree patch" in s:
-    print("patches already applied", file=sys.stderr)
-    raise SystemExit(0)
+# The patched file is always derived from the pinned commit's own CMakeLists.txt, never from the
+# file on disk, and rewritten only when it differs, so a re-run neither stacks the patch nor
+# touches the build.
+python3 - "${OPM_BUILD_DIR}/opm-simulators" <<'PY'
+import os, re, subprocess, sys
+src = sys.argv[1]
+path = os.path.join(src, "CMakeLists.txt")
+s = subprocess.run(["git", "-C", src, "show", "HEAD:CMakeLists.txt"],
+                   check=True, capture_output=True, text=True).stdout
 
 s = re.sub(
     r"^(\s*)target_sources\((test_[A-Za-z0-9_]+) PRIVATE \$<TARGET_OBJECTS:moduleVersion>\)$",
@@ -139,9 +161,16 @@ new = """  # ResSim build-tree patch: these link Boost::unit_test_framework, whi
   endif()"""
 assert old in s, "the Boost test block moved; re-check the patch against this revision"
 s = s.replace(old, new, 1)
-open(path, "w").write(s)
-print("patches applied", file=sys.stderr)
+with open(path) as f:
+    current = f.read()
+if current == s:
+    print("patches already applied", file=sys.stderr)
+else:
+    with open(path, "w") as f:
+        f.write(s)
+    print("patches applied", file=sys.stderr)
 PY
+verify_source opm-simulators CMakeLists.txt
 
 
 # opm-simulators: only `flowexp_comp` is built, in its build tree, not installed.
@@ -167,6 +196,10 @@ for cache in "${OPM_BUILD_DIR}/opm-grid/build/CMakeCache.txt" "${sim_build}/CMak
     fi
 done
 
+# Nothing changed under the build either.
+verify_source opm-common
+verify_source opm-grid
+verify_source opm-simulators CMakeLists.txt
 opm_expected_stamp > "${OPM_STAMP}"
 
 for binary in "${FLOWEXP_COMP}" "${OPM_PREFIX}/bin/convertECL" "${OPM_PREFIX}/bin/summary"; do
