@@ -135,7 +135,7 @@ source at the pinned 2026.04 final commits, and every script sources `opm-env.sh
 `flowexp_comp`, `convertECL` and `summary` all come from the private prefix. The helpers are called
 by absolute path and checked to load from the prefix before a run, so a missing prefix copy cannot
 fall through to the system's `/usr/bin/summary`; the build refuses a source tree that is not exactly
-the pinned commit plus its scripted `CMakeLists.txt` patch.
+the pinned commit plus its scripted `CMakeLists.txt` patch, Git-ignored files included.
 
 With the 2026.10 packages still installed, `bash scripts/validate-compositional.sh all` passes and
 **every fixture reproduced byte for byte**: `ptflash_fixtures.json`, `spe3/ptflash.json`, all nine

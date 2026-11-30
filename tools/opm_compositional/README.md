@@ -42,10 +42,13 @@ outside the repository. Every script here sources `opm-env.sh`: the
 harnesses compile against the prefix's headers, and `flowexp_comp`, `convertECL` and `summary`
 come from the prefix, called by absolute path (`FLOWEXP_COMP`, `OPM_CONVERTECL`, `OPM_SUMMARY`),
 never by name from `PATH`; a runner refuses to start unless all three load from the prefix. A
-relative `OPM_BUILD_DIR` or `FLOWEXP_COMP` means the caller's directory. The build refuses a
-source tree that differs from the pinned commit, apart from untracked `build/` directories and
-its own `CMakeLists.txt` patch, which it regenerates from the commit's file every run, and it
-checks again before writing the stamp. The system's OPM packages are not used. They follow the current OPM release
+relative `OPM_BUILD_DIR` or `FLOWEXP_COMP` means the caller's directory, and every path is
+canonicalized (`realpath -m`), so `..` or a symlink in an override reuses the same build trees. The
+build refuses a source tree that differs from the pinned commit in any file outside the `build/`
+directories, Git-ignored files and index entries flagged assume-unchanged or skip-worktree
+included. The one exception is opm-simulators' `CMakeLists.txt`, which must be either the commit's
+file, which the build patches, or exactly that scripted patch; any other content is refused before
+it is overwritten. The build checks all of this again before writing the stamp. The system's OPM packages are not used. They follow the current OPM release
 for black-oil `flow` (2026.10 since 2026-11-29), which is not a compositional reference: OPM
 presents 2026.10's compositional simulator as a limited technology preview. Until #166 these
 scripts compiled against `/usr/include`, and an apt upgrade broke them. Dune, Boost and fmt still
