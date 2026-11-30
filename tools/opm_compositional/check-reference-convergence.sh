@@ -25,8 +25,10 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 census="${repo_root}/opm/compositional/reference_convergence.json"
 
-binary="${FLOWEXP_COMP:-$(cd "${repo_root}/.." && pwd)/ressim-opm-build/opm-simulators/build/bin/flowexp_comp}"
-if [ ! -x "${binary}" ]; then
+# shellcheck source=tools/opm_compositional/opm-env.sh
+source "${repo_root}/tools/opm_compositional/opm-env.sh"
+binary="${FLOWEXP_COMP}"
+if ! opm_runtime_loads; then
     echo "SKIP: flowexp_comp not built; the census cannot be remeasured." >&2
     echo "      Build it with: bash tools/opm_compositional/build-flowexp-comp.sh" >&2
     exit 0
@@ -74,7 +76,7 @@ def run(deck: Path, out_dir: Path) -> list[dict]:
         if unrst.exists():
             funrst = out_dir / f"{candidate}.FUNRST"
             if not funrst.exists():
-                subprocess.run(["convertECL", unrst.name], cwd=out_dir, check=True,
+                subprocess.run([ex.opm_tool("OPM_CONVERTECL"), unrst.name], cwd=out_dir, check=True,
                                capture_output=True)
             steps = ex.parse_formatted_restart(funrst)
             return [s for s in steps if "PRESSURE" in s]

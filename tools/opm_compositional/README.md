@@ -22,17 +22,48 @@ To verify the committed fixture still reproduces byte-for-byte:
 bash tools/opm_compositional/generate.sh --check
 ```
 
-Both build the harness into a temporary directory; nothing is installed and no OPM source is
-built. `--check` is the form to run in a gate.
+Both build the harness into a temporary directory. `--check` is the form to run in a gate.
 
-## Why this compiles without building OPM
+## Which OPM: the pinned, self-built 2026.04 (#166)
 
-OPM's `opm/material/**` is header-only template code. The installed `-dev` packages carry all of
-it, so the harness is an ordinary single translation unit. Only Dune's exception vtable and
-libfmt are linked.
+Every OPM-derived compositional fixture comes from OPM **2026.04**, built from source by
 
 ```bash
-g++ -std=c++20 -O2 -I/usr/include -I/usr/include/dune \
+bash tools/opm_compositional/build-flowexp-comp.sh
+```
+
+It clones opm-common, opm-grid and opm-simulators at `release/2026.04/final` and checks the
+commits pinned in [`opm-env.sh`](opm-env.sh): opm-common `0ea62974`, opm-grid `d6a1a35c`,
+opm-simulators `b82f21db`. It installs opm-common and opm-grid into a private prefix,
+`../ressim-opm-build/install-2026.04`, as static libraries, and builds `flowexp_comp` against that
+prefix, so no OPM shared library is loaded at run time (`ldd` shows only Dune and other
+third-party libraries). It took 17 min 46 s on eight cores, peak 2.2 GB, and leaves about 1 GB
+outside the repository. Every script here sources `opm-env.sh`: the
+harnesses compile against the prefix's headers, and `flowexp_comp`, `convertECL` and `summary`
+come from the prefix, called by absolute path (`FLOWEXP_COMP`, `OPM_CONVERTECL`, `OPM_SUMMARY`),
+never by name from `PATH`; a runner refuses to start unless all three load from the prefix. A
+relative `OPM_BUILD_DIR` or `FLOWEXP_COMP` means the caller's directory, and every path is
+canonicalized (`realpath -m`), so `..` or a symlink in an override reuses the same build trees. The
+build refuses a source tree that differs from the pinned commit in any file outside the `build/`
+directories, Git-ignored files and index entries flagged assume-unchanged or skip-worktree
+included. The one exception is opm-simulators' `CMakeLists.txt`, which must be either the commit's
+file, which the build patches, or exactly that scripted patch; any other content is refused before
+it is overwritten. The build checks all of this again before writing the stamp. The system's OPM packages are not used. They follow the current OPM release
+for black-oil `flow` (2026.10 since 2026-11-29), which is not a compositional reference: OPM
+presents 2026.10's compositional simulator as a limited technology preview. Until #166 these
+scripts compiled against `/usr/include`, and an apt upgrade broke them. Dune, Boost and fmt still
+come from the system.
+
+Evaluating a pinned OPM `master` commit as a future compositional reference is #167.
+
+## Why the harness is one translation unit
+
+OPM's `opm/material/**` is header-only template code, so the harness is an ordinary single
+translation unit against the prefix's headers. Only Dune's exception vtable and libfmt are linked.
+
+```bash
+source tools/opm_compositional/opm-env.sh
+g++ "${OPM_HARNESS_CXXFLAGS[@]}" \
     tools/opm_compositional/ptflash_harness.cpp -o harness -ldunecommon -lfmt
 ```
 
@@ -46,21 +77,20 @@ aborts.
 
 ## Provenance
 
-| Package | Version | Supplies |
+| Source | Version | Supplies |
 | --- | --- | --- |
-| `libopm-common-dev:amd64` | `2026.04-1~resolute` | `eos/`, `constraintsolvers/PTFlash.hpp`, `fluidsystems/`, `viscositymodels/LBC.hpp`, `components/` |
-| `libopm-simulators-dev:amd64` | `2026.04-1~resolute` | `opm/models/ptflash/` (read, not compiled in) |
+| opm-common, self-built | `release/2026.04/final`, `0ea62974` | `eos/`, `constraintsolvers/PTFlash.hpp`, `fluidsystems/`, `viscositymodels/LBC.hpp`, `components/`; `convertECL`, `summary` |
+| opm-simulators, self-built | `release/2026.04/final`, `b82f21db` | `flowexp_comp`; `opm/models/ptflash/` (read, not compiled in) |
 | `libdune-common-dev:amd64` | `2.11.0-1` | `FieldVector`, `FieldMatrix`, exceptions |
 
-On Ubuntu 26.04 with `g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0` since the 2026-10-29 re-baseline; the
-fixture was generated on 24.04 with g++ 13.3 and the `~noble` packages before that. What the
-move changed is recorded in
+On Ubuntu 26.04 with `g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0`. The fixture was generated from the
+`2026.04-1~resolute` packages before #166 and on 24.04 with g++ 13.3 before 2026-10-29; the
+self-built 2026.04 reproduces it byte for byte. What each move changed is recorded in
 [`opm/compositional/README.md`](../../opm/compositional/README.md#build-environment).
 
-Confirm any header's owner with `dpkg -S /usr/include/opm/<path>`. There are **no** OPM git
-checkouts on this machine; the three commit hashes in
-[`COMPOSITIONAL_READINESS_ASSESSMENT_2026-09-14.md`](../../docs/COMPOSITIONAL_READINESS_ASSESSMENT_2026-09-14.md)
-are upstream citations, not local artifacts.
+The header paths quoted below as `/usr/include/opm/...` are where the 2026.04 packages installed
+them. The same files are under `../ressim-opm-build/install-2026.04/include/opm/...`, or in the
+pinned opm-common checkout.
 
 OPM is GPL-2-or-later. `ptflash_harness.cpp`, `two_component_fluid_system.hh` and
 `spe5_fluid_system.hh` are ResSim's own code that includes those headers; the OPM copyright notices remain in the headers themselves. No

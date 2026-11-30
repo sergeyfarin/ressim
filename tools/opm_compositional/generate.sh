@@ -27,12 +27,14 @@ else
 fi
 head_commit="$(cd "${root}" && git rev-parse HEAD)"
 
-# -std=c++20 is required, not preferred: opm/material/Constants.hpp and PolynomialUtils.hpp use
-# std::numbers, and dune/common/std/algorithm.hh hard-errors without three-way comparison.
+# The harness compiles against the pinned, self-built OPM's headers, never the system's (#166).
+# shellcheck source=tools/opm_compositional/opm-env.sh
+source "${here}/opm-env.sh"
+opm_require_prefix
 # NDEBUG is deliberately NOT defined - OPM's EOS asserts are the harness's last line of defence
 # against emitting an unphysical molar volume as though it were a reference value.
 CXX="${CXX:-g++}"
-CXXFLAGS=(-std=c++20 -O2 -I/usr/include -I/usr/include/dune)
+CXXFLAGS=("${OPM_HARNESS_CXXFLAGS[@]}")
 LDLIBS=(-ldunecommon -lfmt)
 
 echo "building harness with ${CXX}" >&2
@@ -54,8 +56,6 @@ fi
 mkdir -p "${out_dir}"
 mv "${tmp}" "${fixture}"
 
-opm_ver="$(dpkg-query -W -f='${Version}' libopm-common-dev)"
-opm_sim_ver="$(dpkg-query -W -f='${Version}' libopm-simulators-dev)"
 dune_ver="$(dpkg-query -W -f='${Version}' libdune-common-dev)"
 cxx_ver="$("${CXX}" --version | head -1)"
 
@@ -69,8 +69,8 @@ cat > "${manifest}" <<JSON
   "environment": {
     "compiler": "${cxx_ver}",
     "cxx_standard": "c++20",
-    "libopm-common-dev": "${opm_ver}",
-    "libopm-simulators-dev": "${opm_sim_ver}",
+    "opm": "${OPM_TAG}, self-built (tools/opm_compositional/build-flowexp-comp.sh)",
+    "opm-common": "${OPM_COMMON_COMMIT}",
     "libdune-common-dev": "${dune_ver}"
   },
   "sha256": "$(sha256sum "${fixture}" | cut -d' ' -f1)",

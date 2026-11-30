@@ -1,9 +1,9 @@
 {
   "generator": "bash tools/opm_compositional/run-spe3.sh",
   "verify": "bash tools/opm_compositional/run-spe3.sh --check",
-  "generated_from_commit": "8f10e43d6b33756b48064d8b7feed8e895ca9342",
-  "worktree_clean_at_generation": false,
-  "opm_common": "2026.04-1~resolute",
+  "generated_from_commit": "969d2b6ec366befa5de78065a7da5f540980f35c",
+  "worktree_clean_at_generation": true,
+  "opm_common": "release/2026.04/final, self-built, opm-common 0ea62974f24d70fc2b3e30d6aae8b76ef000dac1",
   "sha256": {
     "opm/compositional/spe3/reference.json": "97f9feff7e0e9e7802bbaddad0603eee42c5a1aa8a9b84e181eed4c2e1f61ab0",
     "opm/compositional/spe3/ptflash.json": "cf1c46c8f083d5d4ec918360b6fdad262e6bb0d93d53c43825c67391a2c0b25a",

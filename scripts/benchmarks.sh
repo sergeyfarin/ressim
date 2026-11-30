@@ -54,6 +54,16 @@ case "$command" in
     *) sed -n '3,24p' "$0"; exit 2 ;;
 esac
 
+# The compositional OPM location, resolved exactly as validate-compositional.sh resolves it
+# (opm-env.sh honours OPM_BUILD_DIR and FLOWEXP_COMP), and before the cd below so a relative
+# override means the caller's directory. Exported absolute, so every child agrees.
+# shellcheck source=tools/opm_compositional/opm-env.sh
+{ read -r OPM_BUILD_DIR; read -r FLOWEXP_COMP; } < <(
+    source "$repo_root/tools/opm_compositional/opm-env.sh" && printf '%s\n%s\n' "$OPM_BUILD_DIR" "$FLOWEXP_COMP"
+)
+export OPM_BUILD_DIR FLOWEXP_COMP
+flowexp_comp="$FLOWEXP_COMP"
+
 # build-wasm.sh and several producers resolve paths from the current directory.
 cd "$repo_root"
 
@@ -76,7 +86,6 @@ if [ "$tier" = full ]; then
 fi
 have_julia=""
 [ ${#julia_cmd[@]} -gt 0 ] && have_julia="$("${julia_cmd[@]}" --version)"
-flowexp_comp="${FLOWEXP_COMP:-$(cd "$repo_root/.." && pwd)/ressim-opm-build/opm-simulators/build/bin/flowexp_comp}"
 
 rm -rf "$run_dir"
 mkdir -p "$run_dir/fim_wasm"
@@ -275,7 +284,9 @@ if wanted compositional; then
         comp_depletion_bhp_cumulative_production_matches_opm || rc=$?
     if [ "$rc" -ne 0 ]; then
         ran_or_failed compositional "$cmd" "$rc" "" ""
-    elif [ "$tier" = full ] && [ -x "$flowexp_comp" ]; then
+    elif [ "$tier" = full ] && [ -e "$flowexp_comp" ]; then
+        # Present means the reference half runs; validate-compositional.sh then fails, rather
+        # than falling back to records, when the build exists but does not load.
         if bash "$repo_root/scripts/validate-compositional.sh" reference > "$run_dir/compositional.log" 2>&1; then
             status compositional ran "$cmd; bash scripts/validate-compositional.sh reference" \
                 "fixtures reproduce; trajectory records match the shared scorecard" ""
