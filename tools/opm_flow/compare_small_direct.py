@@ -49,6 +49,8 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import functools
+import hashlib
 import json
 import re
 import subprocess
@@ -131,12 +133,30 @@ def discovered_deck_cases(deck_roots: list[Path]) -> set[str]:
     return set(found)
 
 
+@functools.cache
+def flow_version() -> str | None:
+    """`flow --version` of the Flow on PATH, or None when there is none."""
+    try:
+        return subprocess.run(["flow", "--version"], capture_output=True, text=True).stdout.strip() or None
+    except FileNotFoundError:
+        return None
+
+
+def flow_stamp(deck: Path) -> str:
+    """What a cached Flow run must have been made from: this deck, by this Flow.
+
+    The version is part of it because an OPM upgrade changes Flow's answer without changing the
+    deck; a stamp of the deck alone let a 2026.10 check reuse 2026.04 output (#166).
+    """
+    return f"{hashlib.sha256(deck.read_bytes()).hexdigest()}\n{flow_version()}\n"
+
+
 def run_flow(case: str, out: Path, deck_roots: list[Path] | None = None) -> float | None:
-    """Run Flow unless `out` already holds a finished run of this exact deck."""
+    """Run Flow unless `out` already holds a finished run of this exact deck by this Flow."""
     deck = find_deck(case, deck_roots or list(DECK_ROOTS))
-    stamp = out / "deck.sha"
-    digest = subprocess.run(["sha256sum", str(deck)], check=True, capture_output=True, text=True).stdout.split()[0]
-    if (out / "CASE.INFOSTEP").exists() and stamp.exists() and stamp.read_text().strip() == digest:
+    stamp_path = out / "deck.sha"
+    stamp = flow_stamp(deck)
+    if (out / "CASE.INFOSTEP").exists() and stamp_path.exists() and stamp_path.read_text() == stamp:
         return None
     out.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
@@ -152,7 +172,7 @@ def run_flow(case: str, out: Path, deck_roots: list[Path] | None = None) -> floa
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    stamp.write_text(digest + "\n")
+    stamp_path.write_text(stamp)
     return (time.perf_counter() - started) * 1e3
 
 
@@ -856,17 +876,11 @@ def git(*argv: str) -> str:
 
 
 def provenance(command: str) -> dict:
-    try:
-        flow_version = subprocess.run(
-            ["flow", "--version"], capture_output=True, text=True
-        ).stdout.strip() or None
-    except FileNotFoundError:
-        flow_version = None
     return {
         "commit": git("rev-parse", "--short", "HEAD"),
         "dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
         "date": datetime.date.today().isoformat(),
-        "flow": flow_version,
+        "flow": flow_version(),
         "command": command,
     }
 
@@ -969,6 +983,10 @@ def check(report: dict, scorecard: dict) -> tuple[list[str], list[str], list[str
             missing.append(case)
             continue
         now = scorecard_metrics(report[case])
+        # Only black-oil cases run Flow; compositional ones are graded against committed fixtures.
+        measured_with = base_case.get("measured", {}).get("flow")
+        if case_family(base_case) == "black-oil" and measured_with and measured_with != flow_version():
+            notes.append(f"{case}: scorecard measured with {measured_with}, this run used {flow_version()}")
         if now["flow"] != base_case["flow"]:
             notes.append(
                 f"{case}: Flow itself changed ({now['flow']} vs {base_case['flow']}); "

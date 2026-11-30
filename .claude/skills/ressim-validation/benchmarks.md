@@ -4,7 +4,8 @@ Reference for the `ressim-validation` skill: the two gates that run for any chan
 move an answer.
 
 Cross-solver gate — every ResSim solver against OPM Flow and against each other (~20 s with
-Flow cached; skips with a note when `flow` is not installed):
+Flow cached; fails when `flow` or its `opm.io` package is missing, and reruns Flow whenever its
+version changes):
 
 ```bash
 bash scripts/validate-cross-solver.sh                   # check against the committed scorecard

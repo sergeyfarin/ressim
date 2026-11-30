@@ -18,8 +18,10 @@ try:
         compare_comp_case,
         comp_record_cumulatives,
         coverage_error,
+        flow_version,
         merge_scorecard,
         main,
+        run_flow,
         scorecard_metrics,
         spe5_relative_gor,
     )
@@ -28,6 +30,8 @@ except ModuleNotFoundError:
     compare_comp_case = None
     comp_record_cumulatives = None
     coverage_error = None
+    flow_version = None
+    run_flow = None
     main = None
     merge_scorecard = None
     scorecard_metrics = None
@@ -665,6 +669,59 @@ class WorkRatioTests(unittest.TestCase):
     def test_impes_without_a_newton_count_omits_the_ratio(self):
         metrics = scorecard_metrics(self.entry(None))["runs"]["sparse"]["metrics"]
         self.assertNotIn("newton_ratio", metrics)
+
+
+@unittest.skipIf(run_flow is None, "requires Flow's numpy environment")
+class FlowCacheTests(unittest.TestCase):
+    """A cached Flow run is reused only for the same deck run by the same Flow version (#166)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "decks" / "case-a").mkdir(parents=True)
+        (root / "decks" / "case-a" / "CASE.DATA").write_text("-- Run with: flow CASE.DATA\nRUNSPEC\n")
+        self.roots = [root / "decks"]
+        self.out = root / "flow" / "case-a"
+        flow_version.cache_clear()
+
+    def tearDown(self):
+        flow_version.cache_clear()
+        self.tmp.cleanup()
+
+    def run_with(self, version):
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            if argv[:2] == ["flow", "--version"]:
+                return SimpleNamespace(stdout=f"{version}\n")
+            calls.append(argv)
+            (self.out / "CASE.INFOSTEP").write_text("")
+            return SimpleNamespace(stdout="")
+
+        flow_version.cache_clear()
+        with patch("compare_small_direct.subprocess.run", side_effect=fake_run):
+            wall = run_flow("case-a", self.out, self.roots)
+        return wall, calls
+
+    def test_same_deck_and_version_reuses_the_run(self):
+        self.run_with("flow 2026.10")
+        wall, calls = self.run_with("flow 2026.10")
+        self.assertIsNone(wall)
+        self.assertEqual(calls, [])
+
+    def test_a_new_flow_version_reruns_the_deck(self):
+        self.run_with("flow 2026.04")
+        wall, calls = self.run_with("flow 2026.10")
+        self.assertIsNotNone(wall)
+        self.assertEqual(len(calls), 1)
+
+    def test_a_deck_only_stamp_from_before_the_fix_reruns(self):
+        self.run_with("flow 2026.10")
+        stamp = self.out / "deck.sha"
+        stamp.write_text(stamp.read_text().splitlines()[0] + "\n")
+        wall, calls = self.run_with("flow 2026.10")
+        self.assertIsNotNone(wall)
+        self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":

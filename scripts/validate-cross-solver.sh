@@ -27,9 +27,11 @@ set -euo pipefail
 #       observed order and the Richardson extrapolation. Requires the complete 20-report/100-day
 #       schedule and a constant cell-count ratio. Needs no Flow or OPM bindings.
 #
-# Needs `flow` and its `opm.io` Python package for the normal and time-refined modes; skips with
-# a note when Flow is absent, like validate-compositional.sh's reference mode. About 20 s with Flow
-# cached, ~40 s cold. `--grid-refine` is the exception: it needs only ResSim and numpy.
+# Needs `flow` and its `opm.io` Python package for the normal and time-refined modes, and fails
+# when either is missing, so a run that compared nothing never reads as a pass. It prints the Flow
+# version it ran; a cached Flow run is reused only when the deck and the Flow version both match.
+# About 20 s with Flow cached, ~40 s cold. `--grid-refine` is the exception: it needs only ResSim
+# and numpy.
 #
 # Deliberately NOT in validate:* or PR CI: CI has no Flow. Run it after any change to the
 # engine's physics, PVT, wells, either timestep controller or the small-system linear route,
@@ -52,7 +54,7 @@ while [ $# -gt 0 ]; do
         --case) cases+=("${2:?missing case}"); compare_args+=(--case "$2"); shift 2 ;;
         --refine) refine="${2:?missing report dt in days}"; shift 2 ;;
         --grid-refine) grid_refine=1; shift ;;
-        --help) sed -n '3,40p' "$0"; exit 0 ;;
+        --help) sed -n '3,38p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -102,10 +104,16 @@ if [ "$grid_refine" -eq 1 ]; then
     exit $?
 fi
 
-if ! command -v flow >/dev/null 2>&1 || ! python3 -c 'import opm.io' 2>/dev/null; then
-    echo "skip: OPM Flow or its opm.io Python package is not installed; nothing was compared."
-    exit 0
+# A gate that compares nothing must not read as a pass, so a missing Flow fails (#166).
+if ! command -v flow >/dev/null 2>&1; then
+    echo "FAIL: OPM Flow (\`flow\`) is not on PATH; nothing was compared. Install libopm-simulators-bin." >&2
+    exit 1
 fi
+if ! python3 -c 'import opm.io' 2>/dev/null; then
+    echo "FAIL: Flow's opm.io Python package is not importable by python3; nothing was compared." >&2
+    exit 1
+fi
+echo "== $(flow --version 2>/dev/null | head -1) ($(command -v flow))"
 
 deck_args=()
 if [ -n "$refine" ]; then
