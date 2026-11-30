@@ -19,8 +19,9 @@
 #                               calls by these absolute paths, never by name from PATH
 #   OPM_HARNESS_CXXFLAGS        flags for the header-only PTFlash harnesses
 # and the functions `opm_require_prefix`, `opm_binary_loads` and `opm_runtime_loads`. Every path
-# is absolute: a relative OPM_BUILD_DIR or FLOWEXP_COMP is resolved against the directory this is
-# sourced from, before any runner changes into its scratch directory.
+# is canonical (GNU `realpath -m`): a relative OPM_BUILD_DIR or FLOWEXP_COMP is resolved against the
+# directory this is sourced from, before any runner changes into its scratch directory, and `..`
+# or a symlink in an override names the same prefix as its plain spelling.
 
 OPM_RELEASE="2026.04"
 OPM_COMMON_COMMIT="0ea62974f24d70fc2b3e30d6aae8b76ef000dac1"
@@ -29,16 +30,15 @@ OPM_SIMULATORS_COMMIT="b82f21dba405286c4c4446614dd3bf9cdebf7a2c"
 OPM_TAG="release/${OPM_RELEASE}/final"
 export OPM_RELEASE OPM_TAG OPM_COMMON_COMMIT OPM_GRID_COMMIT OPM_SIMULATORS_COMMIT
 
-# "$1" made absolute against the current directory, without requiring that it exists yet.
+# "$1" made canonical: absolute against the current directory, `.`, `..` and symlinks resolved,
+# without requiring that it exists yet. The prefix is recorded in the build trees' CMake caches
+# and compared there, so two spellings of one directory must give one string.
 _opm_absolute() {
-    case "$1" in
-        /*) printf '%s\n' "$1" ;;
-        *) printf '%s/%s\n' "${PWD}" "$1" ;;
-    esac
+    realpath -m -- "$1"
 }
 
-_opm_env_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-OPM_BUILD_DIR="$(_opm_absolute "${OPM_BUILD_DIR:-$(cd "${_opm_env_root}/.." && pwd)/ressim-opm-build}")"
+_opm_env_root="$(_opm_absolute "$(dirname "${BASH_SOURCE[0]}")/../..")"
+OPM_BUILD_DIR="$(_opm_absolute "${OPM_BUILD_DIR:-${_opm_env_root}/../ressim-opm-build}")"
 OPM_PREFIX="${OPM_BUILD_DIR}/install-${OPM_RELEASE}"
 OPM_STAMP="${OPM_PREFIX}/ressim-opm-commits"
 FLOWEXP_COMP="$(_opm_absolute "${FLOWEXP_COMP:-${OPM_BUILD_DIR}/opm-simulators/build/bin/flowexp_comp}")"

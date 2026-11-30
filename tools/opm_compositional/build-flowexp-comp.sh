@@ -76,7 +76,8 @@ verify_source opm-grid
 # is discarded rather than reconfigured, because CMake caches every package location it found.
 fresh_build_dir() {
     local build="$1"
-    if [ -f "${build}/CMakeCache.txt" ] && ! grep -q "ResSim private OPM prefix: ${OPM_PREFIX}" \
+    if [ -f "${build}/CMakeCache.txt" ] && ! grep -qxF \
+        "RESSIM_PRIVATE_OPM_PREFIX:UNINITIALIZED=ResSim private OPM prefix: ${OPM_PREFIX}" \
         "${build}/CMakeCache.txt"; then
         echo "discarding ${build}: not configured against ${OPM_PREFIX}" >&2
         rm -rf "${build}"
@@ -190,7 +191,7 @@ cmake --build "${sim_build}" --target flowexp_comp -j "${jobs}"
 
 # Every OPM package CMake resolved must be the private one.
 for cache in "${OPM_BUILD_DIR}/opm-grid/build/CMakeCache.txt" "${sim_build}/CMakeCache.txt"; do
-    if grep -E "^opm-(common|grid)_DIR:" "${cache}" | grep -v "${OPM_PREFIX}/"; then
+    if grep -E "^opm-(common|grid)_DIR:" "${cache}" | grep -vF "${OPM_PREFIX}/"; then
         echo "FAIL: ${cache} resolved an OPM package outside ${OPM_PREFIX}." >&2
         exit 1
     fi
