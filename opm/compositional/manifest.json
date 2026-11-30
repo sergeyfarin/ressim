@@ -7,11 +7,11 @@
   "environment": {
     "compiler": "g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
     "cxx_standard": "c++20",
-    "libopm-common-dev": "2026.04-1~resolute",
-    "libopm-simulators-dev": "2026.04-1~resolute",
+    "opm": "release/2026.04/final, self-built (tools/opm_compositional/build-flowexp-comp.sh)",
+    "opm-common": "0ea62974f24d70fc2b3e30d6aae8b76ef000dac1",
     "libdune-common-dev": "2.11.0-1"
   },
   "sha256": "ce4b368593bfc98cb165149051db7ca84af15e8473fbc907095c14b48fccde46",
-  "generated_from_commit": "8f10e43d6b33756b48064d8b7feed8e895ca9342",
+  "generated_from_commit": "c1dccf77c3e088c10885c9cfa6329b20ec888bcf",
   "worktree_clean_at_generation": true
 }
