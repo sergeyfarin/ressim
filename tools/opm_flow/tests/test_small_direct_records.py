@@ -4,7 +4,10 @@ Runs with Flow's system Python via uv. The artifact-only environment lacks numpy
 skip there, like the inventory-accounting tests.
 """
 import json
+import shutil
+import subprocess
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -18,8 +21,12 @@ try:
         compare_comp_case,
         comp_record_cumulatives,
         coverage_error,
+        flow_version,
         merge_scorecard,
         main,
+        provenance,
+        read_flow_run,
+        run_flow,
         scorecard_metrics,
         spe5_relative_gor,
     )
@@ -28,8 +35,12 @@ except ModuleNotFoundError:
     compare_comp_case = None
     comp_record_cumulatives = None
     coverage_error = None
+    flow_version = None
+    run_flow = None
     main = None
     merge_scorecard = None
+    provenance = None
+    read_flow_run = None
     scorecard_metrics = None
     spe5_relative_gor = None
 
@@ -665,6 +676,192 @@ class WorkRatioTests(unittest.TestCase):
     def test_impes_without_a_newton_count_omits_the_ratio(self):
         metrics = scorecard_metrics(self.entry(None))["runs"]["sparse"]["metrics"]
         self.assertNotIn("newton_ratio", metrics)
+
+
+@unittest.skipIf(run_flow is None, "requires Flow's numpy environment")
+class FlowCacheTests(unittest.TestCase):
+    """A cached Flow run is reused only for the same deck run by the same Flow version (#166)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "decks" / "case-a").mkdir(parents=True)
+        (root / "decks" / "case-a" / "CASE.DATA").write_text("-- Run with: flow CASE.DATA\nRUNSPEC\n")
+        self.roots = [root / "decks"]
+        self.out = root / "flow" / "case-a"
+        flow_version.cache_clear()
+
+    def tearDown(self):
+        flow_version.cache_clear()
+        self.tmp.cleanup()
+
+    def run_with(self, version, infostep="", fail=False, version_rc=0):
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            if argv[:2] == ["flow", "--version"]:
+                return SimpleNamespace(returncode=version_rc, stdout=f"{version}\n", stderr="")
+            calls.append(argv)
+            out = Path(next(a for a in argv if a.startswith("--output-dir=")).split("=", 1)[1])
+            (out / "CASE.INFOSTEP").write_text(infostep)
+            if fail:
+                raise subprocess.CalledProcessError(1, argv)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        flow_version.cache_clear()
+        with patch("compare_small_direct.subprocess.run", side_effect=fake_run):
+            wall = run_flow("case-a", self.out, self.roots)
+        return wall, calls
+
+    def test_same_deck_and_version_reuses_the_run(self):
+        self.run_with("flow 2026.10")
+        wall, calls = self.run_with("flow 2026.10")
+        self.assertIsNone(wall)
+        self.assertEqual(calls, [])
+
+    def test_a_new_flow_version_reruns_the_deck(self):
+        self.run_with("flow 2026.04")
+        wall, calls = self.run_with("flow 2026.10")
+        self.assertIsNotNone(wall)
+        self.assertEqual(len(calls), 1)
+
+    def test_a_failed_rerun_leaves_the_cached_run_and_its_stamp_alone(self):
+        # #166 review: Flow wrote a modified deck's output, then failed. The old stamp still
+        # matched the original deck, so restoring it reused the modified output.
+        self.run_with("flow 2026.10", infostep="original")
+        deck = self.roots[0] / "case-a" / "CASE.DATA"
+        original = deck.read_text()
+        deck.write_text(original + "-- modified\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_with("flow 2026.10", infostep="modified", fail=True)
+        self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "original")
+        self.assertEqual(sorted(p.name for p in self.out.parent.iterdir() if p.is_dir()), ["case-a"])
+
+        deck.write_text(original)
+        wall, calls = self.run_with("flow 2026.10")
+        self.assertIsNone(wall)
+        self.assertEqual(calls, [])
+        self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "original")
+
+    def test_a_rerun_cannot_replace_the_run_while_it_is_read(self):
+        # #166 review: the reader checked the stamp, a rerun of a modified deck replaced the
+        # directory, and the rest of the read came from the other run.
+        self.run_with("flow 2026.10", infostep="original")
+        deck = self.roots[0] / "case-a" / "CASE.DATA"
+        state = {}
+
+        def fields(out):
+            deck.write_text(deck.read_text() + "-- porosity 0.30\n")
+            state["thread"] = threading.Thread(
+                target=self.run_with, args=("flow 2026.10",), kwargs={"infostep": "modified"})
+            state["thread"].start()
+            state["thread"].join(timeout=0.5)
+            state["blocked"] = state["thread"].is_alive()
+            return []
+
+        with patch("compare_small_direct.flow_fields", side_effect=fields), \
+                patch("compare_small_direct.flow_cumulatives", return_value={}), \
+                patch("compare_small_direct.flow_convergence",
+                      side_effect=lambda out: (out / "CASE.INFOSTEP").read_text()):
+            flow = read_flow_run("case-a", self.out, self.roots)
+        state["thread"].join(timeout=10)
+
+        self.assertTrue(state["blocked"])
+        self.assertEqual(flow["conv"], "original")
+        self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "modified")
+
+    def test_a_cache_lookup_during_a_rerun_swap_waits_for_the_new_run(self):
+        # #166 review: a rerun had removed the old run and not yet renamed the new one in. The
+        # unlocked lookup found no run there (and reran Flow) or a run without its stamp
+        # (FileNotFoundError on deck.sha).
+        self.run_with("flow 2026.04", infostep="old")
+        calls, gap = [], {}
+        remove = shutil.rmtree
+
+        def fake_run(argv, **kwargs):
+            if argv[:2] == ["flow", "--version"]:
+                return SimpleNamespace(returncode=0, stdout="flow 2026.10\n", stderr="")
+            calls.append(argv)
+            out = Path(next(a for a in argv if a.startswith("--output-dir=")).split("=", 1)[1])
+            (out / "CASE.INFOSTEP").write_text("new")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        def lookup():
+            gap["wall"] = run_flow("case-a", self.out, self.roots)
+
+        def rmtree(path, *args, **kwargs):
+            remove(path, *args, **kwargs)
+            if Path(path) == self.out and "thread" not in gap:
+                # The old run is gone and the new one is not yet in place.
+                gap["thread"] = threading.Thread(target=lookup)
+                gap["thread"].start()
+                gap["thread"].join(timeout=0.5)
+                gap["blocked"] = gap["thread"].is_alive()
+
+        flow_version.cache_clear()
+        with patch("compare_small_direct.subprocess.run", side_effect=fake_run), \
+                patch("compare_small_direct.shutil.rmtree", side_effect=rmtree):
+            self.assertIsNotNone(run_flow("case-a", self.out, self.roots))
+            gap["thread"].join(timeout=10)
+
+        self.assertTrue(gap["blocked"])
+        self.assertIsNone(gap.get("wall", "the lookup raised"))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "new")
+
+    def test_a_run_replaced_before_it_is_read_is_refused(self):
+        self.run_with("flow 2026.10", infostep="original")
+        (self.out / "deck.sha").write_text("another deck\nflow 2026.10\n")
+        with self.assertRaisesRegex(SystemExit, "replaced by a run of another deck"):
+            read_flow_run("case-a", self.out, self.roots)
+
+    def test_a_rerun_replaces_the_previous_output_entirely(self):
+        self.run_with("flow 2026.04", infostep="old")
+        (self.out / "STALE.RSM").write_text("from an earlier deck")
+        self.run_with("flow 2026.10", infostep="new")
+        self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "new")
+        self.assertFalse((self.out / "STALE.RSM").exists())
+
+    def test_a_flow_that_cannot_report_its_version_is_never_stamped(self):
+        for version, rc in (("Error: unknown option", 2), ("", 0)):
+            with self.subTest(version=version, rc=rc):
+                with self.assertRaises(SystemExit) as raised:
+                    self.run_with(version, version_rc=rc)
+                self.assertIn("flow --version", str(raised.exception))
+                self.assertFalse(self.out.exists())
+
+    def test_no_flow_on_path_is_an_error_not_a_none_stamp(self):
+        flow_version.cache_clear()
+        with patch("compare_small_direct.subprocess.run", side_effect=FileNotFoundError):
+            with self.assertRaises(SystemExit):
+                run_flow("case-a", self.out, self.roots)
+        self.assertFalse(self.out.exists())
+
+    def test_a_deck_only_stamp_from_before_the_fix_reruns(self):
+        self.run_with("flow 2026.10")
+        stamp = self.out / "deck.sha"
+        stamp.write_text(stamp.read_text().splitlines()[0] + "\n")
+        wall, calls = self.run_with("flow 2026.10")
+        self.assertIsNotNone(wall)
+        self.assertEqual(len(calls), 1)
+
+
+
+@unittest.skipIf(main is None, "requires Flow's numpy environment")
+class ScorecardProvenanceTests(unittest.TestCase):
+    """The scorecard's `flow` is the black-oil Flow; only a black-oil write asks for it (#166)."""
+
+    def broken_flow(self):
+        return patch("compare_small_direct.flow_version", side_effect=SystemExit("`flow --version` failed"))
+
+    def test_a_compositional_write_never_queries_flow(self):
+        with self.broken_flow():
+            prov = provenance("bash scripts/validate-compositional.sh update-scorecard", black_oil=False)
+        self.assertIsNone(prov["flow"])
+
+    def test_a_black_oil_write_still_requires_a_working_flow(self):
+        with self.broken_flow(), self.assertRaisesRegex(SystemExit, "flow --version"):
+            provenance("bash scripts/validate-cross-solver.sh --update", black_oil=True)
 
 
 if __name__ == "__main__":

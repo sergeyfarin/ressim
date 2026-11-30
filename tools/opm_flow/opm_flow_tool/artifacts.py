@@ -4,10 +4,12 @@ import hashlib
 import json
 import shutil
 import subprocess
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .cases import CASES, REPO_ROOT, OpmCase
+from .runlock import run_lock
 from .summary import SummaryData, find_summary_file, parse_rsm
 from .vectors import METRIC_VECTORS, TIME_UNIT, mnemonic_of
 
@@ -30,25 +32,100 @@ def write_deck(case: OpmCase, output: Path | None = None) -> Path:
 
 
 def flow_version() -> str | None:
+    """`flow --version` of the Flow on PATH, or None when there is none.
+
+    A Flow that is on PATH but cannot report its version is an error rather than None or its error
+    text, which would otherwise be recorded as the version that produced an artifact (#166).
+    """
     flow = shutil.which("flow")
     if not flow:
         return None
-    result = subprocess.run([flow, "--version"], check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    return result.stdout.strip() or None
+    result = subprocess.run([flow, "--version"], check=False, text=True, capture_output=True)
+    version = result.stdout.strip()
+    if result.returncode != 0 or not version:
+        detail = (result.stderr or result.stdout).strip() or "no output"
+        raise RuntimeError(f"`flow --version` failed (exit {result.returncode}): {detail}")
+    return version
+
+
+# Written beside a run's output by `run_flow`: what produced it. `build-artifacts` publishes a run
+# only when all of it matches the case as it stands, and attributes the artifact to the Flow that
+# ran the deck, not to whichever Flow is installed when it parses the run (#166).
+RUN_RECORD_FILE = "RUN.json"
+
+
+def flow_run_args(case: OpmCase) -> list[str]:
+    """The options `run_flow` passes after the deck and output directory; also the provenance."""
+    return ["--enable-terminal-output=false", *case.flow_args]
 
 
 def run_flow(case: OpmCase, run_root: Path = DEFAULT_RUN_ROOT) -> Path:
+    """Run the case's deck and return its run directory.
+
+    The deck is staged inside a fresh directory and Flow writes its output there; the directory
+    replaces the case's run directory only once Flow has succeeded. So Flow reads exactly the deck
+    that is hashed, even when another run of the same case overlaps; nothing a previous run left
+    behind (a summary the new deck no longer asks for, say) can be published as this deck's
+    output; and a failed run leaves the previous one intact.
+    """
     flow = shutil.which("flow")
     if not flow:
         raise RuntimeError("OPM Flow executable `flow` was not found on PATH")
-    deck_path = write_deck(case, run_root / "decks" / case.deck_name)
+    version = flow_version()
+    args = flow_run_args(case)
     output_dir = run_root / case.key
-    output_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [flow, str(deck_path), f"--output-dir={output_dir}", "--enable-terminal-output=false", *case.flow_args],
-        check=True,
-    )
+    run_root.mkdir(parents=True, exist_ok=True)
+    fresh = Path(tempfile.mkdtemp(prefix=f".{case.key}.", dir=run_root))
+    try:
+        deck_path = write_deck(case, fresh / case.deck_name)
+        record = {
+            "flow": version,
+            "deckSha256": hashlib.sha256(deck_path.read_bytes()).hexdigest(),
+            "flowArgs": args,
+        }
+        subprocess.run([flow, str(deck_path), f"--output-dir={fresh}", *args], check=True)
+        (fresh / RUN_RECORD_FILE).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        # Not while a reader is between checking the old run's record and parsing its output.
+        with run_lock(output_dir, exclusive=True):
+            if output_dir.exists():
+                shutil.rmtree(output_dir)
+            fresh.rename(output_dir)
+    except BaseException:
+        shutil.rmtree(fresh, ignore_errors=True)
+        raise
     return output_dir
+
+
+def checked_run_flow_version(case: OpmCase, run_dir: Path) -> str:
+    """The Flow that produced `run_dir`, once the run is shown to be of this case as it stands.
+
+    Refuses a run with no record, a run of another deck, and a run made with other Flow options
+    (`--enable-gravity`, say), each of which would publish another run's curves under this
+    case's deck hash and provenance.
+    """
+    rerun = f"rerun `run-flow {case.key}`"
+    path = run_dir / RUN_RECORD_FILE
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise RuntimeError(f"{run_dir} has no {RUN_RECORD_FILE}; {rerun} before `build-artifacts`") from None
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"{path} is not valid JSON ({exc}); {rerun}") from None
+    version = record.get("flow")
+    if not isinstance(version, str) or not version.strip():
+        raise RuntimeError(f"{path} does not name the Flow that ran it; {rerun}")
+    current = deck_hash(case.deck)
+    if record.get("deckSha256") != current:
+        raise RuntimeError(
+            f"{run_dir} is a run of deck {str(record.get('deckSha256'))[:12]}, not {case.key}'s current "
+            f"deck {current[:12]}; {rerun}"
+        )
+    if record.get("flowArgs") != flow_run_args(case):
+        raise RuntimeError(
+            f"{run_dir} was run with Flow options {record.get('flowArgs')}, not {case.key}'s current "
+            f"{flow_run_args(case)}; {rerun}"
+        )
+    return version
 
 
 def _deck_is_metric(deck: str) -> bool:
@@ -102,7 +179,7 @@ def _provenance(case: OpmCase, flow: str | None) -> dict:
         "generator": "tools/opm_flow (opm_flow_tool)",
         "simulator": flow,
         "deckSource": case.deck_source,
-        "flowArgs": ["--enable-terminal-output=false", *case.flow_args],
+        "flowArgs": flow_run_args(case),
         "replay": f"{run} && {build}",
         "origin": case.origin,
     }
@@ -232,9 +309,16 @@ def build_artifact(
     generated_at = generated_at or datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
     run_dir = run_root / case.key
-    if run_dir.is_dir():
-        series, status, notes, x_axis = _build_series(case, run_dir)
-    else:
+    # One run from the lookup through the parse. A rerun cannot swap in between, and its swap's
+    # moment between removing the old run and renaming the new one in is not mistaken for a case
+    # that has never run.
+    with run_lock(run_dir, exclusive=False):
+        ran = run_dir.is_dir()
+        if ran:
+            flow = checked_run_flow_version(case, run_dir)
+            series, status, notes, x_axis = _build_series(case, run_dir)
+    if not ran:
+        flow = flow_version()
         series, status, notes, x_axis = (
             [],
             "deck-ready",
@@ -242,7 +326,6 @@ def build_artifact(
             None,
         )
 
-    flow = flow_version()
     artifact = {
         "schemaVersion": SCHEMA_VERSION,
         "sourceType": "opm-flow-precomputed",

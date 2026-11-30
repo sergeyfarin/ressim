@@ -25,7 +25,7 @@
     ]
   },
   "flow": {
-    "binary": "flow 2026.04",
+    "binary": "flow 2026.10",
     "arguments": [],
     "note": "No typed Newton oracle is stored here; the gated baseline is opm/reference-decks/small-direct/scorecard.json."
   }

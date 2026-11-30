@@ -3,9 +3,15 @@ from __future__ import annotations
 import dataclasses
 import json
 import shutil
+import threading
 from pathlib import Path
 
-from opm_flow_tool.artifacts import build_artifact
+import pytest
+
+import subprocess
+
+from opm_flow_tool import artifacts
+from opm_flow_tool.artifacts import RUN_RECORD_FILE, build_artifact, deck_hash, flow_run_args, run_flow
 from opm_flow_tool.cases import CASES
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -33,10 +39,17 @@ def _wf_bl1d_fixture_case():
     )
 
 
+def _record_run(run_dir, case, version):
+    """What `run_flow` writes beside a successful run of `case`."""
+    record = {"flow": version, "deckSha256": deck_hash(case.deck), "flowArgs": flow_run_args(case)}
+    (run_dir / RUN_RECORD_FILE).write_text(json.dumps(record), encoding="utf-8")
+
+
 def _run_with_fixture(tmp_path, case, fixture="wf_bl1d_sample.RSM", text=None):
     run_root = tmp_path / "runs"
     run_dir = run_root / case.key
     run_dir.mkdir(parents=True)
+    _record_run(run_dir, case, "flow 2026.10")
     target = run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM"
     if text is None:
         shutil.copy(FIXTURES / fixture, target)
@@ -55,10 +68,34 @@ def test_build_artifact_stays_deck_ready_when_no_run_directory_exists(tmp_path):
     assert artifact["series"] == []
 
 
+def test_build_artifact_names_the_flow_that_ran_the_deck_not_the_installed_one(tmp_path, monkeypatch):
+    # #166: a run made by 2026.04 and parsed after an upgrade must still say 2026.04.
+    monkeypatch.setattr("opm_flow_tool.artifacts.flow_version", lambda: "flow 2026.10")
+    case = _wf_bl1d_fixture_case()
+    run_dir = tmp_path / "runs" / case.key
+    run_dir.mkdir(parents=True)
+    _record_run(run_dir, case, "flow 2026.04")
+    shutil.copy(FIXTURES / "wf_bl1d_sample.RSM", run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM")
+
+    artifact = json.loads(build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=tmp_path / "runs").read_text())
+
+    assert artifact["flowVersion"] == "flow 2026.04"
+    assert artifact["provenance"]["simulator"] == "flow 2026.04"
+
+
+def test_build_artifact_refuses_a_run_that_does_not_record_its_flow(tmp_path):
+    case = CASES["wf_bl1d"]
+    (tmp_path / "runs" / case.key).mkdir(parents=True)
+
+    with pytest.raises(RuntimeError, match="has no RUN.json"):
+        build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=tmp_path / "runs")
+
+
 def test_build_artifact_stays_flow_run_when_run_dir_exists_but_no_rsm(tmp_path):
     case = CASES["wf_bl1d"]
     run_root = tmp_path / "runs"
     (run_root / case.key).mkdir(parents=True)
+    _record_run(run_root / case.key, case, "flow 2026.10")
 
     output = build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=run_root)
 
@@ -111,6 +148,7 @@ def test_build_artifact_publishes_time_to_pvi_mapping(tmp_path):
     run_root = tmp_path / "runs"
     run_dir = run_root / case.key
     run_dir.mkdir(parents=True)
+    _record_run(run_dir, case, "flow 2026.10")
     shutil.copy(FIXTURES / "wf_bl1d_sample.RSM", run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM")
 
     artifact = json.loads(
@@ -134,6 +172,7 @@ def test_build_artifact_notes_a_declared_but_missing_injection_vector(tmp_path):
     run_root = tmp_path / "runs"
     run_dir = run_root / case.key
     run_dir.mkdir(parents=True)
+    _record_run(run_dir, case, "flow 2026.10")
     shutil.copy(FIXTURES / "wf_bl1d_sample.RSM", run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM")
 
     artifact = json.loads(
@@ -159,6 +198,7 @@ def test_build_artifact_parses_well_scoped_vectors_for_spe1(tmp_path):
     run_root = tmp_path / "runs"
     run_dir = run_root / case.key
     run_dir.mkdir(parents=True)
+    _record_run(run_dir, case, "flow 2026.10")
     shutil.copy(FIXTURES / "spe1_gas_injection_sample.RSM", run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM")
 
     output = build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=run_root)
@@ -193,6 +233,7 @@ def test_build_artifact_reports_error_status_on_malformed_summary(tmp_path):
     run_root = tmp_path / "runs"
     run_dir = run_root / case.key
     run_dir.mkdir(parents=True)
+    _record_run(run_dir, case, "flow 2026.10")
     (run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM").write_text("not a real summary file", encoding="utf-8")
 
     output = build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=run_root)
@@ -275,6 +316,7 @@ def test_the_cli_exits_nonzero_when_an_artifact_fails(tmp_path, monkeypatch):
     case = _wf_bl1d_fixture_case()
     run_dir = tmp_path / "runs" / case.key
     run_dir.mkdir(parents=True)
+    _record_run(run_dir, case, "flow 2026.10")
     (run_dir / "WF_BL1D.RSM").write_text("not a summary", encoding="utf-8")
     monkeypatch.setitem(cli.CASES, case.key, case)
 
@@ -295,3 +337,213 @@ def test_build_artifact_records_provenance(tmp_path):
     assert provenance["deckSource"] == "tools/opm_flow/opm_flow_tool/cases.py"
     assert "build-artifacts wf_bl1d" in provenance["replay"]
     assert "AGPL-3.0" in provenance["origin"]
+
+
+class _FakeFlow:
+    """Stands in for `flow`: answers `--version`, and writes `files` into the run's output dir."""
+
+    def __init__(self, version="flow 2026.10", version_rc=0, files=None, fail=False):
+        self.version, self.version_rc, self.files, self.fail = version, version_rc, files or {}, fail
+        self.runs = 0
+
+    def __call__(self, argv, **kwargs):
+        if argv[1:] == ["--version"]:
+            return subprocess.CompletedProcess(argv, self.version_rc, stdout=self.version, stderr="")
+        self.runs += 1
+        out = Path(next(a for a in argv if a.startswith("--output-dir=")).split("=", 1)[1])
+        for name, text in self.files.items():
+            (out / name).write_text(text, encoding="utf-8")
+        if self.fail:
+            raise subprocess.CalledProcessError(1, argv)
+        return subprocess.CompletedProcess(argv, 0)
+
+
+def _use_fake_flow(monkeypatch, fake):
+    monkeypatch.setattr(artifacts.shutil, "which", lambda name: "/usr/bin/flow")
+    monkeypatch.setattr(artifacts.subprocess, "run", fake)
+
+
+def test_a_rerun_never_publishes_a_summary_an_earlier_run_left(tmp_path, monkeypatch):
+    # #166 review: a deck that stops asking for RUNSUM produces no .RSM. Reusing the run directory
+    # published the previous deck's curves under the new deck's hash.
+    case = _wf_bl1d_fixture_case()
+    rsm = f"{case.deck_name.removesuffix('.DATA')}.RSM"
+    run_root = tmp_path / "runs"
+    _use_fake_flow(monkeypatch, _FakeFlow(files={rsm: (FIXTURES / "wf_bl1d_sample.RSM").read_text()}))
+    run_flow(case, run_root)
+    first = json.loads(build_artifact(case, artifact_dir=tmp_path / "a", run_root=run_root).read_text())
+    assert first["status"] == "parsed"
+
+    edited = dataclasses.replace(case, deck=case.deck.replace("RUNSUM", "").replace("SEPARATE", ""))
+    _use_fake_flow(monkeypatch, _FakeFlow(files={}))
+    run_flow(edited, run_root)
+    second = json.loads(build_artifact(edited, artifact_dir=tmp_path / "a", run_root=run_root).read_text())
+
+    assert not (run_root / case.key / rsm).exists()
+    assert second["status"] == "flow-run"
+    assert second["series"] == []
+    assert second["deckHash"] == deck_hash(edited.deck)
+
+
+def test_a_failed_run_keeps_the_previous_run_and_publishes_nothing_new(tmp_path, monkeypatch):
+    case = _wf_bl1d_fixture_case()
+    rsm = f"{case.deck_name.removesuffix('.DATA')}.RSM"
+    run_root = tmp_path / "runs"
+    _use_fake_flow(monkeypatch, _FakeFlow(files={rsm: (FIXTURES / "wf_bl1d_sample.RSM").read_text()}))
+    run_flow(case, run_root)
+    before = (run_root / case.key / rsm).read_text()
+
+    edited = dataclasses.replace(case, deck=case.deck + "\n-- edited\n")
+    _use_fake_flow(monkeypatch, _FakeFlow(files={rsm: "half-written\n"}, fail=True))
+    with pytest.raises(subprocess.CalledProcessError):
+        run_flow(edited, run_root)
+
+    assert (run_root / case.key / rsm).read_text() == before
+    assert sorted(p.name for p in run_root.iterdir() if p.is_dir()) == [case.key]
+    with pytest.raises(RuntimeError, match="not wf_bl1d's current deck"):
+        build_artifact(edited, artifact_dir=tmp_path / "a", run_root=run_root)
+
+
+def test_build_artifact_refuses_a_run_of_another_deck(tmp_path):
+    case = _wf_bl1d_fixture_case()
+    run_dir = tmp_path / "runs" / case.key
+    run_dir.mkdir(parents=True)
+    _record_run(run_dir, dataclasses.replace(case, deck=case.deck + "\n-- other\n"), "flow 2026.10")
+
+    with pytest.raises(RuntimeError, match="current deck"):
+        build_artifact(case, artifact_dir=tmp_path / "a", run_root=tmp_path / "runs")
+
+
+@pytest.mark.parametrize("version, rc", [("Error: unknown option\n", 2), ("", 0)])
+def test_a_flow_that_cannot_report_its_version_records_nothing(tmp_path, monkeypatch, version, rc):
+    case = _wf_bl1d_fixture_case()
+    fake = _FakeFlow(version=version, version_rc=rc)
+    _use_fake_flow(monkeypatch, fake)
+
+    with pytest.raises(RuntimeError, match="flow --version"):
+        run_flow(case, tmp_path / "runs")
+    assert fake.runs == 0
+    assert not (tmp_path / "runs" / case.key).exists()
+    with pytest.raises(RuntimeError, match="flow --version"):
+        build_artifact(case, artifact_dir=tmp_path / "a", run_root=tmp_path / "runs")
+
+
+def test_a_run_with_other_flow_options_is_not_published(tmp_path, monkeypatch):
+    # #166 review: a gravity-off run, then only the case's Flow option changed to gravity on. The
+    # gravity-off curves were published with `--enable-gravity=true` in their provenance.
+    case = dataclasses.replace(_wf_bl1d_fixture_case(), flow_args=("--enable-gravity=false",))
+    rsm = f"{case.deck_name.removesuffix('.DATA')}.RSM"
+    run_root = tmp_path / "runs"
+    _use_fake_flow(monkeypatch, _FakeFlow(files={rsm: (FIXTURES / "wf_bl1d_sample.RSM").read_text()}))
+    run_flow(case, run_root)
+    assert json.loads(build_artifact(case, artifact_dir=tmp_path / "a", run_root=run_root).read_text())["status"] == "parsed"
+
+    gravity_on = dataclasses.replace(case, flow_args=("--enable-gravity=true",))
+    with pytest.raises(RuntimeError, match="was run with Flow options"):
+        build_artifact(gravity_on, artifact_dir=tmp_path / "a", run_root=run_root)
+
+
+def test_flow_reads_the_deck_staged_in_its_own_run_directory(tmp_path, monkeypatch):
+    # #166 review: two overlapping runs of one case shared one input deck path, so the first could
+    # run the second's deck under its own deck hash. Each run now stages its deck privately.
+    case = _wf_bl1d_fixture_case()
+    other = dataclasses.replace(case, deck=case.deck + "\n-- porosity 0.30\n")
+    run_root = tmp_path / "runs"
+    seen = {}
+
+    class Overlapping(_FakeFlow):
+        def __call__(self, argv, **kwargs):
+            if argv[1:] != ["--version"] and "first" not in seen:
+                seen["first"] = True
+                # A second run of the same case starts and finishes while the first is paused just
+                # before Flow opens its deck.
+                run_flow(other, run_root)
+                seen["first_deck"] = Path(argv[1]).read_text(encoding="utf-8")
+                seen["first_deck_dir"] = Path(argv[1]).parent
+                seen["first_out"] = Path(next(a for a in argv if a.startswith("--output-dir=")).split("=", 1)[1])
+            return super().__call__(argv, **kwargs)
+
+    _use_fake_flow(monkeypatch, Overlapping())
+    run_flow(case, run_root)
+
+    assert seen["first_deck"] == case.deck
+    assert seen["first_deck_dir"] == seen["first_out"]
+    record = json.loads((run_root / case.key / RUN_RECORD_FILE).read_text())
+    assert record["deckSha256"] == deck_hash(case.deck)
+
+
+def test_a_rerun_cannot_replace_a_run_while_build_artifacts_reads_it(tmp_path, monkeypatch):
+    # #166 review: build-artifacts validated RUN.json, a rerun of another deck replaced the
+    # directory, and the other deck's curves were published under this deck's hash.
+    case = _wf_bl1d_fixture_case()
+    other = dataclasses.replace(case, deck=case.deck + "\n-- porosity 0.30\n")
+    rsm = f"{case.deck_name.removesuffix('.DATA')}.RSM"
+    sample = (FIXTURES / "wf_bl1d_sample.RSM").read_text()
+
+    class ByDeck(_FakeFlow):
+        """The 0.30 deck writes no summary, so publishing its run shows up as `flow-run`."""
+
+        def __call__(self, argv, **kwargs):
+            if argv[1:] != ["--version"]:
+                self.files = {} if "porosity 0.30" in Path(argv[1]).read_text() else {rsm: sample}
+            return super().__call__(argv, **kwargs)
+
+    run_root = tmp_path / "runs"
+    _use_fake_flow(monkeypatch, ByDeck())
+    run_flow(case, run_root)
+
+    rerun = {}
+    parse = artifacts._build_series
+
+    def paused(c, run_dir):
+        # The record is checked; a rerun of the other deck starts before the summary is parsed.
+        rerun["thread"] = threading.Thread(target=run_flow, args=(other, run_root))
+        rerun["thread"].start()
+        rerun["thread"].join(timeout=0.5)
+        rerun["blocked"] = rerun["thread"].is_alive()
+        return parse(c, run_dir)
+
+    monkeypatch.setattr(artifacts, "_build_series", paused)
+    artifact = json.loads(build_artifact(case, artifact_dir=tmp_path / "a", run_root=run_root).read_text())
+    rerun["thread"].join(timeout=10)
+
+    assert rerun["blocked"]
+    assert artifact["status"] == "parsed"
+    assert artifact["deckHash"] == deck_hash(case.deck)
+    assert json.loads((run_root / case.key / RUN_RECORD_FILE).read_text())["deckSha256"] == deck_hash(other.deck)
+
+
+def test_build_artifacts_during_a_rerun_swap_waits_for_the_new_run(tmp_path, monkeypatch):
+    # #166 review: an identical rerun had removed the old run directory and not yet renamed the
+    # new one in. build-artifacts took that gap for a case never run and overwrote the parsed
+    # artifact with empty deck-ready metadata.
+    case = _wf_bl1d_fixture_case()
+    rsm = f"{case.deck_name.removesuffix('.DATA')}.RSM"
+    run_root = tmp_path / "runs"
+    _use_fake_flow(monkeypatch, _FakeFlow(files={rsm: (FIXTURES / "wf_bl1d_sample.RSM").read_text()}))
+    run_flow(case, run_root)
+
+    gap = {}
+    remove = shutil.rmtree
+
+    def build():
+        path = build_artifact(case, artifact_dir=tmp_path / "a", run_root=run_root)
+        gap["artifact"] = json.loads(path.read_text())
+
+    def rmtree(path, *args, **kwargs):
+        remove(path, *args, **kwargs)
+        if Path(path) == run_root / case.key and "thread" not in gap:
+            # The old run is gone and the new one is not yet in place.
+            gap["thread"] = threading.Thread(target=build)
+            gap["thread"].start()
+            gap["thread"].join(timeout=0.5)
+            gap["blocked"] = gap["thread"].is_alive()
+
+    monkeypatch.setattr(artifacts.shutil, "rmtree", rmtree)
+    run_flow(case, run_root)
+    gap["thread"].join(timeout=10)
+
+    assert gap["blocked"]
+    assert gap["artifact"]["status"] == "parsed"
+    assert gap["artifact"]["series"]
+

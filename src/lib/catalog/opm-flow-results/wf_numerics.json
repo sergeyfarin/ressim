@@ -1,7 +1,7 @@
 {
   "caseKey": "wf_numerics",
   "deckHash": "8af6f288cae45251aea4d3fd0e25c79a669ea49452e6eb519ab35bc9ea9bad9b",
-  "flowVersion": "flow 2026.04",
+  "flowVersion": "flow 2026.10",
   "generatedAt": "1970-01-01T00:00:00+00:00",
   "label": "Numerical Dispersion Column (base grid, 50 cells)",
   "notes": "Series parsed from a real Flow run.",
@@ -13,7 +13,7 @@
     "generator": "tools/opm_flow (opm_flow_tool)",
     "origin": "Deck written in this repository from the ResSim scenario's own parameters; no third-party data. Distributed under the repository licence (AGPL-3.0).",
     "replay": "uv run --directory tools/opm_flow python -m opm_flow_tool.cli run-flow wf_numerics && uv run --directory tools/opm_flow python -m opm_flow_tool.cli build-artifacts wf_numerics",
-    "simulator": "flow 2026.04"
+    "simulator": "flow 2026.10"
   },
   "scenarioKey": "wf_numerics",
   "schemaVersion": 2,

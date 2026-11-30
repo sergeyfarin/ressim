@@ -105,7 +105,8 @@ bash scripts/validate-compositional.sh update-scorecard
 
 A write merges the six compositional cases into the shared file and preserves the black-oil
 cases the current invocation did not measure. The top-level `provenance.cases` names what that
-write measured; each newly measured case also carries its own `measured` block.
+write measured; each newly measured case also carries its own `measured` block. Its `flow` field is
+the black-oil Flow, so a compositional-only write leaves it empty and never runs `flow --version`.
 
 ## Build environment
 

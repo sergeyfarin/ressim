@@ -1,7 +1,7 @@
 {
   "caseKey": "spe1_gas_injection",
   "deckHash": "656d6639878f437f91e75854c40092efe9e57c54dbab48e3c7d6749f04f5531d",
-  "flowVersion": "flow 2026.04",
+  "flowVersion": "flow 2026.10",
   "generatedAt": "1970-01-01T00:00:00+00:00",
   "label": "SPE1 Black-Oil Benchmark",
   "notes": "Series parsed from a real Flow run.",
@@ -13,7 +13,7 @@
     "generator": "tools/opm_flow (opm_flow_tool)",
     "origin": "Model inputs from the published SPE1 comparative solution project (Odeh, A.S., 1981, 'Comparison of Solutions to a Three-Dimensional Black-Oil Reservoir Simulation Problem', JPT 33(1), SPE-9723-PA), converted to METRIC. The deck is written in this repository, not copied from OPM's SPE1CASE1.DATA. Distributed under the repository licence (AGPL-3.0).",
     "replay": "uv run --directory tools/opm_flow python -m opm_flow_tool.cli run-flow spe1_gas_injection && uv run --directory tools/opm_flow python -m opm_flow_tool.cli build-artifacts spe1_gas_injection",
-    "simulator": "flow 2026.04"
+    "simulator": "flow 2026.10"
   },
   "scenarioKey": "spe1_gas_injection",
   "schemaVersion": 2,
