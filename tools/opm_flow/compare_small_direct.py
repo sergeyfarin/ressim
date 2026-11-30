@@ -62,6 +62,8 @@ from pathlib import Path
 
 import numpy as np
 
+from opm_flow_tool.runlock import run_lock
+
 REPO = Path(__file__).resolve().parents[2]
 DECKS = REPO / "opm" / "reference-decks" / "small-direct"
 # Every generated cross-solver deck lives either in the historical small-direct tree or in its
@@ -195,13 +197,33 @@ def run_flow(case: str, out: Path, deck_roots: list[Path] | None = None) -> floa
         )
         wall_ms = (time.perf_counter() - started) * 1e3
         (fresh / "deck.sha").write_text(stamp)
-        if out.exists():
-            shutil.rmtree(out)
-        fresh.rename(out)
+        # Not while a reader is between checking the old run's stamp and reading its output.
+        with run_lock(out, exclusive=True):
+            if out.exists():
+                shutil.rmtree(out)
+            fresh.rename(out)
     except BaseException:
         shutil.rmtree(fresh, ignore_errors=True)
         raise
     return wall_ms
+
+
+def read_flow_run(case: str, out: Path, deck_roots: list[Path] | None = None) -> dict:
+    """Flow's fields, cumulatives and convergence from `out`, all from one run of the case's deck.
+
+    The stamp is checked and every file read under the run's shared lock, so a concurrent rerun
+    (of another deck, or by another Flow) cannot replace the directory between the check and the
+    reads. A stamp that no longer matches means such a rerun already landed; that is an error,
+    not a run to grade (#166).
+    """
+    stamp = flow_stamp(find_deck(case, deck_roots or list(DECK_ROOTS)))
+    with run_lock(out, exclusive=False):
+        stamp_path = out / "deck.sha"
+        if not stamp_path.exists() or stamp_path.read_text() != stamp:
+            raise SystemExit(
+                f"{out}: replaced by a run of another deck or Flow after this one finished; rerun the comparison"
+            )
+        return {"fields": flow_fields(out), "cum": flow_cumulatives(out), "conv": flow_convergence(out)}
 
 
 def flow_convergence(out: Path) -> dict:
@@ -847,7 +869,7 @@ DIAGNOSTIC_FORMATS = {
 def compare_case(case: str, args: argparse.Namespace) -> dict:
     out = args.flow_dir / case
     flow_ms = run_flow(case, out, args.deck_dir)
-    flow = {"fields": flow_fields(out), "cum": flow_cumulatives(out), "conv": flow_convergence(out)}
+    flow = read_flow_run(case, out, args.deck_dir)
     flow["fields"] = checked_fields(flow["fields"], f"{case}/Flow")
     entry: dict = {
         "flow": {"source": "flow", "conv": flow["conv"], "wall_ms": flow_ms, "cum": flow["cum"]},

@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
@@ -398,7 +399,7 @@ def test_a_failed_run_keeps_the_previous_run_and_publishes_nothing_new(tmp_path,
         run_flow(edited, run_root)
 
     assert (run_root / case.key / rsm).read_text() == before
-    assert sorted(p.name for p in run_root.iterdir()) == [case.key]
+    assert sorted(p.name for p in run_root.iterdir() if p.is_dir()) == [case.key]
     with pytest.raises(RuntimeError, match="not wf_bl1d's current deck"):
         build_artifact(edited, artifact_dir=tmp_path / "a", run_root=run_root)
 
@@ -469,3 +470,44 @@ def test_flow_reads_the_deck_staged_in_its_own_run_directory(tmp_path, monkeypat
     assert seen["first_deck_dir"] == seen["first_out"]
     record = json.loads((run_root / case.key / RUN_RECORD_FILE).read_text())
     assert record["deckSha256"] == deck_hash(case.deck)
+
+
+def test_a_rerun_cannot_replace_a_run_while_build_artifacts_reads_it(tmp_path, monkeypatch):
+    # #166 review: build-artifacts validated RUN.json, a rerun of another deck replaced the
+    # directory, and the other deck's curves were published under this deck's hash.
+    case = _wf_bl1d_fixture_case()
+    other = dataclasses.replace(case, deck=case.deck + "\n-- porosity 0.30\n")
+    rsm = f"{case.deck_name.removesuffix('.DATA')}.RSM"
+    sample = (FIXTURES / "wf_bl1d_sample.RSM").read_text()
+
+    class ByDeck(_FakeFlow):
+        """The 0.30 deck writes no summary, so publishing its run shows up as `flow-run`."""
+
+        def __call__(self, argv, **kwargs):
+            if argv[1:] != ["--version"]:
+                self.files = {} if "porosity 0.30" in Path(argv[1]).read_text() else {rsm: sample}
+            return super().__call__(argv, **kwargs)
+
+    run_root = tmp_path / "runs"
+    _use_fake_flow(monkeypatch, ByDeck())
+    run_flow(case, run_root)
+
+    rerun = {}
+    parse = artifacts._build_series
+
+    def paused(c, run_dir):
+        # The record is checked; a rerun of the other deck starts before the summary is parsed.
+        rerun["thread"] = threading.Thread(target=run_flow, args=(other, run_root))
+        rerun["thread"].start()
+        rerun["thread"].join(timeout=0.5)
+        rerun["blocked"] = rerun["thread"].is_alive()
+        return parse(c, run_dir)
+
+    monkeypatch.setattr(artifacts, "_build_series", paused)
+    artifact = json.loads(build_artifact(case, artifact_dir=tmp_path / "a", run_root=run_root).read_text())
+    rerun["thread"].join(timeout=10)
+
+    assert rerun["blocked"]
+    assert artifact["status"] == "parsed"
+    assert artifact["deckHash"] == deck_hash(case.deck)
+    assert json.loads((run_root / case.key / RUN_RECORD_FILE).read_text())["deckSha256"] == deck_hash(other.deck)

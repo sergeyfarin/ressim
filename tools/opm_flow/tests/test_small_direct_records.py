@@ -6,6 +6,7 @@ skip there, like the inventory-accounting tests.
 import json
 import subprocess
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -23,6 +24,7 @@ try:
         merge_scorecard,
         main,
         provenance,
+        read_flow_run,
         run_flow,
         scorecard_metrics,
         spe5_relative_gor,
@@ -37,6 +39,7 @@ except ModuleNotFoundError:
     main = None
     merge_scorecard = None
     provenance = None
+    read_flow_run = None
     scorecard_metrics = None
     spe5_relative_gor = None
 
@@ -731,13 +734,46 @@ class FlowCacheTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_with("flow 2026.10", infostep="modified", fail=True)
         self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "original")
-        self.assertEqual(sorted(p.name for p in self.out.parent.iterdir()), ["case-a"])
+        self.assertEqual(sorted(p.name for p in self.out.parent.iterdir() if p.is_dir()), ["case-a"])
 
         deck.write_text(original)
         wall, calls = self.run_with("flow 2026.10")
         self.assertIsNone(wall)
         self.assertEqual(calls, [])
         self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "original")
+
+    def test_a_rerun_cannot_replace_the_run_while_it_is_read(self):
+        # #166 review: the reader checked the stamp, a rerun of a modified deck replaced the
+        # directory, and the rest of the read came from the other run.
+        self.run_with("flow 2026.10", infostep="original")
+        deck = self.roots[0] / "case-a" / "CASE.DATA"
+        state = {}
+
+        def fields(out):
+            deck.write_text(deck.read_text() + "-- porosity 0.30\n")
+            state["thread"] = threading.Thread(
+                target=self.run_with, args=("flow 2026.10",), kwargs={"infostep": "modified"})
+            state["thread"].start()
+            state["thread"].join(timeout=0.5)
+            state["blocked"] = state["thread"].is_alive()
+            return []
+
+        with patch("compare_small_direct.flow_fields", side_effect=fields), \
+                patch("compare_small_direct.flow_cumulatives", return_value={}), \
+                patch("compare_small_direct.flow_convergence",
+                      side_effect=lambda out: (out / "CASE.INFOSTEP").read_text()):
+            flow = read_flow_run("case-a", self.out, self.roots)
+        state["thread"].join(timeout=10)
+
+        self.assertTrue(state["blocked"])
+        self.assertEqual(flow["conv"], "original")
+        self.assertEqual((self.out / "CASE.INFOSTEP").read_text(), "modified")
+
+    def test_a_run_replaced_before_it_is_read_is_refused(self):
+        self.run_with("flow 2026.10", infostep="original")
+        (self.out / "deck.sha").write_text("another deck\nflow 2026.10\n")
+        with self.assertRaisesRegex(SystemExit, "replaced by a run of another deck"):
+            read_flow_run("case-a", self.out, self.roots)
 
     def test_a_rerun_replaces_the_previous_output_entirely(self):
         self.run_with("flow 2026.04", infostep="old")

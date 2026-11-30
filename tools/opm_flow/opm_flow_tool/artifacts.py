@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .cases import CASES, REPO_ROOT, OpmCase
+from .runlock import run_lock
 from .summary import SummaryData, find_summary_file, parse_rsm
 from .vectors import METRIC_VECTORS, TIME_UNIT, mnemonic_of
 
@@ -84,9 +85,11 @@ def run_flow(case: OpmCase, run_root: Path = DEFAULT_RUN_ROOT) -> Path:
         }
         subprocess.run([flow, str(deck_path), f"--output-dir={fresh}", *args], check=True)
         (fresh / RUN_RECORD_FILE).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-        if output_dir.exists():
-            shutil.rmtree(output_dir)
-        fresh.rename(output_dir)
+        # Not while a reader is between checking the old run's record and parsing its output.
+        with run_lock(output_dir, exclusive=True):
+            if output_dir.exists():
+                shutil.rmtree(output_dir)
+            fresh.rename(output_dir)
     except BaseException:
         shutil.rmtree(fresh, ignore_errors=True)
         raise
@@ -307,8 +310,10 @@ def build_artifact(
 
     run_dir = run_root / case.key
     if run_dir.is_dir():
-        flow = checked_run_flow_version(case, run_dir)
-        series, status, notes, x_axis = _build_series(case, run_dir)
+        # One run from the record check through the parse: a rerun cannot swap in between.
+        with run_lock(run_dir, exclusive=False):
+            flow = checked_run_flow_version(case, run_dir)
+            series, status, notes, x_axis = _build_series(case, run_dir)
     else:
         flow = flow_version()
         series, status, notes, x_axis = (

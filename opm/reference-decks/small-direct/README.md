@@ -845,7 +845,9 @@ failed run leaves the previous one and its stamp intact, and output an earlier d
 never read as the new deck's. `run-flow` stages the deck inside that directory, so an overlapping
 run of the same case cannot swap the deck Flow reads, and its `RUN.json` records the deck's hash and
 the Flow options beside the version. `build-artifacts` refuses a run whose deck or options are not
-the case's current ones. A `flow` on `PATH` whose `flow --version` fails or prints nothing stops a
+the case's current ones. A reader (`build-artifacts`, or the comparator reading a cached run) checks
+the record and reads the output under a shared per-case lock, and a rerun swaps its directory in
+only under that lock exclusively, so no reader can validate one run and consume another. A `flow` on `PATH` whose `flow --version` fails or prints nothing stops a
 Flow run or a black-oil scorecard write before anything is recorded; a compositional-only write
 never asks it and records no Flow.
 
