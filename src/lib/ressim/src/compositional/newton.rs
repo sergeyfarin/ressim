@@ -397,6 +397,26 @@ pub(super) fn step_direction(
     Ok(out)
 }
 
+/// The cell direction the step takes, and the BHP corrections that go with it.
+///
+/// A rate-controlled well's BHP correction is recovered from its eliminated constraint row,
+/// `(-r - J_wc dx) / a`, so it must be recovered from the `dx` the step takes: the one
+/// [`step_direction`] returns, not the solved one. Recovering it from the solved direction would
+/// pair a BHP correction with a cell correction that does not satisfy its constraint, and the step
+/// bound would combine the two. When `step_direction` changes nothing, both are the same bits.
+pub(super) fn step_updates(
+    layout: &CompositionalLayout,
+    state: &CompositionalState,
+    assembled: &AssemblyResult,
+    solved: &[f64],
+) -> Result<(Vec<f64>, Vec<f64>), NewtonError> {
+    let direction = step_direction(layout, state, solved)?;
+    let bhp_updates = assembled
+        .recover_well_updates(&direction)
+        .map_err(NewtonError::Assembly)?;
+    Ok((direction, bhp_updates))
+}
+
 /// The column of a primary the state carries, or a named inadmissibility when the layout has none.
 fn column(
     layout: &CompositionalLayout,
@@ -959,13 +979,8 @@ pub(crate) fn solve_newton_observed(
             Ok(x) => x,
             Err(e) => return (Err(NewtonError::Linear(e)), report),
         };
-        let bhp_updates = match assembled.recover_well_updates(&rhs) {
-            Ok(u) => u,
-            Err(e) => return (Err(NewtonError::Assembly(e)), report),
-        };
-
-        let rhs = match step_direction(problem.layout, &current, &rhs) {
-            Ok(d) => d,
+        let (rhs, bhp_updates) = match step_updates(problem.layout, &current, &assembled, &rhs) {
+            Ok(updates) => updates,
             Err(e) => return (Err(e), report),
         };
         let tau = match fraction_to_boundary(problem.layout, &current, &rhs) {

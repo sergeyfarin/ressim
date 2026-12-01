@@ -908,3 +908,62 @@ fn comp_newton_step_direction_judges_simultaneous_zero_coordinates_on_the_solved
         other => panic!("expected the solved dependent direction to be reported: {other:?}"),
     }
 }
+
+/// #170 review: a rate-controlled well's BHP correction is recovered from its constraint row,
+/// `(-r - J_wc dx) / a`, so it must use the cell direction the step takes after `step_direction`,
+/// not the solved one. Here the solved direction removes `0.5 TOL` from an absent component in the
+/// producing cell; the step zeroes it, and the BHP correction must be the one that goes with the
+/// zeroed direction.
+#[test]
+fn comp_newton_recovers_the_bhp_correction_from_the_projected_direction() {
+    use super::assembly::assemble;
+    use super::layout::CellPrimary;
+    use super::newton::{ZERO_COMPONENT_DIRECTION_TOLERANCE as TOL, step_updates};
+    use super::wells::{CompositionalWell, WellControl};
+    let case = column(pinned::ternary().unwrap(), 1, 150.0, &[0.0, 0.6]);
+    let rock = case.rock();
+    let previous = case.previous();
+    let total: f64 = previous[0].iter().sum();
+    let wells = [CompositionalWell::single(
+        "P",
+        0,
+        1.0,
+        WellControl::MolarRate {
+            target_mol_per_day: -1e-3 * total,
+            bhp_limit_bar: 50.0,
+        },
+    )];
+    let assembled = assemble(
+        &case.spec,
+        &case.layout,
+        &rock,
+        &relperm(),
+        &case.state,
+        &case.faces,
+        &wells,
+        &previous,
+        &case.zero_sources(),
+        1.0,
+    )
+    .unwrap();
+    assert_eq!(
+        assembled.well_eliminations.len(),
+        1,
+        "the well must be rate-controlled"
+    );
+
+    let col = |p| case.layout.cell_unknown(0, p).unwrap();
+    let mut solved = vec![0.0; case.layout.cell_block_size()];
+    solved[col(CellPrimary::Pressure)] = -1.0;
+    solved[col(CellPrimary::Composition(0))] = -0.5 * TOL;
+    solved[col(CellPrimary::Composition(1))] = 1e-3;
+
+    let from_solved = assembled.recover_well_updates(&solved).unwrap();
+    let (direction, bhp) = step_updates(&case.layout, &case.state, &assembled, &solved).unwrap();
+    assert_eq!(direction[col(CellPrimary::Composition(0))], 0.0);
+    assert_eq!(bhp, assembled.recover_well_updates(&direction).unwrap());
+    assert_ne!(
+        bhp, from_solved,
+        "the absent component must enter the constraint row, or this test cannot tell the two apart"
+    );
+}
