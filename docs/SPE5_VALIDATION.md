@@ -216,7 +216,6 @@ Peak change between successive runs: +0.0050, +0.0010, +0.0015; limit 5/6 = 0.83
   identical, wall time aside, to its first post-fix run. The scenario-interval acceptance replay
   ran alongside them on `03e1281b` and is identical to the replay before #159: 1,239 reports, stop
   at 6285.34375 d on water cut 0.8344920492842325, 1,243 steps / 4 failed / 6,263 Newton, 998 s.
-- The 0.5 d runs below used a release build of `66235cdc` with up to seven runs sharing the box.
 
 **Time-step error at the stop.** ResSim and JutulDarcy at a 0.5 d cap, reporting at the same
 interval, to their stops; printed by `spe5_compare.py --shut-in-convergence`. The two simulators
@@ -227,8 +226,8 @@ it does not time the crossing inside it.
 
 | Run | Max dt (d) | Policy checked | Stop day | Firing report (its interval, d) | Stop reason | Water cut at stop | Work | Failed |
 |---|---|---|---|---|---|---|---|---|
-| ResSim interval | interval | each accepted step | 6285.3438 | 1239 (6280.2708, 6285.3438] | watercut | 0.834492 | 1,243 steps / 4 failed / 6,263 Newton, 846 s | no |
-| ResSim 0.5 d | 0.5 | each accepted step | 6280.1979 | 1238 (6275.1979, 6280.2708] | watercut | 0.834137 | 13,622 steps / 19 failed / 66,553 Newton, 9,231 s | no |
+| ResSim interval | interval | each accepted step | 6285.3438 | 1239 (6280.2708, 6285.3438] | watercut | 0.834492 | 1,243 steps / 4 failed / 6,263 Newton, 998 s | no |
+| ResSim 0.5 d | 0.5 | each accepted step | 6280.1979 | 1238 (6275.1979, 6280.2708] | watercut | 0.834137 | 13,617 steps / 0 failed / 66,518 Newton, 9,480 s | no |
 | Jutul interval | interval | each report | 6285.3438 | 1239 (6280.2708, 6285.3438] | watercut | 0.835320 | 1,301 ministeps / 0 failed / 4,211 Newton | no |
 | Jutul 0.5 d | 0.5 | each report | 6280.2708 | 1238 (6275.1979, 6280.2708] | watercut | 0.834615 | 13,618 ministeps / 0 failed / 29,950 Newton | no |
 
@@ -237,13 +236,21 @@ Worst difference over the pair's shared reports through its earlier stop (day of
 | Pair | Through day | producer oil (rel.) | GOR (rel.) | mean p (bar) | PV-weighted p (bar) | water cut (abs.) | Firing report difference |
 |---|---|---|---|---|---|---|---|
 | ResSim 0.5 d vs ResSim interval | 6275.1979 | 6.10% (6275.2) | 7.73% (4986.7) | 0.465 (5331.6) | 0.465 (5331.6) | 0.0151 (5133.8) | -1 |
-| Jutul 0.5 d vs Jutul interval | 6280.2708 | 7.69% (6280.3) | 7.58% (5600.5) | 0.384 (5367.1) | — | 0.013 (5143.9) | -1 |
+| Jutul 0.5 d vs Jutul interval | 6280.2708 | 7.69% (6280.3) | 7.58% (5600.5) | 0.384 (5367.1) | 0.384 (5367.1) | 0.013 (5143.9) | -1 |
 | ResSim interval vs Jutul interval | 6285.3438 | 2.00% (471.8) | 0.86% (1151.6) | 0.173 (126.8) | 0.173 (126.8) | 0.00216 (6219.4) | +0 |
-| ResSim 0.5 d vs Jutul 0.5 d | 6275.1979 | 2.18% (471.8) | 0.89% (1161.7) | 0.182 (126.8) | — | 0.00256 (5630.9) | +0 |
+| ResSim 0.5 d vs Jutul 0.5 d | 6275.1979 | 2.18% (471.8) | 0.89% (1161.7) | 0.182 (126.8) | 0.182 (126.8) | 0.00256 (5630.9) | +0 |
 
-The ResSim interval row is the final-head replay (`7e142f43`). The Jutul 0.5 d run was generated
-by the `66235cdc` generator, before the shut-in mode reported `pv_mean_p_bar`, so its PV-weighted
-column is blank; it is a scratch run, not a committed fixture.
+Both ResSim rows are from scratch on the #159 head: the interval replay on `03e1281b`, the 0.5 d
+run on `38aff217` (engine identical). The Jutul 0.5 d row is a scratch run with the current
+generator, not a committed fixture; it reproduces the earlier `66235cdc` scratch run's stop, water
+cut and work exactly, and now reports `pv_mean_p_bar`.
+
+The ResSim 0.5 d run on `66235cdc` took 13,622 steps with 19 failed attempts and 66,553 Newton
+iterations. On the head it takes 13,617 / 0 / 66,518, with the same stop, the same water cut at
+the stop, and the same worst differences in every pair to the printed digits. Two engine changes
+lie between the builds, #162 (multi-completion rate-well elimination) and #159, and the earlier
+run's log is gone, so which one removed the failed attempts is not established. Neither the stop
+nor any conclusion below moves.
 
 What it says:
 - **The remaining time-step error is 6–8% in rates and one report in the stop.** From the
