@@ -299,11 +299,18 @@ fn starting_well_bhp(
 /// the second kind (any positive `tau` takes the coordinate below zero), so the step must not apply
 /// it either: a trial at `tau * d < 0` is one `commit` rejects, at every `tau` and every `dt`.
 ///
+/// Materiality is judged on the **solved** direction, for every zero coordinate of a cell, before
+/// anything is changed. Zeroing one coordinate's direction moves the dependent one's, and a
+/// direction this function made is not one the solve produced.
+///
+/// Then the cell's zero coordinates are projected together:
+///
 /// - An independent coordinate or `Sw` at zero keeps its zero: that entry becomes `0`.
-/// - The dependent coordinate has no entry; its direction is `-sum(dz)`. When it is at zero and
-///   that sum is a numerically zero positive amount, the cell's positive independent entries are
-///   scaled down together until the sum is zero. Only positive entries shrink, so no entry changes
-///   sign and no bound gets tighter, and the shrink is at most the tolerance in total.
+/// - The dependent coordinate has no entry; its direction is `-sum(dz)`. When it is at zero and,
+///   after the independent entries above are zeroed, that sum is positive, the cell's positive
+///   independent entries are scaled down together until the sum is zero. Only positive entries
+///   shrink, so no entry changes sign and no bound gets tighter. The shrink is the solved dependent
+///   direction plus the zeroed entries, each within the tolerance.
 ///
 /// Every other entry, and every entry of a direction that meets none of these, is returned
 /// unchanged, bit for bit.
@@ -319,42 +326,60 @@ pub(super) fn step_direction(
         let columns = (0..(n - 1))
             .map(|k| column(layout, cell, CellPrimary::Composition(k)))
             .collect::<Result<Vec<_>, _>>()?;
+        let water = if layout.has_water() {
+            Some(column(layout, cell, CellPrimary::WaterSaturation)?)
+        } else {
+            None
+        };
+        let dependent_absent = c.dependent_z() == 0.0;
 
+        // Materiality, on the solved direction only.
+        let material = |direction: f64| direction < -ZERO_COMPONENT_DIRECTION_TOLERANCE;
+        let reported = |component: usize, direction: f64| {
+            Err(NewtonError::NegativeDirectionOnAbsentComponent {
+                cell,
+                component,
+                direction,
+            })
+        };
+        let mut d_dependent = 0.0;
         for (k, &col) in columns.iter().enumerate() {
-            let dz = out[col];
-            if c.independent_z()[k] == 0.0 && dz < 0.0 {
-                if dz.abs() > ZERO_COMPONENT_DIRECTION_TOLERANCE {
-                    return Err(NewtonError::NegativeDirectionOnAbsentComponent {
-                        cell,
-                        component: k,
-                        direction: dz,
-                    });
-                }
+            let dz = direction[col];
+            d_dependent -= dz;
+            if c.independent_z()[k] == 0.0 && material(dz) {
+                return reported(k, dz);
+            }
+        }
+        if dependent_absent && material(d_dependent) {
+            return reported(n - 1, d_dependent);
+        }
+        if let Some(col) = water
+            && c.water_saturation == 0.0
+            && material(direction[col])
+        {
+            return reported(n, direction[col]);
+        }
+
+        // Projection: every remaining negative direction on a zero coordinate is numerically zero.
+        for (k, &col) in columns.iter().enumerate() {
+            if c.independent_z()[k] == 0.0 && out[col] < 0.0 {
                 out[col] = 0.0;
             }
         }
-
-        if c.dependent_z() == 0.0 {
-            let mut d_dependent = 0.0;
+        if dependent_absent {
+            let mut d_projected = 0.0;
             for &col in &columns {
-                d_dependent -= out[col];
+                d_projected -= out[col];
             }
-            if d_dependent < 0.0 {
-                if d_dependent.abs() > ZERO_COMPONENT_DIRECTION_TOLERANCE {
-                    return Err(NewtonError::NegativeDirectionOnAbsentComponent {
-                        cell,
-                        component: n - 1,
-                        direction: d_dependent,
-                    });
-                }
-                // `sum(dz) = -d_dependent > 0`, so the positive entries sum to at least that and
+            if d_projected < 0.0 {
+                // `sum(dz) = -d_projected > 0`, so the positive entries sum to at least that and
                 // `keep` lies in `[0, 1)`.
                 let positive: f64 = columns
                     .iter()
                     .map(|&col| out[col])
                     .filter(|d| *d > 0.0)
                     .sum();
-                let keep = 1.0 + d_dependent / positive;
+                let keep = 1.0 + d_projected / positive;
                 for &col in &columns {
                     if out[col] > 0.0 {
                         out[col] *= keep;
@@ -362,20 +387,11 @@ pub(super) fn step_direction(
                 }
             }
         }
-
-        if layout.has_water() {
-            let col = column(layout, cell, CellPrimary::WaterSaturation)?;
-            let dsw = out[col];
-            if c.water_saturation == 0.0 && dsw < 0.0 {
-                if dsw.abs() > ZERO_COMPONENT_DIRECTION_TOLERANCE {
-                    return Err(NewtonError::NegativeDirectionOnAbsentComponent {
-                        cell,
-                        component: n,
-                        direction: dsw,
-                    });
-                }
-                out[col] = 0.0;
-            }
+        if let Some(col) = water
+            && c.water_saturation == 0.0
+            && out[col] < 0.0
+        {
+            out[col] = 0.0;
         }
     }
     Ok(out)

@@ -862,3 +862,49 @@ fn comp_newton_line_search_backtracks_across_the_switch() {
         report.iterations, report.step_scale_history
     );
 }
+
+/// #170 review: when an independent coordinate and the dependent one are both at zero, each is
+/// judged on the **solved** direction. Zeroing the independent entry first moves the dependent
+/// direction, from `-7.5e-13` to `-1.5e-12` here, and judging that would report a direction the solve
+/// never produced. Both are projected together instead, and the trial keeps both zeros. A dependent
+/// direction that is material as solved is still reported, with the solved value.
+#[test]
+fn comp_newton_step_direction_judges_simultaneous_zero_coordinates_on_the_solved_direction() {
+    use super::newton::{
+        NewtonError, ZERO_COMPONENT_DIRECTION_TOLERANCE as TOL, apply_step, fraction_to_boundary,
+        step_direction,
+    };
+    let layout = CompositionalLayout::new(3, 1, 0, 0).unwrap();
+    let state = CompositionalState::new(
+        &layout,
+        vec![CompositionalCellState::new(150.0, vec![0.0, 1.0]).unwrap()],
+    )
+    .unwrap();
+    assert_eq!(state.cell(0).dependent_z(), 0.0);
+
+    // Solved: z_0 by -0.75 TOL, the dependent by -(-0.75 + 1.5) TOL = -0.75 TOL. Both sub-tolerance.
+    let solved = vec![-1.0, -0.75 * TOL, 1.5 * TOL];
+    let stepped = step_direction(&layout, &state, &solved)
+        .unwrap_or_else(|e| panic!("both directions are within the tolerance as solved: {e}"));
+    assert_eq!(stepped, vec![-1.0, 0.0, 0.0]);
+    let tau = fraction_to_boundary(&layout, &state, &stepped).unwrap();
+    let accepted = apply_step(&layout, &state, &stepped, tau)
+        .commit()
+        .expect("the projected trial commits");
+    assert_eq!(accepted.cell(0).independent_z(), &[0.0, 1.0]);
+    assert_eq!(accepted.cell(0).dependent_z(), 0.0);
+
+    // Material as solved: the dependent direction is -1.1 TOL.
+    let solved = vec![-1.0, -0.5 * TOL, 1.6 * TOL];
+    match step_direction(&layout, &state, &solved) {
+        Err(NewtonError::NegativeDirectionOnAbsentComponent {
+            component,
+            direction,
+            ..
+        }) => {
+            assert_eq!(component, 2);
+            assert_eq!(direction, -(solved[1] + solved[2]));
+        }
+        other => panic!("expected the solved dependent direction to be reported: {other:?}"),
+    }
+}
