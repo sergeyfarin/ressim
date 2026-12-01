@@ -181,15 +181,15 @@ native one exactly. It ran on `49a0edc5` and again on `7e142f43` with `SPE5_NATI
 with the same result both times. This is one case, not the parity matrix #156 asks for.
 
 **The crossing is physical and refines above the limit.** From scratch, fixed caps, the policy
-recorded but not stopping (`SPE5_SHUT_IN_STOP=0`), through 6391.875 d; printed by
-`spe5_compare.py --shut-in-peaks`:
+recorded but not stopping (`SPE5_SHUT_IN_STOP=0`), through 6391.875 d, on the committed head
+`03e1281b` (with the #159 fix); printed by `spe5_compare.py --shut-in-peaks`:
 
 | Run | Max dt (d) | Peak water cut | Day | First firing step | Reached day | Work | Failed |
 |---|---|---|---|---|---|---|---|
-| ResSim | 5 | 0.871339 | 6325.9271 | 6285.2708 (watercut) | 6391.8750 | 2,520 steps / 5 failed, 2,211 s | no |
-| ResSim | 2.5 | 0.876334 | 6331.0000 | 6282.7708 (watercut) | 6391.8750 | 3,781 steps / 3 failed, 2,421 s | no |
-| ResSim | 2 | 0.877382 | 6331.0000 | 6282.2708 (watercut) | 6391.8750 | 3,781 steps / 1 failed, 2,889 s | no |
-| ResSim | 1 | 0.878907 | 6333.0000 | 6281.2708 (watercut) | 6391.8750 | 7,560 steps / 2 failed, 5,814 s | no |
+| ResSim | 5 | 0.871339 | 6325.9271 | 6285.2708 (watercut) | 6391.8750 | 2,520 steps / 5 failed, 1,961 s | no |
+| ResSim | 2.5 | 0.876334 | 6331.0000 | 6282.7708 (watercut) | 6391.8750 | 3,781 steps / 3 failed, 2,821 s | no |
+| ResSim | 2 | 0.877382 | 6331.0000 | 6282.2708 (watercut) | 6391.8750 | 3,781 steps / 1 failed, 2,840 s | no |
+| ResSim | 1 | 0.878907 | 6333.0000 | 6281.2708 (watercut) | 6391.8750 | 7,560 steps / 2 failed, 5,558 s | no |
 
 Peak change between successive runs: +0.0050, +0.0010, +0.0015; limit 5/6 = 0.833333
 
@@ -206,14 +206,17 @@ Peak change between successive runs: +0.0050, +0.0010, +0.0015; limit 5/6 = 0.83
   Newton updates of about 1e-17 to C3 and C6 rounded each by one ulp, so the trial's `1 - Σz` was
   −2.2e-16. That was an engine defect independent of this case's timing, fixed in
   [#159](https://github.com/sergeyfarin/ressim/issues/159): `1 - Σz` within the roundoff of
-  forming it reads as zero. The row is the rerun with that fix (a release build of the engine
-  committed in `dc7904a7`, built before that commit's comment-only edits): its 862 reports before the old failure are identical to the failing run's, and it
-  reaches 6391.875 d with 3 failed attempts in all. The 2 d run, which stood in for it before
-  #159, is kept. The scenario interval is bit-identical with the fix (same 1,239 reports, stop at
-  6285.34375 d, water cut 0.8344920492842325).
-- These runs (except the 2.5 d rerun) and the 0.5 d runs below used a release build of `66235cdc` (engine identical to
-  `master` at `612dc78a`) with up to seven runs sharing an eight-core box, so wall times are
-  indicative only.
+  forming it reads as zero. With the fix its 862 reports before the old failure are identical to
+  the failing run's, and it reaches 6391.875 d with 3 failed attempts in all. The 2 d run, which
+  stood in for it before #159, is kept.
+- **All four rows were rerun from scratch on `03e1281b`**, five release runs in parallel on an
+  eight-core box (wall times indicative only). The 5 d, 2 d and 1 d rows reproduce their earlier
+  runs on `66235cdc` (engine identical to `master` at `612dc78a`, before #159) in every column but
+  wall time: none of those runs reached a state the #159 band admits. The 2.5 d record is
+  identical, wall time aside, to its first post-fix run. The scenario-interval acceptance replay
+  ran alongside them on `03e1281b` and is identical to the replay before #159: 1,239 reports, stop
+  at 6285.34375 d on water cut 0.8344920492842325, 1,243 steps / 4 failed / 6,263 Newton, 998 s.
+- The 0.5 d runs below used a release build of `66235cdc` with up to seven runs sharing the box.
 
 **Time-step error at the stop.** ResSim and JutulDarcy at a 0.5 d cap, reporting at the same
 interval, to their stops; printed by `spe5_compare.py --shut-in-convergence`. The two simulators
