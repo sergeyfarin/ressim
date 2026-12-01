@@ -30,6 +30,12 @@
 //! Nothing is clamped or renormalized after the step. That is the same requirement stated
 //! differently: clamping one coordinate of a computed direction produces a step nobody solved for.
 //!
+//! The one reading at roundoff (#159): when the independent coordinates sum to one, the dependent
+//! component is absent, and a step that is analytically zero for it can still round the large
+//! independent coordinates so their sum lands an ulp above one. `1 - sum` within that roundoff
+//! band reads as zero (see `CompositionalCellState::dependent_z`). The step and the stored
+//! coordinates are untouched; only the derived value reads the roundoff as absence.
+//!
 //! # Water saturation (V1b, #46)
 //!
 //! With water, `Sw` is bounded the same way: it may not go negative, and it may not reach one,

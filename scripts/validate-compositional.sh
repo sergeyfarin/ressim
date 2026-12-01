@@ -106,7 +106,7 @@ run_thermo() {
     run_filter comp_domain_      5   # C6 domain sweep, and #75's SPE5 dew-point sweep
     run_filter comp_api_        11   # C13 engine boundary: payload, snapshot, checkpoint
     run_filter comp_layout_     12   # C7 component layout
-    run_filter comp_state_      18   # C7 accepted/trial state, cache, checkpoints
+    run_filter comp_state_      21   # C7 accepted/trial state, cache, checkpoints; #159 dependent roundoff
     run_filter comp_accumulation_ 12  # C8 cell inventory, residual and Jacobian
     run_filter comp_scaling_      7   # C8 row and primary-variable scaling
     run_filter comp_flux_        15   # C9 component face flux
@@ -124,7 +124,7 @@ run_thermo() {
     run_filter comp_oracle_       3   # the oracle convergence census, and the band rule it enforces
     run_filter comp_injection_    1   # surface-rate control on a MIXTURE, against OPM's own flash
     run_filter comp_spe3_        11   # #51/#52/#157: fluid/separator/CVD/1D gates, the authored payload, its datum convention
-    run_filter comp_spe5_         9   # #52: payload, EOS gradient, closed-well equilibrium, seed states, #154 shut-in policy
+    run_filter comp_spe5_        10   # #52: payload, EOS gradient, closed-well equilibrium, seed states, #154 shut-in policy, #159 seed
     run_filter comp_water_       18   # #46: immiscible water, Stone II, FD Jacobian, conservation, JutulDarcy
     run_filter comp_schedule_    11   # #50: WAG, both short boundaries, restore policy, mass ledger and restart; #157 accepted control at a shut-in
     run_filter schedule::tests::  5   # #50/#17: the engine-neutral event envelope, ordering and clock rules

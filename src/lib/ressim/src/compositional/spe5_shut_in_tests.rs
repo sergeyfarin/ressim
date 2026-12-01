@@ -26,13 +26,14 @@
 //! | `SPE5_SHUT_IN_STOP` | `0`: record the first firing step but keep going | `1` |
 //! | `SPE5_LAST_DAY` | stop at this report time if nothing else stops the run first | 7305 |
 //! | `SPE5_PEAK_FROM_DAY` | first day of the window over which the producer water-cut peak is tracked | 6209.25 (the start of year 17) |
+//! | `SPE5_SEED_OUT` | on a failure, write the failing call's starting checkpoint here | none |
 //!
 //! The output carries one report per interval (and, when the stop falls inside an interval, the
 //! stopping step as the last report), the first firing step, the peak water cut over accepted steps
 //! in the window, and the work counts. `tools/jutul/spe5_compare.py --write-shut-in-record` turns
 //! it into the run record `tools/opm_flow/compare_small_direct.py` compares against the matched
 //! sub-monthly JutulDarcy fixture.
-use super::api::{CompositionalCase, Snapshot};
+use super::api::{Checkpoint, CompositionalCase, Snapshot};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -173,6 +174,7 @@ struct Options {
     stop: bool,
     last_day: f64,
     peak_from_day: f64,
+    seed_out: Option<String>,
 }
 
 struct Outcome {
@@ -206,6 +208,9 @@ fn run(options: &Options) -> Outcome {
         let mut remaining = target - case.time_days();
         while remaining > tolerance {
             let request = options.cap.map_or(remaining, |cap| cap.min(remaining));
+            // The failing call's own starting state, not the interval's: a cut step can succeed
+            // and the next call fail on the remainder.
+            let seed: Option<Checkpoint> = options.seed_out.as_ref().map(|_| case.checkpoint());
             let outcome = case.step(request);
             counts.failed_attempts += outcome
                 .attempts
@@ -216,7 +221,11 @@ fn run(options: &Options) -> Outcome {
                     "attempts": outcome.attempts, "failure": format!("{:?}", outcome.failure),
                     "interval_accepted_steps": counts.steps,
                     "interval_failed_attempts": counts.failed_attempts,
+                    "call_request_days": request,
                 }));
+                if let (Some(path), Some(seed)) = (&options.seed_out, &seed) {
+                    write(path, &serde_json::to_value(seed).expect("serialize seed"));
+                }
                 // The failing interval's accepted steps and attempts are work the run did; they
                 // count in the totals although the interval emits no report.
                 accumulate(&mut totals, &counts);
@@ -344,6 +353,7 @@ fn comp_spe5_case1_stops_at_the_published_shut_in() {
         stop: true,
         last_day: HORIZON_DAYS,
         peak_from_day: DEFAULT_PEAK_FROM_DAY,
+        seed_out: None,
     });
     if let Ok(path) = std::env::var("SPE5_SHUT_IN_OUT") {
         write(&path, &outcome.body);
@@ -377,6 +387,22 @@ fn comp_spe5_shut_in_replay_with_options() {
         stop: std::env::var("SPE5_SHUT_IN_STOP").map_or(true, |v| v != "0"),
         last_day: env_or("SPE5_LAST_DAY").unwrap_or(HORIZON_DAYS),
         peak_from_day: env_or("SPE5_PEAK_FROM_DAY").unwrap_or(DEFAULT_PEAK_FROM_DAY),
+        seed_out: std::env::var("SPE5_SEED_OUT").ok(),
     });
     write(&out, &outcome.body);
+}
+
+/// #159: the failing call of the 2.5 d-capped replay, from its own starting state at
+/// 4377.86 d (`stall_4377.json`, written by `comp_spe5_shut_in_replay_with_options` with
+/// `SPE5_SEED_OUT`). Every attempt failed on a one-ulp negative dependent component in the injector
+/// cell, which is roundoff in `1 - sum(z)` and not a negative composition. The call must succeed.
+#[test]
+fn comp_spe5_seed_4377_steps_past_a_one_ulp_dependent_overshoot() {
+    let text =
+        std::fs::read_to_string(spe5_dir().join("stall_4377.json")).expect("read stall_4377.json");
+    let checkpoint: Checkpoint = serde_json::from_str(&text).expect("parse the seed");
+    let mut case = CompositionalCase::restore(&checkpoint).expect("restore the seed");
+    assert_eq!(case.time_days(), 4377.863779703776);
+    let outcome = case.step(0.06330362955759483);
+    assert!(outcome.succeeded(), "{outcome:?}");
 }

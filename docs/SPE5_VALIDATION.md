@@ -181,38 +181,41 @@ native one exactly. It ran on `49a0edc5` and again on `7e142f43` with `SPE5_NATI
 with the same result both times. This is one case, not the parity matrix #156 asks for.
 
 **The crossing is physical and refines above the limit.** From scratch, fixed caps, the policy
-recorded but not stopping (`SPE5_SHUT_IN_STOP=0`), through 6391.875 d; printed by
-`spe5_compare.py --shut-in-peaks`:
+recorded but not stopping (`SPE5_SHUT_IN_STOP=0`), through 6391.875 d, on the committed head
+`03e1281b` (with the #159 fix); printed by `spe5_compare.py --shut-in-peaks`:
 
 | Run | Max dt (d) | Peak water cut | Day | First firing step | Reached day | Work | Failed |
 |---|---|---|---|---|---|---|---|
-| ResSim | 5 | 0.871339 | 6325.9271 | 6285.2708 (watercut) | 6391.8750 | 2,520 steps / 5 failed, 2,211 s | no |
-| ResSim | 2.5 | — | — | none | 4377.8638 | 2,590 steps / 20 failed, 1,366 s | 4377.8638 |
-| ResSim | 2 | 0.877382 | 6331.0000 | 6282.2708 (watercut) | 6391.8750 | 3,781 steps / 1 failed, 2,889 s | no |
-| ResSim | 1 | 0.878907 | 6333.0000 | 6281.2708 (watercut) | 6391.8750 | 7,560 steps / 2 failed, 5,814 s | no |
+| ResSim | 5 | 0.871339 | 6325.9271 | 6285.2708 (watercut) | 6391.8750 | 2,520 steps / 5 failed, 1,961 s | no |
+| ResSim | 2.5 | 0.876334 | 6331.0000 | 6282.7708 (watercut) | 6391.8750 | 3,781 steps / 3 failed, 2,821 s | no |
+| ResSim | 2 | 0.877382 | 6331.0000 | 6282.2708 (watercut) | 6391.8750 | 3,781 steps / 1 failed, 2,840 s | no |
+| ResSim | 1 | 0.878907 | 6333.0000 | 6281.2708 (watercut) | 6391.8750 | 7,560 steps / 2 failed, 5,558 s | no |
 
-Peak change between successive runs with a peak: +0.0060, +0.0015; limit 5/6 = 0.833333
+Peak change between successive runs: +0.0050, +0.0010, +0.0015; limit 5/6 = 0.833333
 
-- **The peak converges well above `5/6`:** 0.8713 at 5 d, 0.8774 at 2 d, 0.8789 at 1 d. The
-  changes shrink (+0.0060 over 5 → 2 d, +0.0015 over 2 → 1 d), towards roughly 0.880, about 0.046
-  above the limit. On #98's 2026-11-05 path (before #119/#122) the same refinement peaked at
+- **The peak converges well above `5/6`:** 0.8713 at 5 d, 0.8763 at 2.5 d, 0.8774 at 2 d, 0.8789
+  at 1 d. Each halving shrinks the change (+0.0050 over 5 → 2.5 d, +0.0015 over 2 → 1 d), towards
+  roughly 0.880, about 0.046 above the limit. On #98's 2026-11-05 path (before #119/#122) the same refinement peaked at
   0.8405 / 0.8421 / 0.8432, a margin of 0.011; that measurement is superseded by this one, from
   scratch on the current engine.
-- **The first crossing converges too:** 6285.27, 6282.27, 6281.27 d. The scenario-interval stop at
+- **The first crossing converges too:** 6285.27, 6282.77, 6282.27, 6281.27 d. The scenario-interval stop at
   6285.34 d is therefore about 4 d, less than one interval, after the refined crossing. The stop is
   not an artifact of the interval: every refined run crosses, earlier, and keeps rising past it.
-- **The 2.5 d run failed before the window**, at 4377.8638 d: an `Admissibility` failure in the
-  injector cell, where the dependent component (C20, absent from the injection gas) sits at
-  roundoff and the trial state's `1 - Σz` is −2.2e-16. That is an engine defect independent of
-  this case's timing, filed as [#159](https://github.com/sergeyfarin/ressim/issues/159). The 2 d
-  run stands in for it; no 2.5 d number is claimed. Its row is the rerun on `e0e22fee`, which
-  counts the failing interval's work (4 accepted steps, 20 failed attempts, 10 of them in the
-  failing call); the first run's totals left that interval out. The failure is the same: same
-  day, same message, identical last report. The scenario interval and the 5, 2 and 1 d runs
-  did not meet it.
-- These runs and the 0.5 d runs below used a release build of `66235cdc` (engine identical to
-  `master` at `612dc78a`) with up to seven runs sharing an eight-core box, so wall times are
-  indicative only.
+- **The 2.5 d run** first failed at 4377.8638 d, on an `Admissibility` failure in the injector
+  cell: the dependent component (C20, absent from the injection gas) is exactly zero, and adding
+  Newton updates of about 1e-17 to C3 and C6 rounded each by one ulp, so the trial's `1 - Σz` was
+  −2.2e-16. That was an engine defect independent of this case's timing, fixed in
+  [#159](https://github.com/sergeyfarin/ressim/issues/159): `1 - Σz` within the roundoff of
+  forming it reads as zero. With the fix its 862 reports before the old failure are identical to
+  the failing run's, and it reaches 6391.875 d with 3 failed attempts in all. The 2 d run, which
+  stood in for it before #159, is kept.
+- **All four rows were rerun from scratch on `03e1281b`**, five release runs in parallel on an
+  eight-core box (wall times indicative only). The 5 d, 2 d and 1 d rows reproduce their earlier
+  runs on `66235cdc` (engine identical to `master` at `612dc78a`, before #159) in every column but
+  wall time: none of those runs reached a state the #159 band admits. The 2.5 d record is
+  identical, wall time aside, to its first post-fix run. The scenario-interval acceptance replay
+  ran alongside them on `03e1281b` and is identical to the replay before #159: 1,239 reports, stop
+  at 6285.34375 d on water cut 0.8344920492842325, 1,243 steps / 4 failed / 6,263 Newton, 998 s.
 
 **Time-step error at the stop.** ResSim and JutulDarcy at a 0.5 d cap, reporting at the same
 interval, to their stops; printed by `spe5_compare.py --shut-in-convergence`. The two simulators
@@ -223,8 +226,8 @@ it does not time the crossing inside it.
 
 | Run | Max dt (d) | Policy checked | Stop day | Firing report (its interval, d) | Stop reason | Water cut at stop | Work | Failed |
 |---|---|---|---|---|---|---|---|---|
-| ResSim interval | interval | each accepted step | 6285.3438 | 1239 (6280.2708, 6285.3438] | watercut | 0.834492 | 1,243 steps / 4 failed / 6,263 Newton, 846 s | no |
-| ResSim 0.5 d | 0.5 | each accepted step | 6280.1979 | 1238 (6275.1979, 6280.2708] | watercut | 0.834137 | 13,622 steps / 19 failed / 66,553 Newton, 9,231 s | no |
+| ResSim interval | interval | each accepted step | 6285.3438 | 1239 (6280.2708, 6285.3438] | watercut | 0.834492 | 1,243 steps / 4 failed / 6,263 Newton, 998 s | no |
+| ResSim 0.5 d | 0.5 | each accepted step | 6280.1979 | 1238 (6275.1979, 6280.2708] | watercut | 0.834137 | 13,617 steps / 0 failed / 66,518 Newton, 9,480 s | no |
 | Jutul interval | interval | each report | 6285.3438 | 1239 (6280.2708, 6285.3438] | watercut | 0.835320 | 1,301 ministeps / 0 failed / 4,211 Newton | no |
 | Jutul 0.5 d | 0.5 | each report | 6280.2708 | 1238 (6275.1979, 6280.2708] | watercut | 0.834615 | 13,618 ministeps / 0 failed / 29,950 Newton | no |
 
@@ -233,13 +236,21 @@ Worst difference over the pair's shared reports through its earlier stop (day of
 | Pair | Through day | producer oil (rel.) | GOR (rel.) | mean p (bar) | PV-weighted p (bar) | water cut (abs.) | Firing report difference |
 |---|---|---|---|---|---|---|---|
 | ResSim 0.5 d vs ResSim interval | 6275.1979 | 6.10% (6275.2) | 7.73% (4986.7) | 0.465 (5331.6) | 0.465 (5331.6) | 0.0151 (5133.8) | -1 |
-| Jutul 0.5 d vs Jutul interval | 6280.2708 | 7.69% (6280.3) | 7.58% (5600.5) | 0.384 (5367.1) | — | 0.013 (5143.9) | -1 |
+| Jutul 0.5 d vs Jutul interval | 6280.2708 | 7.69% (6280.3) | 7.58% (5600.5) | 0.384 (5367.1) | 0.384 (5367.1) | 0.013 (5143.9) | -1 |
 | ResSim interval vs Jutul interval | 6285.3438 | 2.00% (471.8) | 0.86% (1151.6) | 0.173 (126.8) | 0.173 (126.8) | 0.00216 (6219.4) | +0 |
-| ResSim 0.5 d vs Jutul 0.5 d | 6275.1979 | 2.18% (471.8) | 0.89% (1161.7) | 0.182 (126.8) | — | 0.00256 (5630.9) | +0 |
+| ResSim 0.5 d vs Jutul 0.5 d | 6275.1979 | 2.18% (471.8) | 0.89% (1161.7) | 0.182 (126.8) | 0.182 (126.8) | 0.00256 (5630.9) | +0 |
 
-The ResSim interval row is the final-head replay (`7e142f43`). The Jutul 0.5 d run was generated
-by the `66235cdc` generator, before the shut-in mode reported `pv_mean_p_bar`, so its PV-weighted
-column is blank; it is a scratch run, not a committed fixture.
+Both ResSim rows are from scratch on the #159 head: the interval replay on `03e1281b`, the 0.5 d
+run on `38aff217` (engine identical). The Jutul 0.5 d row is a scratch run with the current
+generator, not a committed fixture; it reproduces the earlier `66235cdc` scratch run's stop, water
+cut and work exactly, and now reports `pv_mean_p_bar`.
+
+The ResSim 0.5 d run on `66235cdc` took 13,622 steps with 19 failed attempts and 66,553 Newton
+iterations. On the head it takes 13,617 / 0 / 66,518, with the same stop, the same water cut at
+the stop, and the same worst differences in every pair to the printed digits. Two engine changes
+lie between the builds, #162 (multi-completion rate-well elimination) and #159, and the earlier
+run's log is gone, so which one removed the failed attempts is not established. Neither the stop
+nor any conclusion below moves.
 
 What it says:
 - **The remaining time-step error is 6–8% in rates and one report in the stop.** From the
