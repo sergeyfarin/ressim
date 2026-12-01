@@ -248,17 +248,20 @@ fn comp_newton_step_bound_protects_the_dependent_composition() {
 
     // Whether or not it converges, every state it passed through stayed admissible — which is
     // what `commit` enforces, so a success here is itself the assertion.
-    if let Ok(accepted) = outcome {
-        let c = accepted.cell(0);
-        assert!(
-            c.dependent_z() >= 0.0,
-            "the dependent composition went negative: {}",
-            c.dependent_z()
-        );
-        assert!((c.overall_composition().iter().sum::<f64>() - 1.0).abs() < 1e-12);
-    } else {
-        // A failure must be a typed one, not a panic or a NaN.
-        assert!(!report.residual_history.is_empty());
+    match outcome {
+        Ok(accepted) => {
+            let c = accepted.cell(0);
+            assert!(
+                c.dependent_z() >= 0.0,
+                "the dependent composition went negative: {}",
+                c.dependent_z()
+            );
+            assert!((c.overall_composition().iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        }
+        // A trial `commit` rejected is exactly the failure the bound exists to prevent.
+        Err(NewtonError::State(e)) => panic!("the step bound let a trial leave the simplex: {e}"),
+        // Any other failure must be a typed one, not a panic or a NaN.
+        Err(_) => assert!(!report.residual_history.is_empty()),
     }
 }
 
