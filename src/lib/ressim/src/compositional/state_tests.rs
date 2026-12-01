@@ -131,6 +131,26 @@ fn comp_state_rejects_a_dependent_overshoot_beyond_roundoff() {
     assert_eq!(at_band.dependent_z(), 0.0);
 }
 
+/// Finite coordinates whose sum overflows make both `1 - sum` and the band infinite. The band must
+/// not read that as an absent component: the state is rejected at construction and at commit.
+#[test]
+fn comp_state_rejects_independent_coordinates_whose_sum_overflows() {
+    assert!(matches!(
+        CompositionalCellState::new(150.0, vec![f64::MAX, f64::MAX]),
+        Err(StateError::DependentCompositionNegative { cell: 0, dependent }) if dependent == f64::NEG_INFINITY
+    ));
+
+    let (_, accepted) = ternary_state(2);
+    let mut trial = accepted.begin_trial();
+    trial.cell_mut(1).independent_z_mut()[0] = f64::MAX;
+    trial.cell_mut(1).independent_z_mut()[1] = f64::MAX;
+    assert_eq!(trial.cells()[1].dependent_z(), f64::NEG_INFINITY);
+    assert!(matches!(
+        trial.commit(),
+        Err(StateError::DependentCompositionNegative { cell: 1, .. })
+    ));
+}
+
 #[test]
 fn comp_state_rejects_non_physical_primaries() {
     assert!(matches!(

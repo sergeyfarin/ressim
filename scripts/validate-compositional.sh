@@ -106,7 +106,7 @@ run_thermo() {
     run_filter comp_domain_      5   # C6 domain sweep, and #75's SPE5 dew-point sweep
     run_filter comp_api_        11   # C13 engine boundary: payload, snapshot, checkpoint
     run_filter comp_layout_     12   # C7 component layout
-    run_filter comp_state_      20   # C7 accepted/trial state, cache, checkpoints; #159 dependent roundoff
+    run_filter comp_state_      21   # C7 accepted/trial state, cache, checkpoints; #159 dependent roundoff
     run_filter comp_accumulation_ 12  # C8 cell inventory, residual and Jacobian
     run_filter comp_scaling_      7   # C8 row and primary-variable scaling
     run_filter comp_flux_        15   # C9 component face flux

@@ -185,9 +185,14 @@ impl CompositionalCellState {
     /// one. The stored independent coordinates are never changed; only this derived value reads the
     /// band as zero. Anything further below zero is returned as computed, and `validate`
     /// rejects it.
+    ///
+    /// The band applies only when it is finite. Finite coordinates whose sum overflows give
+    /// `1 - sum = -inf` and an infinite band, and `-inf >= -inf` would otherwise read them as an
+    /// absent component; a finite band implies a finite sum, so such a state stays negative.
     pub fn dependent_z(&self) -> f64 {
         let raw = self.raw_dependent_z();
-        if raw < 0.0 && raw >= -self.dependent_roundoff_band() {
+        let band = self.dependent_roundoff_band();
+        if raw < 0.0 && band.is_finite() && raw >= -band {
             0.0
         } else {
             raw
