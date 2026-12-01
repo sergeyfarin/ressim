@@ -113,7 +113,7 @@ run_thermo() {
     run_filter comp_assembly_     9   # C9 global residual and Jacobian assembly
     run_filter comp_gravity_      9   # C9 gravity subtask
     run_filter comp_relperm_      8   # relative permeability models
-    run_filter comp_newton_      10   # C10 Newton solve and update policy
+    run_filter comp_newton_      16   # C10 Newton solve and update policy; #170 numerically zero direction on a zero coordinate
     run_filter comp_rollback_    10   # C10 timestep lifecycle, retry and commit
     run_filter comp_linear_      11   # C10 block-sparse Jacobian, sparse LU and CPR (#49)
     run_filter comp_well_        36   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern

@@ -797,6 +797,63 @@ impl Run {
     }
 }
 
+/// #170 in a water layout: at exactly `Sw = 0`, a negative water-saturation direction below
+/// `ZERO_COMPONENT_DIRECTION_TOLERANCE` is numerically zero and must not take `Sw` below zero.
+/// Producing a `1e-18` share of a water inventory from a cell with none gives that direction from a
+/// residual below the convergence test (the water row is floored at `1e-8` of the cell's moles),
+/// and producing a material share of a hydrocarbon makes Newton take a step. Before #170 this
+/// failed with `State(WaterSaturationOutOfRange)`.
+#[test]
+fn comp_newton_a_sub_tolerance_negative_direction_on_zero_water_saturation_commits() {
+    use super::newton::{NewtonOptions, NewtonProblem, solve_newton};
+    let relperm = water_relperm(linear_equivalent_tables());
+    let grid = column(
+        pinned::ternary().unwrap(),
+        &[150.0],
+        &[0.0],
+        &[0.2, 0.5],
+        false,
+    );
+    let rock = grid.rock();
+    let previous = inventory(&grid, &relperm);
+    assert_eq!(previous[0][3], 0.0, "the cell must hold no water");
+    let hydrocarbons: f64 = previous[0][..3].iter().sum();
+    // The water inventory the same cell would hold at `Sw = 0.5`, as the scale for "a share".
+    let half_full = CompositionalCellState::with_water(150.0, vec![0.2, 0.5], 0.5).unwrap();
+    let water_scale = cell_inventory_with_water(
+        &grid.spec,
+        &rock,
+        relperm.water().map(|w| &w.properties),
+        0,
+        &half_full,
+    )
+    .unwrap()
+    .0
+    .component_moles[3];
+    let sources = vec![vec![-1e-3 * hydrocarbons, 0.0, 0.0, -1e-18 * water_scale]];
+    let problem = NewtonProblem {
+        spec: &grid.spec,
+        layout: &grid.layout,
+        rock,
+        relperm: &relperm,
+        faces: &grid.faces,
+        wells: &[],
+        previous_moles: &previous,
+        sources: &sources,
+        dt_days: 1.0,
+        accepted_well_bhp: None,
+    };
+    let (outcome, report) = solve_newton(&problem, &grid.state, NewtonOptions::default());
+    let accepted =
+        outcome.unwrap_or_else(|e| panic!("sub-tolerance direction failed: {e} ({report:?})"));
+    assert!(report.iterations > 1, "the case must take a step");
+    assert_eq!(
+        accepted.cell(0).water_saturation,
+        0.0,
+        "the absent water must stay exactly absent"
+    );
+}
+
 /// A closed column with gravity and an unstable water column (water above gas) redistributes and
 /// keeps every component, water included, to roundoff.
 #[test]

@@ -29,6 +29,8 @@
 //!
 //! Nothing is clamped or renormalized after the step. That is the same requirement stated
 //! differently: clamping one coordinate of a computed direction produces a step nobody solved for.
+//! The one change to the direction is made before the bound, on a coordinate at exactly zero, and
+//! only to a part the bound already judges numerically zero (see *A component at exactly zero*).
 //!
 //! The one reading at roundoff (#159): when the independent coordinates sum to one, the dependent
 //! component is absent, and a step that is analytically zero for it can still round the large
@@ -49,6 +51,14 @@
 //! because there is nothing there to remove. That case is reported as a named admissibility
 //! failure rather than quietly clamped, because a materially negative direction on an empty
 //! component means the residual for that component was not what it should have been.
+//!
+//! A negative direction no larger than [`ZERO_COMPONENT_DIRECTION_TOLERANCE`] is numerically zero,
+//! and the step treats it as zero (#170): `step_direction` sets it to zero before the bound, so the
+//! bound and the step agree. Applying it instead would land the trial at `tau * d < 0`, which
+//! `commit` rejects whatever `tau` and whatever `dt`. The same holds for `Sw = 0`. For an absent
+//! dependent component the direction is `-sum(dz)`, so the cell's positive independent entries are
+//! scaled down together until that sum is zero; no entry changes sign and no bound gets tighter.
+//! A direction that meets none of these is used bit for bit.
 
 use crate::fluid::specification::FluidSpecification;
 
@@ -280,31 +290,130 @@ fn starting_well_bhp(
     guesses
 }
 
+/// The direction the step takes: the solved one, with each numerically zero negative direction on
+/// an exactly-zero coordinate made exactly zero (#170).
+///
+/// A negative direction on a coordinate at zero is either material, which is reported as
+/// [`NewtonError::NegativeDirectionOnAbsentComponent`], or no larger than
+/// [`ZERO_COMPONENT_DIRECTION_TOLERANCE`], which is numerically zero. The step bound cannot act on
+/// the second kind (any positive `tau` takes the coordinate below zero), so the step must not apply
+/// it either: a trial at `tau * d < 0` is one `commit` rejects, at every `tau` and every `dt`.
+///
+/// - An independent coordinate or `Sw` at zero keeps its zero: that entry becomes `0`.
+/// - The dependent coordinate has no entry; its direction is `-sum(dz)`. When it is at zero and
+///   that sum is a numerically zero positive amount, the cell's positive independent entries are
+///   scaled down together until the sum is zero. Only positive entries shrink, so no entry changes
+///   sign and no bound gets tighter, and the shrink is at most the tolerance in total.
+///
+/// Every other entry, and every entry of a direction that meets none of these, is returned
+/// unchanged, bit for bit.
+pub(super) fn step_direction(
+    layout: &CompositionalLayout,
+    state: &CompositionalState,
+    direction: &[f64],
+) -> Result<Vec<f64>, NewtonError> {
+    let n = layout.component_count();
+    let mut out = direction.to_vec();
+    for cell in 0..layout.cell_count() {
+        let c = state.cell(cell);
+        let columns = (0..(n - 1))
+            .map(|k| column(layout, cell, CellPrimary::Composition(k)))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        for (k, &col) in columns.iter().enumerate() {
+            let dz = out[col];
+            if c.independent_z()[k] == 0.0 && dz < 0.0 {
+                if dz.abs() > ZERO_COMPONENT_DIRECTION_TOLERANCE {
+                    return Err(NewtonError::NegativeDirectionOnAbsentComponent {
+                        cell,
+                        component: k,
+                        direction: dz,
+                    });
+                }
+                out[col] = 0.0;
+            }
+        }
+
+        if c.dependent_z() == 0.0 {
+            let mut d_dependent = 0.0;
+            for &col in &columns {
+                d_dependent -= out[col];
+            }
+            if d_dependent < 0.0 {
+                if d_dependent.abs() > ZERO_COMPONENT_DIRECTION_TOLERANCE {
+                    return Err(NewtonError::NegativeDirectionOnAbsentComponent {
+                        cell,
+                        component: n - 1,
+                        direction: d_dependent,
+                    });
+                }
+                // `sum(dz) = -d_dependent > 0`, so the positive entries sum to at least that and
+                // `keep` lies in `[0, 1)`.
+                let positive: f64 = columns
+                    .iter()
+                    .map(|&col| out[col])
+                    .filter(|d| *d > 0.0)
+                    .sum();
+                let keep = 1.0 + d_dependent / positive;
+                for &col in &columns {
+                    if out[col] > 0.0 {
+                        out[col] *= keep;
+                    }
+                }
+            }
+        }
+
+        if layout.has_water() {
+            let col = column(layout, cell, CellPrimary::WaterSaturation)?;
+            let dsw = out[col];
+            if c.water_saturation == 0.0 && dsw < 0.0 {
+                if dsw.abs() > ZERO_COMPONENT_DIRECTION_TOLERANCE {
+                    return Err(NewtonError::NegativeDirectionOnAbsentComponent {
+                        cell,
+                        component: n,
+                        direction: dsw,
+                    });
+                }
+                out[col] = 0.0;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The column of a primary the state carries, or a named inadmissibility when the layout has none.
+fn column(
+    layout: &CompositionalLayout,
+    cell: usize,
+    primary: CellPrimary,
+) -> Result<usize, NewtonError> {
+    layout
+        .cell_unknown(cell, primary)
+        .map_err(|_| NewtonError::Inadmissible {
+            cell,
+            reason: "the layout has no column for a primary the state carries",
+        })
+}
+
 /// The largest `tau` in `(0, 1]` for which the whole step stays strictly inside the domain.
 ///
-/// Returns `Ok(tau)`, or the offending cell and component when a zero-inventory component is being
-/// driven negative.
-fn fraction_to_boundary(
+/// `direction` is the one [`step_direction`] returned, which has already reported a material
+/// negative direction on a coordinate at zero and zeroed a numerically zero one. A coordinate at
+/// zero is therefore not bounded here: what can remain on it is the dependent direction's roundoff
+/// after that zeroing, and bounding it would collapse `tau` to zero.
+pub(super) fn fraction_to_boundary(
     layout: &CompositionalLayout,
     state: &CompositionalState,
     direction: &[f64],
 ) -> Result<f64, NewtonError> {
     let n = layout.component_count();
     let mut tau = 1.0f64;
-    let column = |cell: usize, primary: CellPrimary| -> Result<usize, NewtonError> {
-        layout
-            .cell_unknown(cell, primary)
-            .map_err(|_| NewtonError::Inadmissible {
-                cell,
-                reason: "the layout has no column for a primary the state carries",
-            })
-    };
 
     for cell in 0..layout.cell_count() {
         let c = state.cell(cell);
 
         // Pressure must stay strictly positive.
-        let dp = direction[column(cell, CellPrimary::Pressure)?];
+        let dp = direction[column(layout, cell, CellPrimary::Pressure)?];
         if dp < 0.0 {
             let limit = -c.pressure_bar / dp;
             tau = tau.min(FRACTION_TO_BOUNDARY * limit);
@@ -314,55 +423,25 @@ fn fraction_to_boundary(
         let mut d_dependent = 0.0;
         for k in 0..(n - 1) {
             let z = c.independent_z()[k];
-            let dz = direction[column(cell, CellPrimary::Composition(k))?];
+            let dz = direction[column(layout, cell, CellPrimary::Composition(k))?];
             d_dependent -= dz;
-
-            if dz >= 0.0 {
-                continue;
+            if dz < 0.0 && z != 0.0 {
+                tau = tau.min(FRACTION_TO_BOUNDARY * (-z / dz));
             }
-            if z == 0.0 {
-                if dz.abs() > ZERO_COMPONENT_DIRECTION_TOLERANCE {
-                    return Err(NewtonError::NegativeDirectionOnAbsentComponent {
-                        cell,
-                        component: k,
-                        direction: dz,
-                    });
-                }
-                continue;
-            }
-            tau = tau.min(FRACTION_TO_BOUNDARY * (-z / dz));
         }
 
         let z_last = c.dependent_z();
-        if d_dependent < 0.0 {
-            if z_last == 0.0 {
-                if d_dependent.abs() > ZERO_COMPONENT_DIRECTION_TOLERANCE {
-                    return Err(NewtonError::NegativeDirectionOnAbsentComponent {
-                        cell,
-                        component: n - 1,
-                        direction: d_dependent,
-                    });
-                }
-            } else {
-                tau = tau.min(FRACTION_TO_BOUNDARY * (-z_last / d_dependent));
-            }
+        if d_dependent < 0.0 && z_last != 0.0 {
+            tau = tau.min(FRACTION_TO_BOUNDARY * (-z_last / d_dependent));
         }
 
         // Water saturation stays in [0, 1): water may not go negative, and the hydrocarbons may
         // not vanish.
         if layout.has_water() {
             let sw = c.water_saturation;
-            let dsw = direction[column(cell, CellPrimary::WaterSaturation)?];
+            let dsw = direction[column(layout, cell, CellPrimary::WaterSaturation)?];
             if dsw < 0.0 {
-                if sw == 0.0 {
-                    if dsw.abs() > ZERO_COMPONENT_DIRECTION_TOLERANCE {
-                        return Err(NewtonError::NegativeDirectionOnAbsentComponent {
-                            cell,
-                            component: n,
-                            direction: dsw,
-                        });
-                    }
-                } else {
+                if sw != 0.0 {
                     tau = tau.min(FRACTION_TO_BOUNDARY * (-sw / dsw));
                 }
             } else if dsw > 0.0 {
@@ -512,7 +591,7 @@ fn line_search(
 }
 
 /// Apply a scaled direction to produce a trial.
-fn apply_step(
+pub(super) fn apply_step(
     layout: &CompositionalLayout,
     state: &CompositionalState,
     direction: &[f64],
@@ -869,6 +948,10 @@ pub(crate) fn solve_newton_observed(
             Err(e) => return (Err(NewtonError::Assembly(e)), report),
         };
 
+        let rhs = match step_direction(problem.layout, &current, &rhs) {
+            Ok(d) => d,
+            Err(e) => return (Err(e), report),
+        };
         let tau = match fraction_to_boundary(problem.layout, &current, &rhs) {
             Ok(t) => t,
             Err(e) => return (Err(e), report),
