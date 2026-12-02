@@ -974,7 +974,7 @@ fn comp_newton_recovers_the_bhp_correction_from_the_projected_direction() {
 #[test]
 fn comp_newton_step_bound_names_the_cell_that_sets_it() {
     use super::layout::CellPrimary;
-    use super::newton::{StepBoundSite, fraction_to_boundary};
+    use super::newton::{CollapsedBoundSite, StepBoundSite, fraction_to_boundary};
     let layout = CompositionalLayout::new(3, 3, 0, 0).unwrap();
     let tiny = f64::from_bits(1);
     let state = CompositionalState::new(
@@ -996,7 +996,10 @@ fn comp_newton_step_bound_names_the_cell_that_sets_it() {
     let bound = fraction_to_boundary(&layout, &state, &direction).unwrap();
     assert_eq!(bound.tau, 0.0);
     assert_eq!(bound.site, Some(StepBoundSite::Cell(2)));
-    let message = NewtonError::StepBoundCollapsed { site: bound.site }.to_string();
+    let message = NewtonError::StepBoundCollapsed {
+        site: Some(CollapsedBoundSite::Cell(2)),
+    }
+    .to_string();
     assert!(message.starts_with("cell 2: "), "{message}");
 
     direction[col(2, CellPrimary::Composition(0))] = 0.0;
@@ -1039,17 +1042,16 @@ fn comp_newton_step_bound_names_the_well_at_the_bhp_search_minimum() {
         well_fraction_to_boundary(&wells, &eliminations, &[200.0, BHP_SEARCH_MIN_BAR], &[-1.0]);
     assert_eq!(bound.tau, 0.0);
     assert_eq!(bound.site, Some(StepBoundSite::Well(1)));
-    let message = NewtonError::StepBoundCollapsed { site: bound.site }.to_string();
-    assert!(message.starts_with("well 1: "), "{message}");
 }
 
 /// #172 (reproduction from the issue): a producer accepted on its 50 bar limit and restarted
 /// rate-controlled at that limit under `WellBhpStart::LastAccepted` gets a first direction that
-/// lowers its BHP, so the well's bound is zero. `solve_newton` reports the well, not cell 0. The
-/// test-only step damping collapses a positive bound that no site set, and names none.
+/// lowers its BHP, so the well's bound is zero. `solve_newton` reports the well by its configured
+/// id, as the other well errors do, not cell 0. The test-only step damping collapses a positive
+/// bound that no site set, and names none.
 #[test]
 fn comp_newton_collapsed_step_bound_names_the_well_at_its_limit() {
-    use super::newton::{StepBoundSite, WellBhpStart, with_step_damping_for_test};
+    use super::newton::{CollapsedBoundSite, WellBhpStart, with_step_damping_for_test};
     use super::wells::{CompositionalWell, WellControl};
     let case = column(pinned::ternary().unwrap(), 1, 100.0, &[0.0, 0.3]);
     let rock = case.rock();
@@ -1057,7 +1059,7 @@ fn comp_newton_collapsed_step_bound_names_the_well_at_its_limit() {
     let sources = case.zero_sources();
     let total: f64 = previous[0].iter().sum();
     let wells = [CompositionalWell::single(
-        "P",
+        "PROD",
         0,
         1.0,
         WellControl::MolarRate {
@@ -1083,12 +1085,14 @@ fn comp_newton_collapsed_step_bound_names_the_well_at_its_limit() {
     };
 
     let (outcome, report) = solve_newton(&problem, &case.state, options);
+    let error = outcome.expect_err("the well's bound collapses on the first iteration");
     assert_eq!(
-        outcome,
-        Err(NewtonError::StepBoundCollapsed {
-            site: Some(StepBoundSite::Well(0)),
-        })
+        error,
+        NewtonError::StepBoundCollapsed {
+            site: Some(CollapsedBoundSite::Well("PROD".into())),
+        }
     );
+    assert!(error.to_string().starts_with("well PROD: "), "{error}");
     assert_eq!(report.step_scale_history, vec![0.0]);
 
     let (outcome, _) = with_step_damping_for_test(0.0, || {

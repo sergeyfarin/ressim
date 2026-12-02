@@ -99,7 +99,7 @@ pub enum NewtonError {
     /// The fraction-to-boundary bound was zero, so no admissible step exists. `site` is the cell
     /// or well whose bound reached zero, or `None` when no domain bound did (only the test-only
     /// step damping can do that).
-    StepBoundCollapsed { site: Option<StepBoundSite> },
+    StepBoundCollapsed { site: Option<CollapsedBoundSite> },
     /// The direction wants to remove material from a component that has none.
     NegativeDirectionOnAbsentComponent {
         cell: usize,
@@ -128,8 +128,8 @@ impl core::fmt::Display for NewtonError {
             }
             Self::StepBoundCollapsed { site } => {
                 match site {
-                    Some(StepBoundSite::Cell(cell)) => write!(f, "cell {cell}: ")?,
-                    Some(StepBoundSite::Well(well)) => write!(f, "well {well}: ")?,
+                    Some(CollapsedBoundSite::Cell(cell)) => write!(f, "cell {cell}: ")?,
+                    Some(CollapsedBoundSite::Well(well)) => write!(f, "well {well}: ")?,
                     None => {}
                 }
                 write!(
@@ -151,9 +151,18 @@ impl core::fmt::Display for NewtonError {
     }
 }
 
+/// Where a collapsed step bound was set, as [`NewtonError::StepBoundCollapsed`] reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CollapsedBoundSite {
+    /// A cell, by its index.
+    Cell(usize),
+    /// A rate-controlled well, by its configured id, as the other well errors name it.
+    Well(String),
+}
+
 /// What set a fraction-to-boundary step bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StepBoundSite {
+pub(super) enum StepBoundSite {
     /// A cell's pressure, composition or water saturation.
     Cell(usize),
     /// A rate-controlled well's BHP, by its index in the well slice.
@@ -1072,7 +1081,14 @@ pub(crate) fn solve_newton_observed(
                 // A bound that is still positive was collapsed by the test-only damping, which
                 // no cell or well set.
                 Err(NewtonError::StepBoundCollapsed {
-                    site: if bound.tau <= 0.0 { bound.site } else { None },
+                    site: (bound.tau <= 0.0).then_some(bound.site).flatten().map(
+                        |site| match site {
+                            StepBoundSite::Cell(cell) => CollapsedBoundSite::Cell(cell),
+                            StepBoundSite::Well(well) => {
+                                CollapsedBoundSite::Well(problem.wells[well].id.clone())
+                            }
+                        },
+                    ),
                 }),
                 report,
             );
