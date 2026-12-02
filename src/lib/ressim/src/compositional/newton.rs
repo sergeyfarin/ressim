@@ -59,6 +59,35 @@
 //! dependent component the direction is `-sum(dz)`, so the cell's positive independent entries are
 //! scaled down together until that sum is zero; no entry changes sign and no bound gets tighter.
 //! A direction that meets none of these is used bit for bit.
+//!
+//! # A rate-controlled well's BHP (#163, #175)
+//!
+//! A rate-controlled well's BHP is a Newton unknown, eliminated from the linear system and
+//! recovered afterwards from its rate row. It has two edges, and they are handled differently
+//! because crossing them means different things.
+//!
+//! **The BHP limit is a change of control.** Past it the well is no longer the rate-controlled
+//! well the Jacobian describes, so the step stops where the BHP reaches the limit, and the BHP
+//! lands **on** it: no [`FRACTION_TO_BOUNDARY`] margin, because the limit is a pressure the well
+//! runs at, not a degenerate state. Stopping 1% short let a well that the linearization kept
+//! pushing outward creep onto its limit, each step 1% of the remaining gap, until the gap rounded
+//! to zero and the bound collapsed (#175). A well already on its limit whose update still points
+//! past it is held there, on BHP control at the limit, and the direction is solved again, so the
+//! cells step with the well as it will run. The next assembly decides the control afresh from
+//! the stepped cells, as it always does.
+//!
+//! **The completions' connection pressures are the edge of the well model, not of the control.**
+//! A producer flows from every completion only below its lowest connection pressure, an injector
+//! into every completion only above its highest. Past that edge a single completion carries no
+//! flow, so the rate row's `d(rate)/d(bhp)` is exactly zero and cannot be eliminated (#163), and a
+//! multi-completion well crossflows, which the well model rejects. Nothing about the cells'
+//! direction is wrong there, only the nonlinear BHP update overshot, so the cells keep their step
+//! and the stepped BHP alone is put [`FRACTION_TO_BOUNDARY`] of the way from where it was to the
+//! edge ([`admissible_rate_bhp`]); the next iteration's linearization corrects it.
+//!
+//! A step whose BHP moves less than 99% of the way to its limit and stays on the flowing side of
+//! every completion is the step it was before #163/#175: the same scale and the same BHP, bit for
+//! bit.
 
 use crate::fluid::specification::FluidSpecification;
 
@@ -66,10 +95,8 @@ use super::assembly::{AssemblyError, AssemblyResult, Face, assemble_with_well_bh
 use super::layout::{CellPrimary, CompositionalLayout};
 use super::linear::{self, LinearFailure, LinearOptions, LinearSolveReport};
 use super::relperm::RelativePermeabilityModel;
-use super::state::{CompositionalState, RockView, StateError, TrialState};
-use super::wells::{
-    BHP_SEARCH_MAX_BAR, BHP_SEARCH_MIN_BAR, CompositionalWell, WellControl, initial_bhp_guesses,
-};
+use super::state::{CompositionalCellState, CompositionalState, RockView, StateError, TrialState};
+use super::wells::{CompositionalWell, WellControl, initial_bhp_guesses, rate_bhp_interval};
 
 /// How close to the domain boundary a step is allowed to land.
 ///
@@ -97,8 +124,8 @@ pub enum NewtonError {
     /// A trial state was inadmissible in a way the step bound cannot fix.
     Inadmissible { cell: usize, reason: &'static str },
     /// The fraction-to-boundary bound was zero, so no admissible step exists. `site` is the cell
-    /// or well whose bound reached zero, or `None` when no domain bound did (only the test-only
-    /// step damping can do that).
+    /// whose bound reached zero, or `None` when no domain bound did (only the test-only step
+    /// damping can do that).
     StepBoundCollapsed { site: Option<CollapsedBoundSite> },
     /// The direction wants to remove material from a component that has none.
     NegativeDirectionOnAbsentComponent {
@@ -127,10 +154,8 @@ impl core::fmt::Display for NewtonError {
                 write!(f, "cell {cell}: trial state is inadmissible: {reason}")
             }
             Self::StepBoundCollapsed { site } => {
-                match site {
-                    Some(CollapsedBoundSite::Cell(cell)) => write!(f, "cell {cell}: ")?,
-                    Some(CollapsedBoundSite::Well(well)) => write!(f, "well {well}: ")?,
-                    None => {}
+                if let Some(CollapsedBoundSite::Cell(cell)) = site {
+                    write!(f, "cell {cell}: ")?;
                 }
                 write!(
                     f,
@@ -156,8 +181,6 @@ impl core::fmt::Display for NewtonError {
 pub enum CollapsedBoundSite {
     /// A cell, by its index.
     Cell(usize),
-    /// A rate-controlled well, by its configured id, as the other well errors name it.
-    Well(String),
 }
 
 /// What set a fraction-to-boundary step bound.
@@ -165,8 +188,6 @@ pub enum CollapsedBoundSite {
 pub(super) enum StepBoundSite {
     /// A cell's pressure, composition or water saturation.
     Cell(usize),
-    /// A rate-controlled well's BHP, by its index in the well slice.
-    Well(usize),
 }
 
 /// A fraction-to-boundary bound and the site that set it.
@@ -561,73 +582,85 @@ pub(super) fn fraction_to_boundary(
     Ok(bound.clamped())
 }
 
-/// The BHP part of the fraction-to-boundary bound, and the well that set it.
+/// Where a rate-controlled well's BHP goes after a Newton step: `stepped`, kept inside the
+/// control's interval and on the flowing side of every completion at the stepped `cells`. `from`
+/// is the BHP the step started at. See *A rate-controlled well's BHP* in the module docs.
 ///
-/// A rate-controlled well's BHP is a Newton unknown, so the step must keep it positive and inside
-/// the same interval the control uses. Clipping at the limit is not a substitute for the control
-/// switch — the next assembly makes that decision from the cell state — but it stops a linear
-/// correction overshooting into a pressure the well could never run at.
-pub(super) fn well_fraction_to_boundary(
-    wells: &[CompositionalWell],
-    eliminations: &[super::assembly::WellElimination],
-    current_bhp: &[f64],
-    direction: &[f64],
-) -> StepBound {
-    let mut bound = StepBound::UNBOUNDED;
-    for (index, elimination) in eliminations.iter().enumerate() {
-        let dbhp = direction[index];
-        if dbhp == 0.0 || !dbhp.is_finite() {
-            continue;
+/// A BHP-controlled or shut-in well, a control with an empty interval (the assembly then holds
+/// the well at its limit) and a non-finite `stepped` are returned unchanged.
+pub(super) fn admissible_rate_bhp(
+    well: &CompositionalWell,
+    cells: &[CompositionalCellState],
+    from: f64,
+    stepped: f64,
+) -> f64 {
+    let Some((target, limit)) = well.control.rate_target_and_limit() else {
+        return stepped;
+    };
+    let (lo, hi) = rate_bhp_interval(target, limit);
+    if !(lo < hi) || !stepped.is_finite() {
+        return stepped;
+    }
+    let bhp = stepped.clamp(lo, hi);
+    let connections = well
+        .completions
+        .iter()
+        .map(|completion| cells[completion.cell].pressure_bar - completion.head_offset_bar);
+    if target > 0.0 {
+        // An injector flows into every completion only above the highest connection pressure.
+        let edge = connections.fold(f64::NEG_INFINITY, f64::max);
+        if bhp > edge {
+            return bhp;
         }
-        let bhp = current_bhp[elimination.well];
-        let well = &wells[elimination.well];
-        let site = StepBoundSite::Well(elimination.well);
-        let (limit, injecting) = match &well.control {
-            WellControl::MolarRate {
-                target_mol_per_day,
-                bhp_limit_bar,
-            } => (*bhp_limit_bar, *target_mol_per_day > 0.0),
-            WellControl::SurfaceRate {
-                target_m3_per_day,
-                bhp_limit_bar,
-                ..
-            } => (*bhp_limit_bar, *target_m3_per_day > 0.0),
-            WellControl::Bhp { .. } => continue,
-            WellControl::ShutIn => continue,
-        };
-
-        // Positivity, and the absolute search interval.
-        if dbhp < 0.0 {
-            bound.limit(
-                FRACTION_TO_BOUNDARY * (bhp - BHP_SEARCH_MIN_BAR) / -dbhp,
-                site,
-            );
+        let anchor = if from > edge { from } else { hi };
+        if anchor > edge {
+            anchor - FRACTION_TO_BOUNDARY * (anchor - edge)
         } else {
-            bound.limit(
-                FRACTION_TO_BOUNDARY * (BHP_SEARCH_MAX_BAR - bhp) / dbhp,
-                site,
-            );
+            hi
         }
-        // The control's limit is the hard end on the direction the well is allowed to move.
-        if injecting && dbhp > 0.0 {
-            bound.limit(FRACTION_TO_BOUNDARY * (limit - bhp) / dbhp, site);
-        } else if !injecting && dbhp < 0.0 {
-            bound.limit(FRACTION_TO_BOUNDARY * (bhp - limit) / -dbhp, site);
+    } else {
+        // A producer draws from every completion only below the lowest connection pressure.
+        let edge = connections.fold(f64::INFINITY, f64::min);
+        if bhp < edge {
+            return bhp;
+        }
+        let anchor = if from < edge { from } else { lo };
+        if anchor < edge {
+            anchor + FRACTION_TO_BOUNDARY * (edge - anchor)
+        } else {
+            lo
         }
     }
-    bound.clamped()
 }
 
-/// The BHPs after a fraction `tau` of the Newton direction.
-fn bhp_after_step(
-    current: &[f64],
+/// The BHPs after a fraction `tau` of the Newton direction, each rate-controlled one put where its
+/// well can run at the stepped `cells` ([`admissible_rate_bhp`]).
+fn stepped_well_bhp(
+    wells: &[CompositionalWell],
     eliminations: &[super::assembly::WellElimination],
+    current: &[f64],
     updates: &[f64],
     tau: f64,
+    cells: &[CompositionalCellState],
 ) -> Vec<f64> {
     let mut bhp = current.to_vec();
     for (index, elimination) in eliminations.iter().enumerate() {
-        bhp[elimination.well] += tau * updates[index];
+        let well = &wells[elimination.well];
+        let from = current[elimination.well];
+        let update = updates[index];
+        // A step that reaches the limit lands on it exactly, not an ulp to either side, so the
+        // next iteration can tell that the well is on it.
+        let stepped = match (
+            limit_step_fraction(well, from, update),
+            well.control.rate_target_and_limit(),
+        ) {
+            (Some(reach), Some((target, limit))) if tau >= reach => {
+                let (lo, hi) = rate_bhp_interval(target, limit);
+                if target > 0.0 { hi } else { lo }
+            }
+            _ => from + tau * update,
+        };
+        bhp[elimination.well] = admissible_rate_bhp(well, cells, from, stepped);
     }
     bhp
 }
@@ -654,11 +687,13 @@ fn line_search(
             .commit()
             .ok()
             .and_then(|state| {
-                let bhp = bhp_after_step(
-                    &assembled.well_bhp,
+                let bhp = stepped_well_bhp(
+                    problem.wells,
                     &assembled.well_eliminations,
+                    &assembled.well_bhp,
                     bhp_updates,
                     tau,
+                    state.cells(),
                 );
                 assemble_at(problem, &state, &bhp).ok().map(|trial| {
                     let norm = trial.scaled_residual_norm(problem.layout);
@@ -1009,69 +1044,60 @@ pub(crate) fn solve_newton_observed(
             return (Ok(current), report);
         }
 
-        // Eliminate the active rate-control BHPs before the linear solve. The reduced system is
-        // still the cell block, so the linear route and CPR see the matrix shape they always did;
-        // the BHP correction is recovered from the same constraint row afterwards.
-        let (mut matrix, mut residual) = match assembled.reduce_well_unknowns() {
-            Ok(system) => system,
-            Err(e) => return (Err(NewtonError::Assembly(e)), report),
+        // Solve for the direction. A rate-controlled well already on its BHP limit whose update
+        // points past it is held at that limit and the direction solved again (#175), until no
+        // such well remains; each pass holds at least one more well, so there are at most as many
+        // passes as wells.
+        let mut held_assembly: Option<AssemblyResult> = None;
+        let mut held = vec![false; problem.wells.len()];
+        let (rhs, bhp_updates, bound) = loop {
+            let system = held_assembly.as_ref().unwrap_or(&assembled);
+            let solved = match solve_direction(problem, &options, system, &mut report) {
+                Ok(solved) => solved,
+                Err(e) => return (Err(e), report),
+            };
+            let (rhs, bhp_updates) = match step_updates(problem.layout, &current, system, &solved) {
+                Ok(updates) => updates,
+                Err(e) => return (Err(e), report),
+            };
+            let on_limit = wells_on_their_limit(
+                problem.wells,
+                &system.well_eliminations,
+                &system.well_bhp,
+                &bhp_updates,
+            );
+            if on_limit.is_empty() {
+                let cell_bound = match fraction_to_boundary(problem.layout, &current, &rhs) {
+                    Ok(bound) => bound,
+                    Err(e) => return (Err(e), report),
+                };
+                // Every well left has room before its limit, so its bound is positive and the
+                // bound can only collapse at a cell.
+                let well_bound = StepBound {
+                    tau: well_limit_bound(
+                        problem.wells,
+                        &system.well_eliminations,
+                        &system.well_bhp,
+                        &bhp_updates,
+                    ),
+                    site: None,
+                };
+                break (rhs, bhp_updates, cell_bound.min(well_bound));
+            }
+            for well in on_limit {
+                held[well] = true;
+            }
+            let held_wells = wells_held_at_limit(problem.wells, &held);
+            let held_problem = NewtonProblem {
+                wells: &held_wells,
+                ..*problem
+            };
+            match assemble_at(&held_problem, &current, &current_bhp) {
+                Ok(system) => held_assembly = Some(system),
+                Err(e) => return (Err(NewtonError::Assembly(e)), report),
+            }
         };
-
-        // Scale the rows before solving. The unscaled system spans many orders of magnitude
-        // between a large component and a trace one, and pivoting on it would select pivots by
-        // inventory rather than by conditioning.
-        let n = problem.layout.cell_block_size();
-        let row_scale: Vec<f64> = assembled
-            .scaling
-            .iter()
-            .flat_map(|s| s.row_scale.iter().copied())
-            .collect();
-        matrix.scale_rows(&row_scale);
-        let rhs: Vec<f64> = residual
-            .drain(..)
-            .zip(&row_scale)
-            .map(|(r, s)| -r / s)
-            .collect();
-        let accumulation_blocks: Vec<Vec<f64>> = assembled
-            .accumulation_blocks
-            .iter()
-            .enumerate()
-            .map(|(cell, block)| {
-                let mut scaled = block.clone();
-                for i in 0..n {
-                    let s = row_scale[cell * n + i];
-                    for entry in &mut scaled[i * n..(i + 1) * n] {
-                        *entry /= s;
-                    }
-                }
-                scaled
-            })
-            .collect();
-
-        let (solved, linear_report) =
-            linear::solve(&options.linear, &matrix, &accumulation_blocks, &rhs);
-        if let Some(p) = linear_report.min_pivot {
-            report.min_pivot = report.min_pivot.min(p);
-        }
-        report.linear_history.push(linear_report);
-        let rhs = match solved {
-            Ok(x) => x,
-            Err(e) => return (Err(NewtonError::Linear(e)), report),
-        };
-        let (rhs, bhp_updates) = match step_updates(problem.layout, &current, &assembled, &rhs) {
-            Ok(updates) => updates,
-            Err(e) => return (Err(e), report),
-        };
-        let cell_bound = match fraction_to_boundary(problem.layout, &current, &rhs) {
-            Ok(bound) => bound,
-            Err(e) => return (Err(e), report),
-        };
-        let bound = cell_bound.min(well_fraction_to_boundary(
-            problem.wells,
-            &assembled.well_eliminations,
-            &assembled.well_bhp,
-            &bhp_updates,
-        ));
+        let system = held_assembly.as_ref().unwrap_or(&assembled);
         let tau_bound = bound.tau * step_damping_for_test();
         // Record the pre-line-search bound first: a failed step must still report the scale it
         // attempted, as it did before the line-search experiment.
@@ -1079,14 +1105,11 @@ pub(crate) fn solve_newton_observed(
         if tau_bound <= 0.0 {
             return (
                 // A bound that is still positive was collapsed by the test-only damping, which
-                // no cell or well set.
+                // no cell set.
                 Err(NewtonError::StepBoundCollapsed {
                     site: (bound.tau <= 0.0).then_some(bound.site).flatten().map(
                         |site| match site {
                             StepBoundSite::Cell(cell) => CollapsedBoundSite::Cell(cell),
-                            StepBoundSite::Well(well) => {
-                                CollapsedBoundSite::Well(problem.wells[well].id.clone())
-                            }
                         },
                     ),
                 }),
@@ -1104,7 +1127,7 @@ pub(crate) fn solve_newton_observed(
                 norm,
                 &rhs,
                 &bhp_updates,
-                &assembled,
+                system,
                 tau_bound,
                 iteration,
                 &mut line_search_trials,
@@ -1132,15 +1155,19 @@ pub(crate) fn solve_newton_observed(
         let (next_state, next_bhp, applied_tau) = match stepped {
             Some(step) => step,
             None => {
-                let next_bhp = bhp_after_step(
-                    &assembled.well_bhp,
-                    &assembled.well_eliminations,
-                    &bhp_updates,
-                    tau_bound,
-                );
                 let trial = apply_step(problem.layout, &current, &rhs, tau_bound);
                 match trial.commit() {
-                    Ok(state) => (state, next_bhp, tau_bound),
+                    Ok(state) => {
+                        let next_bhp = stepped_well_bhp(
+                            problem.wells,
+                            &system.well_eliminations,
+                            &system.well_bhp,
+                            &bhp_updates,
+                            tau_bound,
+                            state.cells(),
+                        );
+                        (state, next_bhp, tau_bound)
+                    }
                     Err(e) => return (Err(NewtonError::State(e)), report),
                 }
             }
@@ -1161,6 +1188,147 @@ pub(crate) fn solve_newton_observed(
         }),
         report,
     )
+}
+
+/// Solve one iteration's reduced, row-scaled linear system for the cell direction, recording the
+/// solve in `report`.
+fn solve_direction(
+    problem: &NewtonProblem<'_>,
+    options: &NewtonOptions,
+    assembled: &AssemblyResult,
+    report: &mut NewtonReport,
+) -> Result<Vec<f64>, NewtonError> {
+    // Eliminate the active rate-control BHPs before the linear solve. The reduced system is
+    // still the cell block, so the linear route and CPR see the matrix shape they always did;
+    // the BHP correction is recovered from the same constraint row afterwards.
+    let (mut matrix, mut residual) = assembled
+        .reduce_well_unknowns()
+        .map_err(NewtonError::Assembly)?;
+
+    // Scale the rows before solving. The unscaled system spans many orders of magnitude
+    // between a large component and a trace one, and pivoting on it would select pivots by
+    // inventory rather than by conditioning.
+    let n = problem.layout.cell_block_size();
+    let row_scale: Vec<f64> = assembled
+        .scaling
+        .iter()
+        .flat_map(|s| s.row_scale.iter().copied())
+        .collect();
+    matrix.scale_rows(&row_scale);
+    let rhs: Vec<f64> = residual
+        .drain(..)
+        .zip(&row_scale)
+        .map(|(r, s)| -r / s)
+        .collect();
+    let accumulation_blocks: Vec<Vec<f64>> = assembled
+        .accumulation_blocks
+        .iter()
+        .enumerate()
+        .map(|(cell, block)| {
+            let mut scaled = block.clone();
+            for i in 0..n {
+                let s = row_scale[cell * n + i];
+                for entry in &mut scaled[i * n..(i + 1) * n] {
+                    *entry /= s;
+                }
+            }
+            scaled
+        })
+        .collect();
+
+    let (solved, linear_report) =
+        linear::solve(&options.linear, &matrix, &accumulation_blocks, &rhs);
+    if let Some(p) = linear_report.min_pivot {
+        report.min_pivot = report.min_pivot.min(p);
+    }
+    report.linear_history.push(linear_report);
+    solved.map_err(NewtonError::Linear)
+}
+
+/// How far along `dbhp` a rate-controlled well's BHP can move before it reaches its control's
+/// limit: the BHP limit itself for a producer moving down or an injector moving up, or `None` when
+/// the well is not rate-controlled, is moving away from its limit, or `dbhp` is not finite. Zero
+/// when the BHP is already on (or past) the limit.
+///
+/// No [`FRACTION_TO_BOUNDARY`] margin: the limit is a pressure the well can run at and the
+/// assembly evaluates there anyway. Stopping short of it let the BHP creep onto it, each step
+/// 1% of the remaining gap, until the gap rounded to zero (#175); a step that reaches the limit
+/// lands on it, and the next iteration holds the well there.
+pub(super) fn limit_step_fraction(well: &CompositionalWell, bhp: f64, dbhp: f64) -> Option<f64> {
+    let (target, limit) = well.control.rate_target_and_limit()?;
+    if !dbhp.is_finite() {
+        return None;
+    }
+    let (lo, hi) = rate_bhp_interval(target, limit);
+    if target > 0.0 && dbhp > 0.0 {
+        Some(((hi - bhp) / dbhp).max(0.0))
+    } else if target <= 0.0 && dbhp < 0.0 {
+        Some(((bhp - lo) / -dbhp).max(0.0))
+    } else {
+        None
+    }
+}
+
+/// The largest step fraction, in `[0, 1]`, that keeps every eliminated well's BHP inside its
+/// limit ([`limit_step_fraction`]).
+fn well_limit_bound(
+    wells: &[CompositionalWell],
+    eliminations: &[super::assembly::WellElimination],
+    current_bhp: &[f64],
+    updates: &[f64],
+) -> f64 {
+    eliminations
+        .iter()
+        .zip(updates)
+        .filter_map(|(elimination, &dbhp)| {
+            limit_step_fraction(
+                &wells[elimination.well],
+                current_bhp[elimination.well],
+                dbhp,
+            )
+        })
+        .fold(1.0, f64::min)
+}
+
+/// The eliminated wells already on their limit whose BHP update points past it: the ones whose
+/// [`limit_step_fraction`] is zero. In well-slice order.
+fn wells_on_their_limit(
+    wells: &[CompositionalWell],
+    eliminations: &[super::assembly::WellElimination],
+    current_bhp: &[f64],
+    updates: &[f64],
+) -> Vec<usize> {
+    eliminations
+        .iter()
+        .zip(updates)
+        .filter(|(elimination, dbhp)| {
+            limit_step_fraction(
+                &wells[elimination.well],
+                current_bhp[elimination.well],
+                **dbhp,
+            ) == Some(0.0)
+        })
+        .map(|(elimination, _)| elimination.well)
+        .collect()
+}
+
+/// `wells`, with each one marked in `held` put on BHP control at its rate control's limit, as the
+/// control evaluation holds a well whose limit binds.
+fn wells_held_at_limit(wells: &[CompositionalWell], held: &[bool]) -> Vec<CompositionalWell> {
+    wells
+        .iter()
+        .zip(held)
+        .map(|(well, &held)| {
+            let mut well = well.clone();
+            if held && let Some((target, limit)) = well.control.rate_target_and_limit() {
+                let (lo, hi) = rate_bhp_interval(target, limit);
+                well.control = WellControl::Bhp {
+                    target_bar: if target > 0.0 { hi } else { lo },
+                };
+            }
+            well
+        })
+        .collect()
 }
 
 #[cfg(test)]
