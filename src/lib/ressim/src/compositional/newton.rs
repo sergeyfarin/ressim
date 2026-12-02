@@ -368,12 +368,7 @@ fn starting_well_bhp(
         && accepted.len() == guesses.len()
     {
         for ((guess, well), last) in guesses.iter_mut().zip(problem.wells).zip(accepted) {
-            let rate_controlled = matches!(
-                well.control,
-                super::wells::WellControl::MolarRate { .. }
-                    | super::wells::WellControl::SurfaceRate { .. }
-            );
-            if rate_controlled && last.is_finite() && *last > 0.0 {
+            if well.control.is_rate() && last.is_finite() && *last > 0.0 {
                 *guess = *last;
             }
         }
