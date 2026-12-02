@@ -484,7 +484,7 @@ fn comp_newton_step_direction_zeroes_a_numerically_zero_direction_on_each_zero_c
         }
     }
 
-    let tau = fraction_to_boundary(&layout, &state, &stepped).unwrap();
+    let tau = fraction_to_boundary(&layout, &state, &stepped).unwrap().tau;
     assert!(
         tau > 0.5,
         "the zeroed entries must not shorten the step: {tau}"
@@ -887,7 +887,7 @@ fn comp_newton_step_direction_judges_simultaneous_zero_coordinates_on_the_solved
     let stepped = step_direction(&layout, &state, &solved)
         .unwrap_or_else(|e| panic!("both directions are within the tolerance as solved: {e}"));
     assert_eq!(stepped, vec![-1.0, 0.0, 0.0]);
-    let tau = fraction_to_boundary(&layout, &state, &stepped).unwrap();
+    let tau = fraction_to_boundary(&layout, &state, &stepped).unwrap().tau;
     let accepted = apply_step(&layout, &state, &stepped, tau)
         .commit()
         .expect("the projected trial commits");
@@ -966,4 +966,133 @@ fn comp_newton_recovers_the_bhp_correction_from_the_projected_direction() {
         bhp, from_solved,
         "the absent component must enter the constraint row, or this test cannot tell the two apart"
     );
+}
+
+/// #172: the step bound reports the cell that set it. Cell 2 holds a subnormal `z_0`, and a
+/// direction of `-1e10` on it underflows `-z / dz` to zero, so cell 2 — not cell 0 — collapses
+/// the bound. With cell 2's direction removed, cell 1's pressure binds a positive bound instead.
+#[test]
+fn comp_newton_step_bound_names_the_cell_that_sets_it() {
+    use super::layout::CellPrimary;
+    use super::newton::{StepBoundSite, fraction_to_boundary};
+    let layout = CompositionalLayout::new(3, 3, 0, 0).unwrap();
+    let tiny = f64::from_bits(1);
+    let state = CompositionalState::new(
+        &layout,
+        vec![
+            CompositionalCellState::new(150.0, vec![0.2, 0.5]).unwrap(),
+            CompositionalCellState::new(150.0, vec![0.2, 0.5]).unwrap(),
+            CompositionalCellState::new(150.0, vec![tiny, 0.5]).unwrap(),
+        ],
+    )
+    .unwrap();
+    let col = |cell, p| layout.cell_unknown(cell, p).unwrap();
+    let mut direction = vec![0.0; layout.cell_count() * layout.cell_block_size()];
+    direction[col(0, CellPrimary::Pressure)] = -1.0;
+    direction[col(1, CellPrimary::Pressure)] = -300.0;
+    direction[col(2, CellPrimary::Composition(0))] = -1e10;
+    direction[col(2, CellPrimary::Composition(1))] = 1e10;
+
+    let bound = fraction_to_boundary(&layout, &state, &direction).unwrap();
+    assert_eq!(bound.tau, 0.0);
+    assert_eq!(bound.site, Some(StepBoundSite::Cell(2)));
+    let message = NewtonError::StepBoundCollapsed { site: bound.site }.to_string();
+    assert!(message.starts_with("cell 2: "), "{message}");
+
+    direction[col(2, CellPrimary::Composition(0))] = 0.0;
+    direction[col(2, CellPrimary::Composition(1))] = 0.0;
+    let bound = fraction_to_boundary(&layout, &state, &direction).unwrap();
+    assert_eq!(bound.tau, 0.99 * 0.5);
+    assert_eq!(bound.site, Some(StepBoundSite::Cell(1)));
+}
+
+/// #172: a rate-controlled well whose BHP sits at `BHP_SEARCH_MIN_BAR` with a negative BHP
+/// direction collapses the bound, and the bound names that well by its index in the well slice —
+/// here 1, behind a BHP-controlled well that has no elimination.
+#[test]
+fn comp_newton_step_bound_names_the_well_at_the_bhp_search_minimum() {
+    use super::assembly::WellElimination;
+    use super::newton::{StepBoundSite, well_fraction_to_boundary};
+    use super::wells::{BHP_SEARCH_MIN_BAR, CompositionalWell, WellControl};
+    let wells = [
+        CompositionalWell::single("I", 0, 1.0, WellControl::Bhp { target_bar: 200.0 }),
+        CompositionalWell::single(
+            "P",
+            0,
+            1.0,
+            WellControl::MolarRate {
+                target_mol_per_day: -1.0,
+                bhp_limit_bar: 0.5 * BHP_SEARCH_MIN_BAR,
+            },
+        ),
+    ];
+    let eliminations = [WellElimination {
+        well: 1,
+        id: "P".into(),
+        residual: 0.0,
+        scale: 1.0,
+        bhp_derivative: 1.0,
+        cell_jacobian: Vec::new(),
+        cell_bhp_column: Vec::new(),
+    }];
+    let bound =
+        well_fraction_to_boundary(&wells, &eliminations, &[200.0, BHP_SEARCH_MIN_BAR], &[-1.0]);
+    assert_eq!(bound.tau, 0.0);
+    assert_eq!(bound.site, Some(StepBoundSite::Well(1)));
+    let message = NewtonError::StepBoundCollapsed { site: bound.site }.to_string();
+    assert!(message.starts_with("well 1: "), "{message}");
+}
+
+/// #172 (reproduction from the issue): a producer accepted on its 50 bar limit and restarted
+/// rate-controlled at that limit under `WellBhpStart::LastAccepted` gets a first direction that
+/// lowers its BHP, so the well's bound is zero. `solve_newton` reports the well, not cell 0. The
+/// test-only step damping collapses a positive bound that no site set, and names none.
+#[test]
+fn comp_newton_collapsed_step_bound_names_the_well_at_its_limit() {
+    use super::newton::{StepBoundSite, WellBhpStart, with_step_damping_for_test};
+    use super::wells::{CompositionalWell, WellControl};
+    let case = column(pinned::ternary().unwrap(), 1, 100.0, &[0.0, 0.3]);
+    let rock = case.rock();
+    let previous = case.previous();
+    let sources = case.zero_sources();
+    let total: f64 = previous[0].iter().sum();
+    let wells = [CompositionalWell::single(
+        "P",
+        0,
+        1.0,
+        WellControl::MolarRate {
+            target_mol_per_day: -0.1 * total,
+            bhp_limit_bar: 50.0,
+        },
+    )];
+    let problem = NewtonProblem {
+        spec: &case.spec,
+        layout: &case.layout,
+        rock,
+        relperm: &relperm(),
+        faces: &case.faces,
+        wells: &wells,
+        previous_moles: &previous,
+        sources: &sources,
+        dt_days: 1.0,
+        accepted_well_bhp: Some(&[50.0]),
+    };
+    let options = NewtonOptions {
+        well_bhp_start: WellBhpStart::LastAccepted,
+        ..NewtonOptions::default()
+    };
+
+    let (outcome, report) = solve_newton(&problem, &case.state, options);
+    assert_eq!(
+        outcome,
+        Err(NewtonError::StepBoundCollapsed {
+            site: Some(StepBoundSite::Well(0)),
+        })
+    );
+    assert_eq!(report.step_scale_history, vec![0.0]);
+
+    let (outcome, _) = with_step_damping_for_test(0.0, || {
+        solve_newton(&problem, &case.state, NewtonOptions::default())
+    });
+    assert_eq!(outcome, Err(NewtonError::StepBoundCollapsed { site: None }));
 }

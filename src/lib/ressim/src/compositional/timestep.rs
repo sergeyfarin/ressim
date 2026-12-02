@@ -119,6 +119,7 @@ fn classify(error: &NewtonError) -> (FailureKind, String) {
         NewtonError::Linear(_) => FailureKind::Linear,
         NewtonError::NotConverged { .. } => FailureKind::Nonlinear,
         NewtonError::Inadmissible { .. }
+        | NewtonError::StepBoundCollapsed { .. }
         | NewtonError::NegativeDirectionOnAbsentComponent { .. }
         | NewtonError::State(_) => FailureKind::Admissibility,
     };
