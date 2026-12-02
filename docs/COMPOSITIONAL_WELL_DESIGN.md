@@ -134,6 +134,47 @@ at capacity flips mode on every Newton iterate. This is stateless, so a retry an
 the same decision from the same state. The switch is per assembly, and `WellResult.on_bhp_limit`
 reports the active mode; a BHP-limited well contributes no rate row and no BHP unknown.
 
+### The BHP update (#163, #175)
+
+The BHP correction recovered from the rate row has two edges, and the Newton step
+(`compositional/newton.rs`, module docs) treats them differently because crossing them means
+different things.
+
+- **The BHP limit is a change of control.** The step stops where the BHP reaches the limit and
+  lands on it exactly. Until #175 the bound kept the BHP 1% short of the limit, as the cells'
+  fraction-to-boundary does. A well that the linearization kept pushing outward then crept onto
+  its limit, each step 1% of the remaining gap, until the gap rounded to zero and the whole step
+  collapsed. A well already on its limit whose update still points past it is now **held there on
+  BHP control and the direction is solved again**, so the cells step with the well as it will
+  run; the next assembly decides the control afresh. An earlier version of the fix clamped the
+  BHP at the limit and kept the cells' step. That step had been solved for a BHP below the limit,
+  so the cells over-produced, and the well cycled between rate and BHP control without
+  converging.
+- **The completions' connection pressures are the edge of the well model.** A producer flows from
+  every completion only below its lowest connection pressure `p_cell − head`, and an injector into
+  every completion only above its highest. Past that edge a single completion carries no flow, so
+  `d(rate)/d(bhp)` is exactly zero and the rate row cannot be eliminated (#163). A
+  multi-completion well crossflows instead, which is rejected. Nothing was bounding the BHP there.
+  The cells' direction is not wrong in this case, only the nonlinear BHP update overshot, so the
+  cells keep their step and the stepped BHP alone is put 99% of the way from where it was to the
+  edge. If it started past the edge too, it is put 99% of the way from the limit.
+
+A one-cell rate-producer sweep (`comp_newton_rate_producer_sweep`; 3 pressures × 3 compositions ×
+4 limits × 3 well indices × 6 targets × 3 timesteps, default start) went from 1,659 to 1,927
+converged solves of 1,944. The 163 singular rate rows and 122 collapsed step bounds are gone, and
+the 17 solves that still fail all failed before. They cycle between rate and BHP control on
+targets of up to half the cell's inventory per day, which only a shorter timestep resolves.
+
+A two-completion producer that cannot meet a small target without crossflow now fails by
+exhausting its Newton iterations instead of failing at the second assembly. With completions
+`head` bar apart, a target smaller than the rate at a drawdown of `head` on the upper completion
+has no solution with both completions drawing. The well model rejects crossflow, so the only
+solution would be the upper completion shut in, which V1 does not model. The step now holds the
+BHP below the lower connection pressure until the iteration budget runs out, where it used to fail
+at once on crossflow or a singular row. Such a case fails either way. A scratch sweep of 270
+two-cell solves found 174 feasible cases, of which 173 converge (140 before), and 96 infeasible
+ones, of which 6 converge once the cell pressures drop and 90 exhaust the budget.
+
 ## Connection law and sign convention
 
 ```text
