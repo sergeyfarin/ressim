@@ -56,6 +56,13 @@ const ENDPOINT_AVERAGE_BAR: f64 = 1000.0 * PSI_TO_BAR;
 /// on #164 too; the rate-well fix took the run down a path that meets #164 earlier, at a state where
 /// the previous engine fails identically (`comp_spe3_seed_2937_reproduces_the_separator_stability_failure`).
 const RECORDED_REACH_DAYS: f64 = 2937.21875;
+/// Where the replay failed on `976e2afa`, before #163/#175. A default run that stops short of it
+/// must stop on #164, the separator stability trial: the lowered [`RECORDED_REACH_DAYS`] floor is
+/// justified by that failure alone, so any other way of stopping early is a regression.
+const PREVIOUS_REACH_DAYS: f64 = 4109.0625;
+/// The #164 failure, as the producer's assembly reports it.
+const SEPARATOR_STABILITY_FAILURE: &str =
+    "well PROD: surface flash failed: stability test failed: LiquidLike trial did not converge";
 /// The injector shuts at year 10 (`comp_spe3_gas_cycling.ts` → `schedule`).
 const CYCLING_END_DAYS: f64 = 3652.5;
 
@@ -475,7 +482,8 @@ fn comp_spe3_datum_pressure_is_the_initial_datum_pressure() {
 /// On `0b7b8b87` it fails at 2937.21875 d, in year 9 of cycling, on the separator stability trial
 /// (#164); before #163/#175 (`976e2afa`) the same failure came at 4109.0625 d, in the blowdown.
 /// Until #164 is fixed the test is a no-regression contract, not a completion check: the run must
-/// get at least [`RECORDED_REACH_DAYS`], close every component balance after every accepted step,
+/// get at least [`RECORDED_REACH_DAYS`] — and, stopping before [`PREVIOUS_REACH_DAYS`], stop on
+/// the #164 separator failure — close every component balance after every accepted step,
 /// and keep the datum pressure above 2500 psia through the ten years of cycling. When #164 lands,
 /// require completion instead. An explicit `SPE3_LAST_DAY`, before or after that day, must
 /// instead reach its own last report with no failure: the recorded-reach floor belongs to the
@@ -511,6 +519,20 @@ fn comp_spe3_full_horizon_replay() {
             outcome.reached_day,
             outcome.failure
         );
+        if outcome.reached_day < PREVIOUS_REACH_DAYS {
+            let message = outcome
+                .failure
+                .as_ref()
+                .and_then(|failure| failure["message"].as_str())
+                .unwrap_or_default();
+            assert!(
+                message.contains(SEPARATOR_STABILITY_FAILURE),
+                "the replay stopped at {:.4} d, before the previous {PREVIOUS_REACH_DAYS} d, on \
+                 something other than #164: {:?}",
+                outcome.reached_day,
+                outcome.failure
+            );
+        }
     }
     assert!(
         outcome.worst_relative_balance < 1e-9,
@@ -548,9 +570,7 @@ fn assert_seed_reproduces_the_separator_stability_failure(
     let failure = outcome.failure.expect("a failure");
     assert_eq!(failure.kind, "Budget");
     assert!(
-        failure.message.contains(
-            "surface flash failed: stability test failed: LiquidLike trial did not converge"
-        ),
+        failure.message.contains(SEPARATOR_STABILITY_FAILURE),
         "{}",
         failure.message
     );
