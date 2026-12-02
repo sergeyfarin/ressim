@@ -1316,6 +1316,66 @@ fn comp_newton_admissible_rate_bhp_keeps_the_well_flowing() {
     assert_eq!(admissible_rate_bhp(&bhp_well, &cells, 50.0, 500.0), 500.0);
 }
 
+/// #163 review: the clipped BHP is judged by the potential the source evaluates,
+/// `p_cell - (bhp + head)`, not by `p_cell - head`. One ulp below a 92 bar edge (100 bar cell,
+/// 8 bar head), `from + 0.99 (edge - from)` rounds back onto the edge, where the potential is zero
+/// and so is `d(rate)/d(bhp)`. The clip must land on a BHP the source sees drawing.
+#[test]
+fn comp_newton_admissible_rate_bhp_flows_at_the_source_potential() {
+    use super::newton::admissible_rate_bhp;
+    use super::wells::{
+        Completion, CompositionalWell, RateMeasure, WellControl, rate_constraint_at_bhp,
+    };
+    let spec = pinned::ternary().unwrap();
+    let cells = [CompositionalCellState::new(100.0, vec![0.2, 0.5]).unwrap()];
+    let well = CompositionalWell {
+        id: "P".into(),
+        completions: vec![Completion {
+            cell: 0,
+            well_index: 1.0,
+            head_offset_bar: 8.0,
+        }],
+        control: WellControl::MolarRate {
+            target_mol_per_day: -1.0,
+            bhp_limit_bar: 40.0,
+        },
+        injection: None,
+    };
+    let from = 92.0f64.next_down();
+    assert!(100.0 - (from + 8.0) > 0.0, "the start draws");
+    let bhp = admissible_rate_bhp(&well, &cells, from, 93.0);
+    assert!(
+        100.0 - (bhp + 8.0) > 0.0,
+        "the clipped BHP {bhp} must draw at the source's potential"
+    );
+    let constraint = rate_constraint_at_bhp(
+        &spec,
+        &relperm(),
+        &well,
+        &cells,
+        bhp,
+        -1.0,
+        RateMeasure::Molar,
+    )
+    .unwrap();
+    assert_ne!(constraint.bhp_derivative, 0.0);
+
+    // The injector mirror: one ulp above a 92 bar edge, stepped to 91 bar.
+    let injector = CompositionalWell {
+        control: WellControl::MolarRate {
+            target_mol_per_day: 1.0,
+            bhp_limit_bar: 150.0,
+        },
+        ..well
+    };
+    let from = 92.0f64.next_up();
+    let bhp = admissible_rate_bhp(&injector, &cells, from, 91.0);
+    assert!(
+        100.0 - (bhp + 8.0) < 0.0,
+        "the clipped BHP {bhp} must inject at the source's potential"
+    );
+}
+
 /// #175: a step that reaches a well's BHP limit is bounded there and lands on it, with no
 /// `FRACTION_TO_BOUNDARY` margin; a BHP on its limit moving away from it is not bounded.
 #[test]

@@ -597,34 +597,53 @@ pub(super) fn admissible_rate_bhp(
         return stepped;
     }
     let bhp = stepped.clamp(lo, hi);
+    let injector = target > 0.0;
+    // Whether the well flows the right way through every completion at `bhp`, judged by the
+    // potential the source term evaluates, `p_cell - (bhp + head)`. Within an ulp or two of the
+    // edge that expression can round to zero where `p_cell - head` does not, and a zero potential
+    // is a zero `d(rate)/d(bhp)`.
+    let flows = |bhp: f64| {
+        well.completions.iter().all(|completion| {
+            let dp = cells[completion.cell].pressure_bar - (bhp + completion.head_offset_bar);
+            if injector { dp < 0.0 } else { dp > 0.0 }
+        })
+    };
     let connections = well
         .completions
         .iter()
         .map(|completion| cells[completion.cell].pressure_bar - completion.head_offset_bar);
-    if target > 0.0 {
+    if injector {
         // An injector flows into every completion only above the highest connection pressure.
         let edge = connections.fold(f64::NEG_INFINITY, f64::max);
-        if bhp > edge {
+        if bhp > edge && flows(bhp) {
             return bhp;
         }
-        let anchor = if from > edge { from } else { hi };
-        if anchor > edge {
-            anchor - FRACTION_TO_BOUNDARY * (anchor - edge)
-        } else {
-            hi
+        let anchor = if from > edge && flows(from) { from } else { hi };
+        if !(anchor > edge) {
+            return hi;
         }
+        // Short of the edge, then back up to the first BHP the source sees injecting.
+        let mut clipped = anchor - FRACTION_TO_BOUNDARY * (anchor - edge);
+        while !flows(clipped) && clipped < anchor {
+            clipped = clipped.next_up();
+        }
+        clipped
     } else {
         // A producer draws from every completion only below the lowest connection pressure.
         let edge = connections.fold(f64::INFINITY, f64::min);
-        if bhp < edge {
+        if bhp < edge && flows(bhp) {
             return bhp;
         }
-        let anchor = if from < edge { from } else { lo };
-        if anchor < edge {
-            anchor + FRACTION_TO_BOUNDARY * (edge - anchor)
-        } else {
-            lo
+        let anchor = if from < edge && flows(from) { from } else { lo };
+        if !(anchor < edge) {
+            return lo;
         }
+        // Short of the edge, then back down to the first BHP the source sees drawing.
+        let mut clipped = anchor + FRACTION_TO_BOUNDARY * (edge - anchor);
+        while !flows(clipped) && clipped > anchor {
+            clipped = clipped.next_down();
+        }
+        clipped
     }
 }
 
