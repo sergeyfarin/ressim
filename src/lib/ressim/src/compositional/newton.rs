@@ -96,6 +96,10 @@ pub enum NewtonError {
     },
     /// A trial state was inadmissible in a way the step bound cannot fix.
     Inadmissible { cell: usize, reason: &'static str },
+    /// The fraction-to-boundary bound was zero, so no admissible step exists. `site` is the cell
+    /// or well whose bound reached zero, or `None` when no domain bound did (only the test-only
+    /// step damping can do that).
+    StepBoundCollapsed { site: Option<CollapsedBoundSite> },
     /// The direction wants to remove material from a component that has none.
     NegativeDirectionOnAbsentComponent {
         cell: usize,
@@ -122,6 +126,17 @@ impl core::fmt::Display for NewtonError {
             Self::Inadmissible { cell, reason } => {
                 write!(f, "cell {cell}: trial state is inadmissible: {reason}")
             }
+            Self::StepBoundCollapsed { site } => {
+                match site {
+                    Some(CollapsedBoundSite::Cell(cell)) => write!(f, "cell {cell}: ")?,
+                    Some(CollapsedBoundSite::Well(well)) => write!(f, "well {well}: ")?,
+                    None => {}
+                }
+                write!(
+                    f,
+                    "the step bound collapsed to zero; no admissible step exists"
+                )
+            }
             Self::NegativeDirectionOnAbsentComponent {
                 cell,
                 component,
@@ -132,6 +147,61 @@ impl core::fmt::Display for NewtonError {
                  {component}, which holds nothing"
             ),
             Self::State(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+/// Where a collapsed step bound was set, as [`NewtonError::StepBoundCollapsed`] reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CollapsedBoundSite {
+    /// A cell, by its index.
+    Cell(usize),
+    /// A rate-controlled well, by its configured id, as the other well errors name it.
+    Well(String),
+}
+
+/// What set a fraction-to-boundary step bound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StepBoundSite {
+    /// A cell's pressure, composition or water saturation.
+    Cell(usize),
+    /// A rate-controlled well's BHP, by its index in the well slice.
+    Well(usize),
+}
+
+/// A fraction-to-boundary bound and the site that set it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct StepBound {
+    /// The largest admissible step fraction, in `[0, 1]`.
+    pub(super) tau: f64,
+    /// The first site whose bound is `tau`, or `None` when nothing bounded the step below one.
+    pub(super) site: Option<StepBoundSite>,
+}
+
+impl StepBound {
+    const UNBOUNDED: Self = Self {
+        tau: 1.0,
+        site: None,
+    };
+
+    /// Tighten the bound to `tau` when that is smaller. A NaN `tau` leaves it unchanged, as
+    /// `f64::min` would.
+    fn limit(&mut self, tau: f64, site: StepBoundSite) {
+        if tau < self.tau {
+            self.tau = tau;
+            self.site = Some(site);
+        }
+    }
+
+    /// The tighter of two bounds; `self` on a tie.
+    fn min(self, other: Self) -> Self {
+        if other.tau < self.tau { other } else { self }
+    }
+
+    fn clamped(self) -> Self {
+        Self {
+            tau: self.tau.clamp(0.0, 1.0),
+            site: self.site,
         }
     }
 }
@@ -431,7 +501,8 @@ fn column(
         })
 }
 
-/// The largest `tau` in `(0, 1]` for which the whole step stays strictly inside the domain.
+/// The largest `tau` in `[0, 1]` for which the whole step stays strictly inside the domain, and
+/// the cell that set it. Zero means no admissible step exists: a bound like `-z / dz` can underflow.
 ///
 /// `direction` is the one [`step_direction`] returned, which has already reported a material
 /// negative direction on a coordinate at zero and zeroed a numerically zero one. A coordinate at
@@ -441,18 +512,19 @@ pub(super) fn fraction_to_boundary(
     layout: &CompositionalLayout,
     state: &CompositionalState,
     direction: &[f64],
-) -> Result<f64, NewtonError> {
+) -> Result<StepBound, NewtonError> {
     let n = layout.component_count();
-    let mut tau = 1.0f64;
+    let mut bound = StepBound::UNBOUNDED;
 
     for cell in 0..layout.cell_count() {
         let c = state.cell(cell);
+        let site = StepBoundSite::Cell(cell);
 
         // Pressure must stay strictly positive.
         let dp = direction[column(layout, cell, CellPrimary::Pressure)?];
         if dp < 0.0 {
             let limit = -c.pressure_bar / dp;
-            tau = tau.min(FRACTION_TO_BOUNDARY * limit);
+            bound.limit(FRACTION_TO_BOUNDARY * limit, site);
         }
 
         // Independent coordinates, and the dependent one, which has no column of its own.
@@ -462,13 +534,13 @@ pub(super) fn fraction_to_boundary(
             let dz = direction[column(layout, cell, CellPrimary::Composition(k))?];
             d_dependent -= dz;
             if dz < 0.0 && z != 0.0 {
-                tau = tau.min(FRACTION_TO_BOUNDARY * (-z / dz));
+                bound.limit(FRACTION_TO_BOUNDARY * (-z / dz), site);
             }
         }
 
         let z_last = c.dependent_z();
         if d_dependent < 0.0 && z_last != 0.0 {
-            tau = tau.min(FRACTION_TO_BOUNDARY * (-z_last / d_dependent));
+            bound.limit(FRACTION_TO_BOUNDARY * (-z_last / d_dependent), site);
         }
 
         // Water saturation stays in [0, 1): water may not go negative, and the hydrocarbons may
@@ -478,30 +550,30 @@ pub(super) fn fraction_to_boundary(
             let dsw = direction[column(layout, cell, CellPrimary::WaterSaturation)?];
             if dsw < 0.0 {
                 if sw != 0.0 {
-                    tau = tau.min(FRACTION_TO_BOUNDARY * (-sw / dsw));
+                    bound.limit(FRACTION_TO_BOUNDARY * (-sw / dsw), site);
                 }
             } else if dsw > 0.0 {
-                tau = tau.min(FRACTION_TO_BOUNDARY * ((1.0 - sw) / dsw));
+                bound.limit(FRACTION_TO_BOUNDARY * ((1.0 - sw) / dsw), site);
             }
         }
     }
 
-    Ok(tau.clamp(0.0, 1.0))
+    Ok(bound.clamped())
 }
 
-/// The BHP part of the fraction-to-boundary bound.
+/// The BHP part of the fraction-to-boundary bound, and the well that set it.
 ///
 /// A rate-controlled well's BHP is a Newton unknown, so the step must keep it positive and inside
 /// the same interval the control uses. Clipping at the limit is not a substitute for the control
 /// switch — the next assembly makes that decision from the cell state — but it stops a linear
 /// correction overshooting into a pressure the well could never run at.
-fn well_fraction_to_boundary(
+pub(super) fn well_fraction_to_boundary(
     wells: &[CompositionalWell],
     eliminations: &[super::assembly::WellElimination],
     current_bhp: &[f64],
     direction: &[f64],
-) -> f64 {
-    let mut tau = 1.0f64;
+) -> StepBound {
+    let mut bound = StepBound::UNBOUNDED;
     for (index, elimination) in eliminations.iter().enumerate() {
         let dbhp = direction[index];
         if dbhp == 0.0 || !dbhp.is_finite() {
@@ -509,6 +581,7 @@ fn well_fraction_to_boundary(
         }
         let bhp = current_bhp[elimination.well];
         let well = &wells[elimination.well];
+        let site = StepBoundSite::Well(elimination.well);
         let (limit, injecting) = match &well.control {
             WellControl::MolarRate {
                 target_mol_per_day,
@@ -525,18 +598,24 @@ fn well_fraction_to_boundary(
 
         // Positivity, and the absolute search interval.
         if dbhp < 0.0 {
-            tau = tau.min(FRACTION_TO_BOUNDARY * (bhp - BHP_SEARCH_MIN_BAR) / -dbhp);
+            bound.limit(
+                FRACTION_TO_BOUNDARY * (bhp - BHP_SEARCH_MIN_BAR) / -dbhp,
+                site,
+            );
         } else {
-            tau = tau.min(FRACTION_TO_BOUNDARY * (BHP_SEARCH_MAX_BAR - bhp) / dbhp);
+            bound.limit(
+                FRACTION_TO_BOUNDARY * (BHP_SEARCH_MAX_BAR - bhp) / dbhp,
+                site,
+            );
         }
         // The control's limit is the hard end on the direction the well is allowed to move.
         if injecting && dbhp > 0.0 {
-            tau = tau.min(FRACTION_TO_BOUNDARY * (limit - bhp) / dbhp);
+            bound.limit(FRACTION_TO_BOUNDARY * (limit - bhp) / dbhp, site);
         } else if !injecting && dbhp < 0.0 {
-            tau = tau.min(FRACTION_TO_BOUNDARY * (bhp - limit) / -dbhp);
+            bound.limit(FRACTION_TO_BOUNDARY * (bhp - limit) / -dbhp, site);
         }
     }
-    tau.clamp(0.0, 1.0)
+    bound.clamped()
 }
 
 /// The BHPs after a fraction `tau` of the Newton direction.
@@ -983,27 +1062,33 @@ pub(crate) fn solve_newton_observed(
             Ok(updates) => updates,
             Err(e) => return (Err(e), report),
         };
-        let tau = match fraction_to_boundary(problem.layout, &current, &rhs) {
-            Ok(t) => t,
+        let cell_bound = match fraction_to_boundary(problem.layout, &current, &rhs) {
+            Ok(bound) => bound,
             Err(e) => return (Err(e), report),
         };
-        let tau_bound = tau
-            .min(well_fraction_to_boundary(
-                problem.wells,
-                &assembled.well_eliminations,
-                &assembled.well_bhp,
-                &bhp_updates,
-            ))
-            .min(1.0)
-            * step_damping_for_test();
+        let bound = cell_bound.min(well_fraction_to_boundary(
+            problem.wells,
+            &assembled.well_eliminations,
+            &assembled.well_bhp,
+            &bhp_updates,
+        ));
+        let tau_bound = bound.tau * step_damping_for_test();
         // Record the pre-line-search bound first: a failed step must still report the scale it
         // attempted, as it did before the line-search experiment.
         report.step_scale_history.push(tau_bound);
         if tau_bound <= 0.0 {
             return (
-                Err(NewtonError::Inadmissible {
-                    cell: 0,
-                    reason: "the step bound collapsed to zero; no admissible step exists",
+                // A bound that is still positive was collapsed by the test-only damping, which
+                // no cell or well set.
+                Err(NewtonError::StepBoundCollapsed {
+                    site: (bound.tau <= 0.0).then_some(bound.site).flatten().map(
+                        |site| match site {
+                            StepBoundSite::Cell(cell) => CollapsedBoundSite::Cell(cell),
+                            StepBoundSite::Well(well) => {
+                                CollapsedBoundSite::Well(problem.wells[well].id.clone())
+                            }
+                        },
+                    ),
                 }),
                 report,
             );
