@@ -170,7 +170,10 @@ runs on the box). The four failed attempts above were all the #175 creep. A prob
 signature: step scales shrinking about 100× per iteration (`0.0034, 3.4e-5, 3.4e-7, …`) while a
 rate-controlled well crept onto its BHP limit. Three ran out of iterations and one ended on a
 direction removing an absent component. Without the four halvings the path differs slightly,
-which accounts for the water-cut difference. The WASM worker path (`compositionalSession.spe5.test.ts`,
+which accounts for the water-cut difference. This is the one deliberate exception to #163's
+acceptance that the replay keep water cut 0.8344920492842325 bit for bit: the run never overshot
+a completion, but its BHP limit bound was active, and every iteration where it was now takes a
+different step (`docs/COMPOSITIONAL_WELL_DESIGN.md`, "The BHP update"). The WASM worker path (`compositionalSession.spe5.test.ts`,
 `SPE5_WASM_REPLAY=1`, on `2b7e6c67`, Node, 1,207 s) still matches it bit for bit: completed, water-cut
 termination at 6285.34375 d after 1,239 steps, water cut 0.8344891317395606. The table above was
 recorded before the fix and is not re-recorded here. The shared comparator

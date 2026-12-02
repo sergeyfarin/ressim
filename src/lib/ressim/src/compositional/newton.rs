@@ -85,9 +85,14 @@
 //! and the stepped BHP alone is put [`FRACTION_TO_BOUNDARY`] of the way from where it was to the
 //! edge ([`admissible_rate_bhp`]); the next iteration's linearization corrects it.
 //!
-//! A step whose BHP moves less than 99% of the way to its limit and stays on the flowing side of
-//! every completion is the step it was before #163/#175: the same scale and the same BHP, bit for
-//! bit.
+//! What is unchanged is defined by which bounds activate. An iteration on which the old well
+//! bound was inactive (the step, at its cell-limited scale, took no rate-controlled BHP 99% or more
+//! of the way to its limit) and on which the stepped BHP flows at every completion is the iteration
+//! it was before #163/#175: the same scale and the same BHP, bit for bit. Where the old bound was
+//! active the step now lands on the limit, a scale `1 / 0.99` longer, or the well is held and the
+//! direction re-solved; where the BHP would have crossed a completion it is now clipped. From that
+//! iteration on the Newton path is a different one, and a converged answer moves within the Newton
+//! tolerance, not by roundoff. A run is bit-identical only if no iteration of it activated either.
 
 use crate::fluid::specification::FluidSpecification;
 
