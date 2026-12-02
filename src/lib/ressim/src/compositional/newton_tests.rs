@@ -248,17 +248,20 @@ fn comp_newton_step_bound_protects_the_dependent_composition() {
 
     // Whether or not it converges, every state it passed through stayed admissible — which is
     // what `commit` enforces, so a success here is itself the assertion.
-    if let Ok(accepted) = outcome {
-        let c = accepted.cell(0);
-        assert!(
-            c.dependent_z() >= 0.0,
-            "the dependent composition went negative: {}",
-            c.dependent_z()
-        );
-        assert!((c.overall_composition().iter().sum::<f64>() - 1.0).abs() < 1e-12);
-    } else {
-        // A failure must be a typed one, not a panic or a NaN.
-        assert!(!report.residual_history.is_empty());
+    match outcome {
+        Ok(accepted) => {
+            let c = accepted.cell(0);
+            assert!(
+                c.dependent_z() >= 0.0,
+                "the dependent composition went negative: {}",
+                c.dependent_z()
+            );
+            assert!((c.overall_composition().iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        }
+        // A trial `commit` rejected is exactly the failure the bound exists to prevent.
+        Err(NewtonError::State(e)) => panic!("the step bound let a trial leave the simplex: {e}"),
+        // Any other failure must be a typed one, not a panic or a NaN.
+        Err(_) => assert!(!report.residual_history.is_empty()),
     }
 }
 
@@ -330,6 +333,186 @@ fn comp_newton_reports_a_negative_direction_on_an_absent_component() {
             assert_eq!(component, 0)
         }
         other => panic!("expected a named absent-component failure, got {other:?}"),
+    }
+}
+
+/// Solve one ternary cell with `sources` given as fractions of its inventory per day.
+fn solve_one_cell(
+    z: &[f64],
+    source_fractions: [f64; 3],
+) -> (
+    CompositionalState,
+    Result<CompositionalState, NewtonError>,
+    super::newton::NewtonReport,
+) {
+    let case = column(pinned::ternary().unwrap(), 1, 150.0, z);
+    let rock = case.rock();
+    let previous = case.previous();
+    let total: f64 = previous[0].iter().sum();
+    let sources = vec![source_fractions.iter().map(|f| f * total).collect()];
+    let problem = NewtonProblem {
+        spec: &case.spec,
+        layout: &case.layout,
+        rock,
+        relperm: &relperm(),
+        faces: &case.faces,
+        wells: &[],
+        previous_moles: &previous,
+        sources: &sources,
+        dt_days: 1.0,
+        accepted_well_bhp: None,
+    };
+    let (outcome, report) = solve_newton(&problem, &case.state, NewtonOptions::default());
+    (case.state, outcome, report)
+}
+
+/// #170: a direction on an exactly-zero independent coordinate that is negative but below
+/// `ZERO_COMPONENT_DIRECTION_TOLERANCE` is numerically zero. The step bound already treats it so;
+/// the step must too, or the trial lands at `tau * d < 0` and `commit` rejects it.
+///
+/// Producing a `1e-17` share of an absent component gives that direction from a residual the
+/// convergence test already reads as zero (the row is scaled by `TRACE_COMPONENT_FLOOR = 1e-8` of
+/// the cell's moles, so it is `1e-9`), while producing a material share of another component makes
+/// Newton take a step. Before #170 this failed with `State(NonPhysicalPrimary)`.
+#[test]
+fn comp_newton_a_sub_tolerance_negative_direction_on_an_absent_component_commits() {
+    let (_, outcome, report) = solve_one_cell(&[0.0, 0.6], [-1e-17, -1e-3, 0.0]);
+    let accepted =
+        outcome.unwrap_or_else(|e| panic!("sub-tolerance direction failed: {e} ({report:?})"));
+    assert!(report.iterations > 1, "the case must take a step");
+    assert_eq!(
+        accepted.cell(0).independent_z()[0],
+        0.0,
+        "the absent component must stay exactly absent"
+    );
+}
+
+/// #170, the dependent coordinate, through a whole solve: with the independent coordinates summing
+/// to exactly one, a sub-tolerance negative dependent direction must not drive `1 - sum(z)` below
+/// zero. Before #170 this failed with `State(DependentCompositionNegative)`.
+///
+/// The direction needs to be larger than the #159 roundoff band (about `4e-16` here) to reach the
+/// rejection at all, and a source that large on an absent component is above the convergence test
+/// (see the independent case). So the source is one Newton cannot satisfy, and the right outcome is
+/// that it runs out of iterations at that residual, with every trial committed, rather than failing
+/// at `commit`. The white-box test below checks the trial itself.
+#[test]
+fn comp_newton_a_sub_tolerance_negative_direction_on_an_absent_dependent_component_commits() {
+    let z = [0.4, 0.6];
+    assert_eq!(
+        z[0] + z[1],
+        1.0,
+        "the dependent component must be exactly absent"
+    );
+    let (start, outcome, _) = solve_one_cell(&z, [-1e-3, 0.0, -1e-14]);
+    assert_eq!(start.cell(0).dependent_z(), 0.0);
+    match outcome {
+        Err(NewtonError::NotConverged {
+            iterations,
+            scaled_residual,
+        }) => {
+            assert_eq!(iterations, NewtonOptions::default().max_iterations);
+            // The unsatisfiable `1e-14` source over its `1e-8` floored row scale.
+            assert!(
+                (scaled_residual - 1e-6).abs() < 1e-9,
+                "the floor residual is the unsatisfiable source: {scaled_residual}"
+            );
+        }
+        other => panic!("expected every trial to commit and the budget to run out: {other:?}"),
+    }
+}
+
+/// #170, white-box: [`step_direction`] zeroes a numerically zero negative direction on each kind
+/// of zero coordinate, leaves every other entry bit for bit, and the bounded trial along it commits
+/// with each coordinate still exactly zero. Along the solved direction the same trial is rejected.
+/// A material negative direction on each is still reported, with the component it belongs to.
+///
+/// Cell 0 has `z_0 = 0`, cell 1 has its dependent component at zero, cell 2 has `Sw = 0`.
+#[test]
+fn comp_newton_step_direction_zeroes_a_numerically_zero_direction_on_each_zero_coordinate() {
+    use super::layout::CellPrimary;
+    use super::newton::{
+        ZERO_COMPONENT_DIRECTION_TOLERANCE as TOL, apply_step, fraction_to_boundary, step_direction,
+    };
+    let layout = CompositionalLayout::new(3, 3, 0, 0).unwrap().with_water();
+    let state = CompositionalState::new(
+        &layout,
+        vec![
+            CompositionalCellState::with_water(150.0, vec![0.0, 0.6], 0.2).unwrap(),
+            CompositionalCellState::with_water(150.0, vec![0.4, 0.6], 0.2).unwrap(),
+            CompositionalCellState::with_water(150.0, vec![0.2, 0.5], 0.0).unwrap(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(state.cell(1).dependent_z(), 0.0);
+    let col = |cell: usize, primary: CellPrimary| layout.cell_unknown(cell, primary).unwrap();
+    let (p, z0, z1, sw) = (
+        CellPrimary::Pressure,
+        CellPrimary::Composition(0),
+        CellPrimary::Composition(1),
+        CellPrimary::WaterSaturation,
+    );
+    let directions = |scale: f64| {
+        let mut d = vec![0.0; layout.total_unknowns()];
+        for cell in 0..3 {
+            d[col(cell, p)] = -1.0;
+        }
+        d[col(0, z0)] = -scale * TOL;
+        d[col(0, z1)] = 1e-3;
+        d[col(0, sw)] = 1e-3;
+        d[col(1, z0)] = -1e-3;
+        d[col(1, z1)] = 1e-3 + scale * TOL;
+        d[col(1, sw)] = -1e-3;
+        d[col(2, z0)] = 1e-3;
+        d[col(2, z1)] = -1e-3;
+        d[col(2, sw)] = -scale * TOL;
+        d
+    };
+
+    let solved = directions(0.5);
+    let stepped = step_direction(&layout, &state, &solved).unwrap();
+    assert_eq!(stepped[col(0, z0)], 0.0);
+    assert_eq!(stepped[col(2, sw)], 0.0);
+    // The dependent direction is now zero to roundoff, taken from the positive entry only.
+    assert_eq!(stepped[col(1, z0)], solved[col(1, z0)]);
+    assert!(stepped[col(1, z1)] < solved[col(1, z1)]);
+    assert!((stepped[col(1, z0)] + stepped[col(1, z1)]).abs() <= 1e-3 * f64::EPSILON);
+    let changed = [col(0, z0), col(1, z1), col(2, sw)];
+    for (index, (a, b)) in stepped.iter().zip(&solved).enumerate() {
+        if !changed.contains(&index) {
+            assert_eq!(a.to_bits(), b.to_bits(), "entry {index} must be untouched");
+        }
+    }
+
+    let tau = fraction_to_boundary(&layout, &state, &stepped).unwrap();
+    assert!(
+        tau > 0.5,
+        "the zeroed entries must not shorten the step: {tau}"
+    );
+    let accepted = apply_step(&layout, &state, &stepped, tau)
+        .commit()
+        .expect("the trial along the stepped direction commits");
+    assert_eq!(accepted.cell(0).independent_z()[0], 0.0);
+    assert_eq!(accepted.cell(1).dependent_z(), 0.0);
+    assert_eq!(accepted.cell(2).water_saturation, 0.0);
+    assert!(
+        apply_step(&layout, &state, &solved, tau).commit().is_err(),
+        "along the solved direction the same trial is rejected"
+    );
+
+    // A material negative direction on each zero coordinate is still reported.
+    let material = directions(2.0);
+    for (cell, entry, component) in [(0, col(0, z0), 0), (1, col(1, z1), 2), (2, col(2, sw), 3)] {
+        let mut d = directions(0.0);
+        d[entry] = material[entry];
+        match step_direction(&layout, &state, &d) {
+            Err(NewtonError::NegativeDirectionOnAbsentComponent {
+                cell: c,
+                component: k,
+                ..
+            }) => assert_eq!((c, k), (cell, component)),
+            other => panic!("cell {cell}: expected a named absent-component failure: {other:?}"),
+        }
     }
 }
 
@@ -677,5 +860,110 @@ fn comp_newton_line_search_backtracks_across_the_switch() {
     println!(
         "line-searched near-critical depletion: iterations={}, step scales={:?}",
         report.iterations, report.step_scale_history
+    );
+}
+
+/// #170 review: when an independent coordinate and the dependent one are both at zero, each is
+/// judged on the **solved** direction. Zeroing the independent entry first moves the dependent
+/// direction, from `-7.5e-13` to `-1.5e-12` here, and judging that would report a direction the solve
+/// never produced. Both are projected together instead, and the trial keeps both zeros. A dependent
+/// direction that is material as solved is still reported, with the solved value.
+#[test]
+fn comp_newton_step_direction_judges_simultaneous_zero_coordinates_on_the_solved_direction() {
+    use super::newton::{
+        NewtonError, ZERO_COMPONENT_DIRECTION_TOLERANCE as TOL, apply_step, fraction_to_boundary,
+        step_direction,
+    };
+    let layout = CompositionalLayout::new(3, 1, 0, 0).unwrap();
+    let state = CompositionalState::new(
+        &layout,
+        vec![CompositionalCellState::new(150.0, vec![0.0, 1.0]).unwrap()],
+    )
+    .unwrap();
+    assert_eq!(state.cell(0).dependent_z(), 0.0);
+
+    // Solved: z_0 by -0.75 TOL, the dependent by -(-0.75 + 1.5) TOL = -0.75 TOL. Both sub-tolerance.
+    let solved = vec![-1.0, -0.75 * TOL, 1.5 * TOL];
+    let stepped = step_direction(&layout, &state, &solved)
+        .unwrap_or_else(|e| panic!("both directions are within the tolerance as solved: {e}"));
+    assert_eq!(stepped, vec![-1.0, 0.0, 0.0]);
+    let tau = fraction_to_boundary(&layout, &state, &stepped).unwrap();
+    let accepted = apply_step(&layout, &state, &stepped, tau)
+        .commit()
+        .expect("the projected trial commits");
+    assert_eq!(accepted.cell(0).independent_z(), &[0.0, 1.0]);
+    assert_eq!(accepted.cell(0).dependent_z(), 0.0);
+
+    // Material as solved: the dependent direction is -1.1 TOL.
+    let solved = vec![-1.0, -0.5 * TOL, 1.6 * TOL];
+    match step_direction(&layout, &state, &solved) {
+        Err(NewtonError::NegativeDirectionOnAbsentComponent {
+            component,
+            direction,
+            ..
+        }) => {
+            assert_eq!(component, 2);
+            assert_eq!(direction, -(solved[1] + solved[2]));
+        }
+        other => panic!("expected the solved dependent direction to be reported: {other:?}"),
+    }
+}
+
+/// #170 review: a rate-controlled well's BHP correction is recovered from its constraint row,
+/// `(-r - J_wc dx) / a`, so it must use the cell direction the step takes after `step_direction`,
+/// not the solved one. Here the solved direction removes `0.5 TOL` from an absent component in the
+/// producing cell; the step zeroes it, and the BHP correction must be the one that goes with the
+/// zeroed direction.
+#[test]
+fn comp_newton_recovers_the_bhp_correction_from_the_projected_direction() {
+    use super::assembly::assemble;
+    use super::layout::CellPrimary;
+    use super::newton::{ZERO_COMPONENT_DIRECTION_TOLERANCE as TOL, step_updates};
+    use super::wells::{CompositionalWell, WellControl};
+    let case = column(pinned::ternary().unwrap(), 1, 150.0, &[0.0, 0.6]);
+    let rock = case.rock();
+    let previous = case.previous();
+    let total: f64 = previous[0].iter().sum();
+    let wells = [CompositionalWell::single(
+        "P",
+        0,
+        1.0,
+        WellControl::MolarRate {
+            target_mol_per_day: -1e-3 * total,
+            bhp_limit_bar: 50.0,
+        },
+    )];
+    let assembled = assemble(
+        &case.spec,
+        &case.layout,
+        &rock,
+        &relperm(),
+        &case.state,
+        &case.faces,
+        &wells,
+        &previous,
+        &case.zero_sources(),
+        1.0,
+    )
+    .unwrap();
+    assert_eq!(
+        assembled.well_eliminations.len(),
+        1,
+        "the well must be rate-controlled"
+    );
+
+    let col = |p| case.layout.cell_unknown(0, p).unwrap();
+    let mut solved = vec![0.0; case.layout.cell_block_size()];
+    solved[col(CellPrimary::Pressure)] = -1.0;
+    solved[col(CellPrimary::Composition(0))] = -0.5 * TOL;
+    solved[col(CellPrimary::Composition(1))] = 1e-3;
+
+    let from_solved = assembled.recover_well_updates(&solved).unwrap();
+    let (direction, bhp) = step_updates(&case.layout, &case.state, &assembled, &solved).unwrap();
+    assert_eq!(direction[col(CellPrimary::Composition(0))], 0.0);
+    assert_eq!(bhp, assembled.recover_well_updates(&direction).unwrap());
+    assert_ne!(
+        bhp, from_solved,
+        "the absent component must enter the constraint row, or this test cannot tell the two apart"
     );
 }

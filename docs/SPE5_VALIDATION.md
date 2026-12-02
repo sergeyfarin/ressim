@@ -216,6 +216,13 @@ Peak change between successive runs: +0.0050, +0.0010, +0.0015; limit 5/6 = 0.83
   identical, wall time aside, to its first post-fix run. The scenario-interval acceptance replay
   ran alongside them on `03e1281b` and is identical to the replay before #159: 1,239 reports, stop
   at 6285.34375 d on water cut 0.8344920492842325, 1,243 steps / 4 failed / 6,263 Newton, 998 s.
+- **#170 moves neither run.** [#170](https://github.com/sergeyfarin/ressim/issues/170) makes the
+  step treat a numerically zero negative direction on a coordinate at zero as zero. The
+  scenario-interval acceptance replay (on `a027cacf`) and the 2.5 d row, the one run known to reach
+  an absent dependent component (on `2726c2c5`), were each run beside `master` at `0a14d459`. Each
+  pair of `SPE5_SHUT_IN_OUT` records is identical in every field but `wall_s`: the stop at
+  6285.34375 d on water cut 0.8344920492842325 with 1,243 steps / 4 failed / 6,263 Newton, and the
+  2.5 d peak 0.876334 at 6331.0 d with 3,781 steps / 3 failed / 18,675 Newton.
 
 **Time-step error at the stop.** ResSim and JutulDarcy at a 0.5 d cap, reporting at the same
 interval, to their stops; printed by `spe5_compare.py --shut-in-convergence`. The two simulators
