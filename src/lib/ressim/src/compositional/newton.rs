@@ -85,14 +85,21 @@
 //! and the stepped BHP alone is put [`FRACTION_TO_BOUNDARY`] of the way from where it was to the
 //! edge ([`admissible_rate_bhp`]); the next iteration's linearization corrects it.
 //!
-//! What is unchanged is defined by which bounds activate. An iteration on which the old well
-//! bound was inactive (the step, at its cell-limited scale, took no rate-controlled BHP 99% or more
-//! of the way to its limit) and on which the stepped BHP flows at every completion is the iteration
-//! it was before #163/#175: the same scale and the same BHP, bit for bit. Where the old bound was
-//! active the step now lands on the limit, a scale `1 / 0.99` longer, or the well is held and the
-//! direction re-solved; where the BHP would have crossed a completion it is now clipped. From that
-//! iteration on the Newton path is a different one, and a converged answer moves within the Newton
-//! tolerance, not by roundoff. A run is bit-identical only if no iteration of it activated either.
+//! What is unchanged is defined by which bounds activate. The old well bound limited the step 99%
+//! of the way to *three* BHPs: the control limit and both ends of the absolute search interval
+//! (`BHP_SEARCH_MIN_BAR`, `BHP_SEARCH_MAX_BAR`). An iteration on which none of those was active
+//! (at its cell-limited scale, the step took no rate-controlled BHP 99% or more of the way to any
+//! of them) and on which the stepped BHP flows at every completion is the iteration it was before
+//! #163/#175: the same scale and the same BHP, bit for bit. Where the old bound was active at the
+//! control limit, the step now lands on the limit, a scale `1 / 0.99` longer, or the well is held
+//! and the direction re-solved. Where it was active at a search end, the cells now take their
+//! whole step and only the BHP is clamped: a producer moving from 1999 to 2001 bar was scaled to
+//! 0.495 and is now not scaled at all. Where the BHP would have crossed a completion, it is now
+//! clipped. From that iteration on the Newton path is a different one. Both paths converge to the
+//! Newton tolerance, which bounds each one's scaled residual and nothing else: how far a pressure,
+//! a water cut or any other output moves between them is a separate measurement (SPE5's, in
+//! `docs/SPE5_VALIDATION.md`). A run is bit-identical only if no iteration of it activated any of
+//! these bounds.
 
 use crate::fluid::specification::FluidSpecification;
 

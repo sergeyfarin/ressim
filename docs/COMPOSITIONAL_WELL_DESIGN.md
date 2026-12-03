@@ -161,20 +161,30 @@ different things.
 
 The clip judges "flowing" by the potential the source term evaluates, `p_cell − (bhp + head)`, not
 by `p_cell − head`: one ulp short of the edge the two can round differently, and a clipped BHP
-that the source sees at zero potential has a zero `d(rate)/d(bhp)` again. When the 99% point
-rounds onto the edge, the clip steps back one ulp at a time to the first BHP that still flows.
+that the source sees at zero potential has a zero `d(rate)/d(bhp)` again. The potential decides on
+its own: a BHP that flows at the source is kept even when it is not below the rounded
+`p_cell − head`. When the 99% point rounds onto the edge, the clip bisects between the anchor and
+that point for the flowing BHP nearest it; the potential never increases with the BHP, so the
+flowing BHPs form one interval and the bisection ends within a few dozen passes. If even the
+interval's flowing end does not flow, no BHP in the interval does, and the clip returns the limit
+for the assembly to report.
 
 What the change leaves alone is defined by which bounds activate, not by how far the BHP moves.
-An iteration on which the old 99% well bound was inactive and the stepped BHP flows at every
-completion is unchanged, bit for bit. One on which the old bound was active now takes a step
-`1 / 0.99` longer, landing on the limit, or holds the well and re-solves; one whose BHP would
-have crossed a completion is now clipped. Either puts the rest of the solve on a different Newton
-path, so a converged answer moves within the Newton tolerance. A run is bit-identical only if no iteration of it
-activated either bound. The SPE5 shut-in replay is not: its four #175 halvings are gone, and its
-water cut at the same stop moved from 0.8344920492842325 to 0.8344891317395606
-(`docs/SPE5_VALIDATION.md`). That is the one deliberate exception to #163's acceptance that
-cases which never overshoot stay bit-identical; SPE5 did not overshoot a completion, but it did
-creep onto its limit.
+The old well bound limited the step 99% of the way to three BHPs: the control limit and both ends
+of the absolute search interval (1 and 2000 bar). An iteration on which none of them was active
+and the stepped BHP flows at every completion is unchanged, bit for bit. One on which the old
+bound was active at the control limit now takes a step `1 / 0.99` longer, landing on the limit,
+or holds the well and re-solves. One on which it was active at a search end now takes the cells'
+whole step and clamps only the BHP: a producer moving from 1999 to 2001 bar was scaled to 0.495
+and is now not scaled. One whose BHP would have crossed a completion is now clipped. Any of these
+puts the rest of the solve on a different Newton path. Both paths converge to the Newton
+tolerance, but that bounds each one's scaled residual, not the difference between their
+pressures, water cuts or other outputs; that difference needs its own evidence. A run is
+bit-identical only if no iteration of it activated any of these bounds. The SPE5 shut-in replay
+is not: its four #175 halvings are gone, and its water cut at the same stop moved from
+0.8344920492842325 to 0.8344891317395606 (`docs/SPE5_VALIDATION.md`). That is the one deliberate
+exception to #163's acceptance that cases which never overshoot stay bit-identical; SPE5 did not
+overshoot a completion, but it did creep onto its limit.
 
 A one-cell rate-producer sweep (`comp_newton_rate_producer_sweep`; 3 pressures × 3 compositions ×
 4 limits × 3 well indices × 6 targets × 3 timesteps, default start) went from 1,659 to 1,927
