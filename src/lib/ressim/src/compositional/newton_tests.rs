@@ -1376,6 +1376,68 @@ fn comp_newton_admissible_rate_bhp_flows_at_the_source_potential() {
     );
 }
 
+/// #163 review: whether a BHP flows is decided by the source potential alone, not by comparing it
+/// with the rounded connection pressure `p_cell - head`. At 80.01 bar and a -18.9 bar head that
+/// edge rounds to 98.91 bar, yet a producer at 98.91 bar still draws 1.4e-14 bar at the source: the
+/// clip must keep it rather than pull the BHP down to the 99% point between the limit and the edge.
+#[test]
+fn comp_newton_admissible_rate_bhp_keeps_a_bhp_the_source_sees_flowing() {
+    use super::newton::admissible_rate_bhp;
+    use super::wells::{Completion, CompositionalWell, WellControl};
+    let cells = [CompositionalCellState::new(80.01, vec![0.2, 0.5]).unwrap()];
+    let well = CompositionalWell {
+        id: "P".into(),
+        completions: vec![Completion {
+            cell: 0,
+            well_index: 1.0,
+            head_offset_bar: -18.9,
+        }],
+        control: WellControl::MolarRate {
+            target_mol_per_day: -1.0,
+            bhp_limit_bar: 40.0,
+        },
+        injection: None,
+    };
+    assert_eq!(80.01 - -18.9, 98.91, "the rounded edge");
+    assert!(
+        80.01 - (98.91 + -18.9) > 0.0,
+        "98.91 bar draws at the source"
+    );
+    // A stepped BHP that draws is kept.
+    assert_eq!(admissible_rate_bhp(&well, &cells, 98.0, 98.91), 98.91);
+    // A starting BHP that draws anchors the clip; nothing between it and the step draws.
+    assert_eq!(admissible_rate_bhp(&well, &cells, 98.91, 99.0), 98.91);
+}
+
+/// #163 review: the search for a flowing BHP is bounded. With a 2^40 bar cell and a 2^40 - 1 bar
+/// head, `bhp + head` rounds to the cell pressure for every BHP in an injector's interval
+/// `[1, 1 + 2^-14]` bar, so no BHP in it injects. A walk one ulp at a time from the 99% point to
+/// the limit took 2.7e11 steps; the clip must see at once that the limit does not flow either and
+/// return it.
+#[test]
+fn comp_newton_admissible_rate_bhp_search_is_bounded_when_nothing_flows() {
+    use super::newton::admissible_rate_bhp;
+    use super::wells::{Completion, CompositionalWell, WellControl};
+    let p = 2.0f64.powi(40);
+    let limit = 1.0 + 2.0f64.powi(-14);
+    let cells = [CompositionalCellState::new(p, vec![0.2, 0.5]).unwrap()];
+    let well = CompositionalWell {
+        id: "I".into(),
+        completions: vec![Completion {
+            cell: 0,
+            well_index: 1.0,
+            head_offset_bar: p - 1.0,
+        }],
+        control: WellControl::MolarRate {
+            target_mol_per_day: 1.0,
+            bhp_limit_bar: limit,
+        },
+        injection: None,
+    };
+    assert_eq!(p - (limit + (p - 1.0)), 0.0, "the limit does not inject");
+    assert_eq!(admissible_rate_bhp(&well, &cells, 1.0, 0.5), limit);
+}
+
 /// #175: a step that reaches a well's BHP limit is bounded there and lands on it, with no
 /// `FRACTION_TO_BOUNDARY` margin; a BHP on its limit moving away from it is not bounded.
 #[test]

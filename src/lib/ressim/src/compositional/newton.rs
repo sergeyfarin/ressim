@@ -604,51 +604,61 @@ pub(super) fn admissible_rate_bhp(
     let bhp = stepped.clamp(lo, hi);
     let injector = target > 0.0;
     // Whether the well flows the right way through every completion at `bhp`, judged by the
-    // potential the source term evaluates, `p_cell - (bhp + head)`. Within an ulp or two of the
-    // edge that expression can round to zero where `p_cell - head` does not, and a zero potential
-    // is a zero `d(rate)/d(bhp)`.
+    // potential the source term evaluates, `p_cell - (bhp + head)`, and by nothing else: within an
+    // ulp or two of the edge that expression and the rounded `p_cell - head` can disagree either
+    // way, and a zero potential is a zero `d(rate)/d(bhp)`. Rounding is monotone, so the potential
+    // never increases with the BHP: a producer's flowing BHPs run from the bottom of the interval
+    // up to some point, an injector's from some point to the top.
     let flows = |bhp: f64| {
         well.completions.iter().all(|completion| {
             let dp = cells[completion.cell].pressure_bar - (bhp + completion.head_offset_bar);
             if injector { dp < 0.0 } else { dp > 0.0 }
         })
     };
+    if flows(bhp) {
+        return bhp;
+    }
+    // The flowing end of the interval: the limit for a producer, the top for an injector. If even
+    // it does not flow, no BHP in the interval does, and the limit is returned for the assembly
+    // to report.
+    let end = if injector { hi } else { lo };
+    let anchor = if flows(from) {
+        from
+    } else if flows(end) {
+        end
+    } else {
+        return end;
+    };
+    // Aim 99% of the way from the anchor to the edge, `p_cell - head` at its extreme over the
+    // completions, never past the stepped BHP and never behind the anchor.
     let connections = well
         .completions
         .iter()
         .map(|completion| cells[completion.cell].pressure_bar - completion.head_offset_bar);
-    if injector {
-        // An injector flows into every completion only above the highest connection pressure.
+    let aim = if injector {
         let edge = connections.fold(f64::NEG_INFINITY, f64::max);
-        if bhp > edge && flows(bhp) {
-            return bhp;
-        }
-        let anchor = if from > edge && flows(from) { from } else { hi };
-        if !(anchor > edge) {
-            return hi;
-        }
-        // Short of the edge, then back up to the first BHP the source sees injecting.
-        let mut clipped = anchor - FRACTION_TO_BOUNDARY * (anchor - edge);
-        while !flows(clipped) && clipped < anchor {
-            clipped = clipped.next_up();
-        }
-        clipped
+        (anchor - FRACTION_TO_BOUNDARY * (anchor - edge)).clamp(bhp, anchor)
     } else {
-        // A producer draws from every completion only below the lowest connection pressure.
         let edge = connections.fold(f64::INFINITY, f64::min);
-        if bhp < edge && flows(bhp) {
-            return bhp;
+        (anchor + FRACTION_TO_BOUNDARY * (edge - anchor)).clamp(anchor, bhp)
+    };
+    if flows(aim) {
+        return aim;
+    }
+    // The aim rounded onto the edge: bisect between the anchor, which flows, and the aim, which
+    // does not, for the flowing BHP nearest the aim. Each pass halves the gap, so this ends in at
+    // most a few dozen passes within one binade.
+    let (mut flowing, mut stalled) = (anchor, aim);
+    loop {
+        let mid = flowing + 0.5 * (stalled - flowing);
+        if mid == flowing || mid == stalled {
+            return flowing;
         }
-        let anchor = if from < edge && flows(from) { from } else { lo };
-        if !(anchor < edge) {
-            return lo;
+        if flows(mid) {
+            flowing = mid;
+        } else {
+            stalled = mid;
         }
-        // Short of the edge, then back down to the first BHP the source sees drawing.
-        let mut clipped = anchor + FRACTION_TO_BOUNDARY * (edge - anchor);
-        while !flows(clipped) && clipped > anchor {
-            clipped = clipped.next_down();
-        }
-        clipped
     }
 }
 
