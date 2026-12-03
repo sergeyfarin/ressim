@@ -1009,51 +1009,23 @@ fn comp_newton_step_bound_names_the_cell_that_sets_it() {
     assert_eq!(bound.site, Some(StepBoundSite::Cell(1)));
 }
 
-/// #172: a rate-controlled well whose BHP sits at `BHP_SEARCH_MIN_BAR` with a negative BHP
-/// direction collapses the bound, and the bound names that well by its index in the well slice —
-/// here 1, behind a BHP-controlled well that has no elimination.
-#[test]
-fn comp_newton_step_bound_names_the_well_at_the_bhp_search_minimum() {
-    use super::assembly::WellElimination;
-    use super::newton::{StepBoundSite, well_fraction_to_boundary};
-    use super::wells::{BHP_SEARCH_MIN_BAR, CompositionalWell, WellControl};
-    let wells = [
-        CompositionalWell::single("I", 0, 1.0, WellControl::Bhp { target_bar: 200.0 }),
-        CompositionalWell::single(
-            "P",
-            0,
-            1.0,
-            WellControl::MolarRate {
-                target_mol_per_day: -1.0,
-                bhp_limit_bar: 0.5 * BHP_SEARCH_MIN_BAR,
-            },
-        ),
-    ];
-    let eliminations = [WellElimination {
-        well: 1,
-        id: "P".into(),
-        residual: 0.0,
-        scale: 1.0,
-        bhp_derivative: 1.0,
-        cell_jacobian: Vec::new(),
-        cell_bhp_column: Vec::new(),
-    }];
-    let bound =
-        well_fraction_to_boundary(&wells, &eliminations, &[200.0, BHP_SEARCH_MIN_BAR], &[-1.0]);
-    assert_eq!(bound.tau, 0.0);
-    assert_eq!(bound.site, Some(StepBoundSite::Well(1)));
-}
-
-/// #172 (reproduction from the issue): a producer accepted on its 50 bar limit and restarted
-/// rate-controlled at that limit under `WellBhpStart::LastAccepted` gets a first direction that
-/// lowers its BHP, so the well's bound is zero. `solve_newton` reports the well by its configured
-/// id, as the other well errors do, not cell 0. The test-only step damping collapses a positive
-/// bound that no site set, and names none.
-#[test]
-fn comp_newton_collapsed_step_bound_names_the_well_at_its_limit() {
-    use super::newton::{CollapsedBoundSite, WellBhpStart, with_step_damping_for_test};
+/// One ternary cell at `p0` with a single rate-controlled producer of well index `well_index`,
+/// targeting `target_fraction` of the cell's inventory per day against `bhp_limit_bar`.
+fn solve_rate_producer(
+    p0: f64,
+    z: &[f64],
+    well_index: f64,
+    target_fraction: f64,
+    bhp_limit_bar: f64,
+    dt_days: f64,
+    options: NewtonOptions,
+    accepted_well_bhp: Option<&[f64]>,
+) -> (
+    Result<CompositionalState, NewtonError>,
+    super::newton::NewtonReport,
+) {
     use super::wells::{CompositionalWell, WellControl};
-    let case = column(pinned::ternary().unwrap(), 1, 100.0, &[0.0, 0.3]);
+    let case = column(pinned::ternary().unwrap(), 1, p0, z);
     let rock = case.rock();
     let previous = case.previous();
     let sources = case.zero_sources();
@@ -1061,10 +1033,10 @@ fn comp_newton_collapsed_step_bound_names_the_well_at_its_limit() {
     let wells = [CompositionalWell::single(
         "PROD",
         0,
-        1.0,
+        well_index,
         WellControl::MolarRate {
-            target_mol_per_day: -0.1 * total,
-            bhp_limit_bar: 50.0,
+            target_mol_per_day: -target_fraction * total,
+            bhp_limit_bar,
         },
     )];
     let problem = NewtonProblem {
@@ -1076,27 +1048,518 @@ fn comp_newton_collapsed_step_bound_names_the_well_at_its_limit() {
         wells: &wells,
         previous_moles: &previous,
         sources: &sources,
-        dt_days: 1.0,
-        accepted_well_bhp: Some(&[50.0]),
+        dt_days,
+        accepted_well_bhp,
     };
+    solve_newton(&problem, &case.state, options)
+}
+
+/// #175 (reproduction from the issue): a producer accepted on its 50 bar limit and restarted
+/// rate-controlled at that limit under `WellBhpStart::LastAccepted` gets a first direction that
+/// lowers its BHP below the limit. The BHP is held at the limit and the cells take their step,
+/// instead of the well collapsing the whole step to zero.
+#[test]
+fn comp_newton_a_rate_producer_on_its_bhp_limit_still_steps() {
+    use super::newton::WellBhpStart;
     let options = NewtonOptions {
         well_bhp_start: WellBhpStart::LastAccepted,
         ..NewtonOptions::default()
     };
-
-    let (outcome, report) = solve_newton(&problem, &case.state, options);
-    let error = outcome.expect_err("the well's bound collapses on the first iteration");
-    assert_eq!(
-        error,
-        NewtonError::StepBoundCollapsed {
-            site: Some(CollapsedBoundSite::Well("PROD".into())),
-        }
+    let (outcome, report) = solve_rate_producer(
+        100.0,
+        &[0.0, 0.3],
+        1.0,
+        0.1,
+        50.0,
+        1.0,
+        options,
+        Some(&[50.0]),
     );
-    assert!(error.to_string().starts_with("well PROD: "), "{error}");
-    assert_eq!(report.step_scale_history, vec![0.0]);
+    assert!(
+        report
+            .step_scale_history
+            .first()
+            .is_some_and(|tau| *tau > 0.0),
+        "the first step must not collapse: {:?}",
+        report.step_scale_history
+    );
+    assert!(
+        report.linear_history.len() > report.iterations - 1,
+        "the direction was solved again with the well held at its limit: {} solves, {} iterations",
+        report.linear_history.len(),
+        report.iterations
+    );
+    outcome.expect("the solve converges");
+    assert!(
+        report.accepted_well_bhp[0] >= 50.0,
+        "the accepted BHP respects the limit: {}",
+        report.accepted_well_bhp[0]
+    );
+}
 
-    let (outcome, _) = with_step_damping_for_test(0.0, || {
-        solve_newton(&problem, &case.state, NewtonOptions::default())
+/// #175 (default start, from the issue's first comment): a producer started at its control guess
+/// used to creep onto its 25 bar limit, each step bound by the well to 1% of the remaining gap,
+/// until the gap rounded to zero and the bound collapsed. The BHP no longer bounds the cell step.
+#[test]
+fn comp_newton_a_rate_producer_does_not_creep_onto_its_bhp_limit() {
+    let (outcome, report) = solve_rate_producer(
+        50.0,
+        &[0.2, 0.5],
+        10.0,
+        0.5,
+        25.0,
+        1.0,
+        NewtonOptions::default(),
+        None,
+    );
+    outcome.unwrap_or_else(|e| {
+        panic!(
+            "the solve converges: {e}; step scales {:?}",
+            report.step_scale_history
+        )
     });
-    assert_eq!(outcome, Err(NewtonError::StepBoundCollapsed { site: None }));
+    assert!(
+        report.step_scale_history.iter().all(|tau| *tau > 0.5),
+        "no step is held back by the well: {:?}",
+        report.step_scale_history
+    );
+}
+
+/// #163 (one-cell reproduction from the issue): a small-target producer's first full step put its
+/// BHP above the cell pressure, where the connection carries no flow, and the next assembly failed
+/// on a rate row with `d(rate)/d(bhp) = 0`. The stepped BHP stays below the connection pressure.
+#[test]
+fn comp_newton_a_rate_producer_bhp_update_stays_below_its_completion() {
+    let (outcome, report) = solve_rate_producer(
+        100.0,
+        &[0.0, 0.3],
+        1.0,
+        0.02,
+        10.0,
+        1.0,
+        NewtonOptions::default(),
+        None,
+    );
+    outcome.unwrap_or_else(|e| {
+        panic!(
+            "the solve converges: {e}; step scales {:?}",
+            report.step_scale_history
+        )
+    });
+}
+
+/// A two-cell column at `p0` with one rate-controlled producer completed in both cells, the second
+/// completion `head_bar` below the datum, targeting `target_fraction` of the column's inventory per
+/// day against a limit of `0.1 * p0`.
+fn solve_two_completion_producer(
+    p0: f64,
+    head_bar: f64,
+    well_index: f64,
+    target_fraction: f64,
+    dt_days: f64,
+) -> (
+    Result<CompositionalState, NewtonError>,
+    super::newton::NewtonReport,
+) {
+    use super::wells::{Completion, CompositionalWell, WellControl};
+    let case = column(pinned::ternary().unwrap(), 2, p0, &[0.0, 0.3]);
+    let rock = case.rock();
+    let previous = case.previous();
+    let sources = case.zero_sources();
+    let total: f64 = previous.iter().flatten().sum();
+    let wells = [CompositionalWell {
+        id: "PROD".into(),
+        completions: vec![
+            Completion {
+                cell: 0,
+                well_index,
+                head_offset_bar: 0.0,
+            },
+            Completion {
+                cell: 1,
+                well_index,
+                head_offset_bar: head_bar,
+            },
+        ],
+        control: WellControl::MolarRate {
+            target_mol_per_day: -target_fraction * total,
+            bhp_limit_bar: 0.1 * p0,
+        },
+        injection: None,
+    }];
+    let problem = NewtonProblem {
+        spec: &case.spec,
+        layout: &case.layout,
+        rock,
+        relperm: &relperm(),
+        faces: &case.faces,
+        wells: &wells,
+        previous_moles: &previous,
+        sources: &sources,
+        dt_days,
+        accepted_well_bhp: None,
+    };
+    solve_newton(&problem, &case.state, NewtonOptions::default())
+}
+
+/// #163 with two completions, as SPE3's producer has: the first full step put the BHP above both
+/// connection pressures, so neither completion flowed and the rate row was singular. The stepped BHP
+/// stays below the lower connection pressure.
+#[test]
+fn comp_newton_a_two_completion_rate_producer_bhp_update_stays_below_both_completions() {
+    let (outcome, report) = solve_two_completion_producer(100.0, 2.0, 10.0, 0.1, 1.0);
+    outcome.unwrap_or_else(|e| {
+        panic!(
+            "the solve converges: {e}; step scales {:?}",
+            report.step_scale_history
+        )
+    });
+}
+
+/// #163 with two completions, between the connection pressures: the first step put the BHP above
+/// the second completion's connection pressure but below the first's, and the next assembly
+/// rejected the second completion's crossflow. The stepped BHP stays below both.
+#[test]
+fn comp_newton_a_two_completion_rate_producer_bhp_update_does_not_cross_flow() {
+    let (outcome, report) = solve_two_completion_producer(100.0, 2.0, 1.0, 0.01, 0.25);
+    outcome.unwrap_or_else(|e| {
+        panic!(
+            "the solve converges: {e}; step scales {:?}",
+            report.step_scale_history
+        )
+    });
+}
+
+/// #163/#175: where `admissible_rate_bhp` puts a stepped BHP. Inside the control's interval and
+/// below every connection pressure it is the stepped value, bit for bit; past the limit it is the
+/// limit; past the lowest connection pressure it is 99% of the way there from where it started,
+/// or from the limit when it started past it too. An injector is the mirror image.
+#[test]
+fn comp_newton_admissible_rate_bhp_keeps_the_well_flowing() {
+    use super::newton::admissible_rate_bhp;
+    use super::wells::{Completion, CompositionalWell, WellControl};
+    let cells = [
+        CompositionalCellState::new(100.0, vec![0.2, 0.5]).unwrap(),
+        CompositionalCellState::new(90.0, vec![0.2, 0.5]).unwrap(),
+    ];
+    let completions = vec![
+        Completion {
+            cell: 0,
+            well_index: 1.0,
+            head_offset_bar: 0.0,
+        },
+        Completion {
+            cell: 1,
+            well_index: 1.0,
+            head_offset_bar: -2.0,
+        },
+    ];
+    // Connection pressures 100 and 92 bar: a producer flows from both only below 92.
+    let producer = CompositionalWell {
+        id: "P".into(),
+        completions: completions.clone(),
+        control: WellControl::MolarRate {
+            target_mol_per_day: -1.0,
+            bhp_limit_bar: 40.0,
+        },
+        injection: None,
+    };
+    let stepped = 0.1 + 80.0;
+    assert_eq!(
+        admissible_rate_bhp(&producer, &cells, 60.0, stepped),
+        stepped
+    );
+    assert_eq!(admissible_rate_bhp(&producer, &cells, 60.0, 30.0), 40.0);
+    assert_eq!(
+        admissible_rate_bhp(&producer, &cells, 60.0, 95.0),
+        60.0 + 0.99 * (92.0 - 60.0)
+    );
+    assert_eq!(
+        admissible_rate_bhp(&producer, &cells, 93.0, 95.0),
+        40.0 + 0.99 * (92.0 - 40.0)
+    );
+    assert!(admissible_rate_bhp(&producer, &cells, 60.0, f64::NAN).is_nan());
+
+    // An injector flows into both only above 100 bar, and its limit is a maximum.
+    let injector = CompositionalWell {
+        control: WellControl::MolarRate {
+            target_mol_per_day: 1.0,
+            bhp_limit_bar: 150.0,
+        },
+        ..producer.clone()
+    };
+    assert_eq!(admissible_rate_bhp(&injector, &cells, 120.0, 130.0), 130.0);
+    assert_eq!(admissible_rate_bhp(&injector, &cells, 120.0, 170.0), 150.0);
+    assert_eq!(
+        admissible_rate_bhp(&injector, &cells, 120.0, 95.0),
+        120.0 - 0.99 * (120.0 - 100.0)
+    );
+    assert_eq!(
+        admissible_rate_bhp(&injector, &cells, 99.0, 95.0),
+        150.0 - 0.99 * (150.0 - 100.0)
+    );
+
+    // A limit on the wrong side of the connections leaves only the limit, where the next
+    // assembly decides the control. A BHP-controlled well is not touched.
+    let starved = CompositionalWell {
+        control: WellControl::MolarRate {
+            target_mol_per_day: -1.0,
+            bhp_limit_bar: 95.0,
+        },
+        ..producer.clone()
+    };
+    assert_eq!(admissible_rate_bhp(&starved, &cells, 95.0, 97.0), 95.0);
+    let bhp_well = CompositionalWell {
+        control: WellControl::Bhp { target_bar: 50.0 },
+        ..producer
+    };
+    assert_eq!(admissible_rate_bhp(&bhp_well, &cells, 50.0, 500.0), 500.0);
+}
+
+/// #163 review: the clipped BHP is judged by the potential the source evaluates,
+/// `p_cell - (bhp + head)`, not by `p_cell - head`. One ulp below a 92 bar edge (100 bar cell,
+/// 8 bar head), `from + 0.99 (edge - from)` rounds back onto the edge, where the potential is zero
+/// and so is `d(rate)/d(bhp)`. The clip must land on a BHP the source sees drawing.
+#[test]
+fn comp_newton_admissible_rate_bhp_flows_at_the_source_potential() {
+    use super::newton::admissible_rate_bhp;
+    use super::wells::{
+        Completion, CompositionalWell, RateMeasure, WellControl, rate_constraint_at_bhp,
+    };
+    let spec = pinned::ternary().unwrap();
+    let cells = [CompositionalCellState::new(100.0, vec![0.2, 0.5]).unwrap()];
+    let well = CompositionalWell {
+        id: "P".into(),
+        completions: vec![Completion {
+            cell: 0,
+            well_index: 1.0,
+            head_offset_bar: 8.0,
+        }],
+        control: WellControl::MolarRate {
+            target_mol_per_day: -1.0,
+            bhp_limit_bar: 40.0,
+        },
+        injection: None,
+    };
+    let from = 92.0f64.next_down();
+    assert!(100.0 - (from + 8.0) > 0.0, "the start draws");
+    let bhp = admissible_rate_bhp(&well, &cells, from, 93.0);
+    assert!(
+        100.0 - (bhp + 8.0) > 0.0,
+        "the clipped BHP {bhp} must draw at the source's potential"
+    );
+    let constraint = rate_constraint_at_bhp(
+        &spec,
+        &relperm(),
+        &well,
+        &cells,
+        bhp,
+        -1.0,
+        RateMeasure::Molar,
+    )
+    .unwrap();
+    assert_ne!(constraint.bhp_derivative, 0.0);
+
+    // The injector mirror: one ulp above a 92 bar edge, stepped to 91 bar.
+    let injector = CompositionalWell {
+        control: WellControl::MolarRate {
+            target_mol_per_day: 1.0,
+            bhp_limit_bar: 150.0,
+        },
+        ..well
+    };
+    let from = 92.0f64.next_up();
+    let bhp = admissible_rate_bhp(&injector, &cells, from, 91.0);
+    assert!(
+        100.0 - (bhp + 8.0) < 0.0,
+        "the clipped BHP {bhp} must inject at the source's potential"
+    );
+}
+
+/// #163 review: whether a BHP flows is decided by the source potential alone, not by comparing it
+/// with the rounded connection pressure `p_cell - head`. At 80.01 bar and a -18.9 bar head that
+/// edge rounds to 98.91 bar, yet a producer at 98.91 bar still draws 1.4e-14 bar at the source: the
+/// clip must keep it rather than pull the BHP down to the 99% point between the limit and the edge.
+#[test]
+fn comp_newton_admissible_rate_bhp_keeps_a_bhp_the_source_sees_flowing() {
+    use super::newton::admissible_rate_bhp;
+    use super::wells::{Completion, CompositionalWell, WellControl};
+    let cells = [CompositionalCellState::new(80.01, vec![0.2, 0.5]).unwrap()];
+    let well = CompositionalWell {
+        id: "P".into(),
+        completions: vec![Completion {
+            cell: 0,
+            well_index: 1.0,
+            head_offset_bar: -18.9,
+        }],
+        control: WellControl::MolarRate {
+            target_mol_per_day: -1.0,
+            bhp_limit_bar: 40.0,
+        },
+        injection: None,
+    };
+    assert_eq!(80.01 - -18.9, 98.91, "the rounded edge");
+    assert!(
+        80.01 - (98.91 + -18.9) > 0.0,
+        "98.91 bar draws at the source"
+    );
+    // A stepped BHP that draws is kept.
+    assert_eq!(admissible_rate_bhp(&well, &cells, 98.0, 98.91), 98.91);
+    // A starting BHP that draws anchors the clip; nothing between it and the step draws.
+    assert_eq!(admissible_rate_bhp(&well, &cells, 98.91, 99.0), 98.91);
+}
+
+/// #163 review: the search for a flowing BHP is bounded. With a 2^40 bar cell and a 2^40 - 1 bar
+/// head, `bhp + head` rounds to the cell pressure for every BHP in an injector's interval
+/// `[1, 1 + 2^-14]` bar, so no BHP in it injects. A walk one ulp at a time from the 99% point to
+/// the limit took 2.7e11 steps; the clip must see at once that the limit does not flow either and
+/// return it.
+#[test]
+fn comp_newton_admissible_rate_bhp_search_is_bounded_when_nothing_flows() {
+    use super::newton::admissible_rate_bhp;
+    use super::wells::{Completion, CompositionalWell, WellControl};
+    let p = 2.0f64.powi(40);
+    let limit = 1.0 + 2.0f64.powi(-14);
+    let cells = [CompositionalCellState::new(p, vec![0.2, 0.5]).unwrap()];
+    let well = CompositionalWell {
+        id: "I".into(),
+        completions: vec![Completion {
+            cell: 0,
+            well_index: 1.0,
+            head_offset_bar: p - 1.0,
+        }],
+        control: WellControl::MolarRate {
+            target_mol_per_day: 1.0,
+            bhp_limit_bar: limit,
+        },
+        injection: None,
+    };
+    assert_eq!(p - (limit + (p - 1.0)), 0.0, "the limit does not inject");
+    assert_eq!(admissible_rate_bhp(&well, &cells, 1.0, 0.5), limit);
+}
+
+/// #175: a step that reaches a well's BHP limit is bounded there and lands on it, with no
+/// `FRACTION_TO_BOUNDARY` margin; a BHP on its limit moving away from it is not bounded.
+#[test]
+fn comp_newton_limit_step_fraction_reaches_the_limit_exactly() {
+    use super::newton::limit_step_fraction;
+    use super::wells::{CompositionalWell, WellControl};
+    let producer = CompositionalWell::single(
+        "P",
+        0,
+        1.0,
+        WellControl::MolarRate {
+            target_mol_per_day: -1.0,
+            bhp_limit_bar: 40.0,
+        },
+    );
+    assert_eq!(limit_step_fraction(&producer, 60.0, -40.0), Some(0.5));
+    assert_eq!(limit_step_fraction(&producer, 40.0, -1.0), Some(0.0));
+    assert_eq!(limit_step_fraction(&producer, 39.0, -1.0), Some(0.0));
+    assert_eq!(limit_step_fraction(&producer, 40.0, 1.0), None);
+    assert_eq!(limit_step_fraction(&producer, 60.0, f64::NAN), None);
+    let injector = CompositionalWell::single(
+        "I",
+        0,
+        1.0,
+        WellControl::MolarRate {
+            target_mol_per_day: 1.0,
+            bhp_limit_bar: 150.0,
+        },
+    );
+    assert_eq!(limit_step_fraction(&injector, 100.0, 100.0), Some(0.5));
+    assert_eq!(limit_step_fraction(&injector, 100.0, -1.0), None);
+    let bhp_well = CompositionalWell::single("B", 0, 1.0, WellControl::Bhp { target_bar: 1.0 });
+    assert_eq!(limit_step_fraction(&bhp_well, 100.0, -1.0), None);
+}
+
+/// #172: the test-only step damping collapses a positive bound that no site set, and names none.
+#[test]
+fn comp_newton_a_damped_collapse_names_no_site() {
+    use super::newton::with_step_damping_for_test;
+    let (outcome, _) = with_step_damping_for_test(0.0, || {
+        solve_rate_producer(
+            100.0,
+            &[0.0, 0.3],
+            1.0,
+            0.1,
+            50.0,
+            1.0,
+            NewtonOptions::default(),
+            None,
+        )
+    });
+    assert_eq!(
+        outcome.err(),
+        Some(NewtonError::StepBoundCollapsed { site: None })
+    );
+}
+
+/// #163/#175 diagnostic: one-cell rate-producer solves over a grid of pressures, compositions,
+/// limits, well indices, targets and timesteps, counted by outcome. Prints the counts; asserts
+/// nothing. `cargo test --release --lib comp_newton_rate_producer_sweep -- --ignored --nocapture`
+#[test]
+#[ignore = "diagnostic sweep; prints outcome counts"]
+fn comp_newton_rate_producer_sweep() {
+    let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut iterations = 0usize;
+    let mut solves = 0usize;
+    for p0 in [50.0, 100.0, 200.0] {
+        for z in [[0.2, 0.5], [0.0, 0.3], [0.5, 0.2]] {
+            for limit_fraction in [0.1, 0.25, 0.5, 0.8] {
+                for well_index in [0.1, 1.0, 10.0] {
+                    for target in [0.01, 0.02, 0.05, 0.1, 0.2, 0.5] {
+                        for dt in [1.0, 0.5, 0.25] {
+                            let (outcome, report) = solve_rate_producer(
+                                p0,
+                                &z,
+                                well_index,
+                                target,
+                                limit_fraction * p0,
+                                dt,
+                                NewtonOptions::default(),
+                                None,
+                            );
+                            solves += 1;
+                            let key = match outcome {
+                                Ok(_) => {
+                                    iterations += report.iterations;
+                                    "converged".to_string()
+                                }
+                                Err(NewtonError::StepBoundCollapsed { .. }) => {
+                                    "step bound collapsed".into()
+                                }
+                                Err(NewtonError::Assembly(e)) => {
+                                    let text = e.to_string();
+                                    if text.contains("cannot be eliminated") {
+                                        "singular rate row".into()
+                                    } else {
+                                        format!("assembly: {text}")
+                                    }
+                                }
+                                Err(NewtonError::NotConverged { .. }) => "not converged".into(),
+                                Err(e) => format!("other: {e}"),
+                            };
+                            if key != "converged" {
+                                println!(
+                                    "  fail: p0 {p0} z {z:?} limit {limit_fraction} wi {well_index} \
+                                     target {target} dt {dt}: {key}"
+                                );
+                            }
+                            *counts.entry(key).or_default() += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("rate-producer sweep: {solves} solves");
+    for (key, count) in &counts {
+        println!("  {count:5}  {key}");
+    }
+    let converged = counts.get("converged").copied().unwrap_or(0);
+    println!(
+        "  mean Newton iterations over converged solves: {:.3}",
+        iterations as f64 / converged.max(1) as f64
+    );
 }

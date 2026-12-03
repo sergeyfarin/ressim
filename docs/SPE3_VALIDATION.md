@@ -142,7 +142,7 @@ published nine-component characterization, the deck's four-layer grid and two-co
 6200 Mscf/d separator-gas production, 4700 Mscf/d recycle for ten years, then shut-in for the
 five-year blowdown. It is exported as `opm/compositional/spe3/case.json` and is **withheld from the
 picker**, because the recycle is not yet the published one, the independent 3-D JutulDarcy reference
-and its scorecard row are not committed, and the full run fails in year 12 (#164; see
+and its scorecard row are not committed, and the full run fails in year 9 (#164; see
 "Full-horizon replay (#157)" below). Nothing on this page claims that reservoir run matches a
 reference.
 
@@ -195,7 +195,11 @@ mean of cell pressures with static pore volumes. Kenyon–Behie (SPE 12278, pp. 
 at 15 years or 1,000 psi average reservoir pressure, whichever is first, without saying how they
 average.
 
-### Result
+### Result on `c41a6b33`, before the rate-well fix
+
+The rate-well BHP fix (#163, #175) changed the path, and the run now fails earlier on the same
+defect; see *After the rate-well fix* below. This record stays because it is the only one that
+reaches the blowdown and the 2500 psia crossing that #96 depends on.
 
 Recorded on `c41a6b33`, release, one core, AMD EPYC 3251. A first run on `976e2afa` (the #162
 fix, before the review changes to the driver) gave the same failure, counts, balance and seed:
@@ -292,7 +296,60 @@ linear solves. Probes isolated it to rate control on a two-completion well: the 
 dropped the cross blocks between completions (#162). With them, month 1 takes one attempt, six
 iterations and 8 s.
 
+### After the rate-well fix (#163, #175)
+
+Recorded on `2b7e6c67` (the engine of `0b7b8b87` plus a refactor that changes no result), release, one core, AMD EPYC 3251, with other runs
+on the box. The first run, on `0b7b8b87`, gave the same failure, counts, balance and seed.
+
+**The run fails at 2937.21875 d**, in year 9 of cycling, half-way through report 97: one 15.22 d
+step is accepted, and every attempt of the call for the report's remaining 15.21875 d fails. The
+last failure is the same #164 separator flash as before: `stability test failed: LiquidLike trial
+did not converge in 100000 iterations (residual norm 1.93e-28, K norm 278.8)`. Each of the ten
+attempts fails at its first assembly, before any Newton step, so no timestep cut can help. **The
+engine before the fix fails identically from this state.** Stepping the frozen state on `7518d043`
+gives the same ten failures, with the same residual and K norm. So the fix did not create this
+failure. It changed the path, and the new path meets #164 about 1,172 days before the old one
+did. The state is frozen as `opm/compositional/spe3/stall_2937.json`, and
+`comp_spe3_seed_2937_reproduces_the_separator_stability_failure` reproduces it. The replay's
+no-regression floor moved from 4109.0625 d to 2937.21875 d in the same commit, with that
+justification. `stall_4109.json` still reproduces its own failure.
+
+Wall time 1,546 s (26 min; 1,446 s on the first run) and peak resident memory 37 MB for 96
+reports: 102 accepted steps, 16 failed attempts and 790 Newton iterations in accepted attempts. The signed component balance is at most
+`3.53e-11` of the initial inventory after every accepted step.
+
+| Year | Day | Datum, PV (psia) | Average, PV (psia) | Separator gas (Mscf/d) | Condensate (STB/d) | Injector BHP (psia) | Two-phase cells | Steps | Failed | Newton | Wall (s) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 365.25 | 3410.9 | 3396.8 | 6200 | 672 | 3425.5 | 299 | 12 | 0 | 65 | 415 |
+| 2 | 730.50 | 3302.3 | 3288.2 | 6200 | 616 | 3317.0 | 290 | 12 | 0 | 109 | 166 |
+| 3 | 1095.75 | 3201.2 | 3187.1 | 6200 | 567 | 3215.9 | 280 | 12 | 0 | 97 | 136 |
+| 4 | 1461.00 | 3105.9 | 3091.8 | 6200 | 517 | 3120.5 | 272 | 14 | 2 | 110 | 236 |
+| 5 | 1826.25 | 3015.1 | 3001.1 | 6200 | 458 | 3029.9 | 266 | 13 | 1 | 102 | 242 |
+| 6 | 2191.50 | 2928.1 | 2914.0 | 6200 | 399 | 2942.9 | 261 | 13 | 1 | 93 | 106 |
+| 7 | 2556.75 | 2843.9 | 2829.8 | 6200 | 343 | 2858.9 | 257 | 13 | 1 | 111 | 132 |
+| 8 | 2922.00 | 2762.1 | 2748.0 | 6200 | 291 | 2777.4 | 253 | 12 | 0 | 97 | 93 |
+| report 97, to the failure | 2937.22 | | | | | | | 1 | 11 | 6 | 20 |
+
+The last row is report 97 up to the failure: one accepted 15.22 d step, one failed attempt before
+it, and the failing call's ten.
+
+Columns as in the table above. Against the `c41a6b33` record, over the same eight years:
+
+- **Failed attempts fall from 54 to 5.** Years 1–3 go from 6 / 26 / 14 to 0 / 0 / 0. Those 46 were
+  41 singular rate rows (#163), 3 #164 stability failures and 2 crossflow rejections, and all are
+  gone. Years 4–8 have 5, against 8; they are not classified.
+- **Accepted steps fall from 139 to 101 and Newton iterations from 941 to 784.** Most reports now
+  take one step.
+- **The physics does not move beyond the path difference.** At each year's last report, datum and
+  average pressure agree with the earlier record to 0.1 psia, condensate to 1 STB/d, and the
+  injector BHP to 0.1 psia. The producer stays on its 6200 Mscf/d target, and no accepted step of
+  either well ran at its BHP limit.
+
 ### What this allows for #96 (fixed-recycle variant only)
+
+The datum-pressure path below comes from the `c41a6b33` record. The current engine does not reach
+the blowdown until #164 is fixed. Over the eight years both records cover, the two datum paths
+agree to 0.1 psia.
 
 The fixed 815 psia train is valid for **the ten cycling years and the first three blowdown months
 of this modified payload**: the datum pressure stays at or above 2523.7 psia through report 123
@@ -314,6 +371,7 @@ record from the recycle path before #96 can be waived for it.
 # fails unless it gets there:
 SPE3_REPLAY_OUT=replay.json SPE3_SEED_OUT=seed.json \
   cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_full_horizon_replay -- --ignored --nocapture
-# The #164 failure from its frozen seed (11 s):
-cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_seed_4109 -- --ignored --nocapture
+# The #164 failures from their frozen seeds (about 11 s together): 2937.21875 d, where the replay
+# fails since #163/#175, and 4109.0625 d, where it failed before:
+cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_seed_ -- --ignored --nocapture
 ```

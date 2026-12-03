@@ -248,6 +248,23 @@ impl WellControl {
     pub fn is_rate(&self) -> bool {
         matches!(self, Self::MolarRate { .. } | Self::SurfaceRate { .. })
     }
+
+    /// A rate control's signed target and its BHP limit, or `None` for a BHP-controlled or
+    /// shut-in well. A positive target injects.
+    pub(super) fn rate_target_and_limit(&self) -> Option<(f64, f64)> {
+        match self {
+            Self::MolarRate {
+                target_mol_per_day,
+                bhp_limit_bar,
+            } => Some((*target_mol_per_day, *bhp_limit_bar)),
+            Self::SurfaceRate {
+                target_m3_per_day,
+                bhp_limit_bar,
+                ..
+            } => Some((*target_m3_per_day, *bhp_limit_bar)),
+            Self::Bhp { .. } | Self::ShutIn => None,
+        }
+    }
 }
 
 impl CompositionalWell {
@@ -489,7 +506,7 @@ fn rate_initial_bhp(
 
 /// The admissible BHP interval for a rate target: the limit is a maximum for an injector and a
 /// minimum for a producer.
-fn rate_bhp_interval(target: f64, bhp_limit_bar: f64) -> (f64, f64) {
+pub(super) fn rate_bhp_interval(target: f64, bhp_limit_bar: f64) -> (f64, f64) {
     if target > 0.0 {
         (BHP_SEARCH_MIN_BAR, bhp_limit_bar.min(BHP_SEARCH_MAX_BAR))
     } else {

@@ -159,7 +159,24 @@ clean worktree at `5f3e6b8b` and verified by `run-spe5.sh --shut-in --check` at 
 
 ResSim's four failed attempts are single halvings on the first interval of four water years
 (the intervals starting at 2922, 3652.5, 4383 and 5113.5 d); every step in the stop window is a whole interval, so here the stop's
-resolution is the interval on both sides. The shared comparator
+resolution is the interval on both sides.
+
+**After the rate-well BHP fix (#163, #175), on `0b7b8b87`: same stop, no failed attempts.** The
+same replay stops on the same report for the same reason: 6285.34375 d, report 1239, water cut.
+The water cut there is 0.8344891317395606, 2.9e-6 below the 0.8344920492842325 above, and the run
+took 1,239 accepted steps, **0 failed attempts** and 6,226 Newton iterations (909 s, with other
+runs on the box). The four failed attempts above were all the #175 creep. A probe of `master` at
+`7518d043` that printed every Newton failure through 5118.57 d shows each of them with the
+signature: step scales shrinking about 100× per iteration (`0.0034, 3.4e-5, 3.4e-7, …`) while a
+rate-controlled well crept onto its BHP limit. Three ran out of iterations and one ended on a
+direction removing an absent component. Without the four halvings the path differs slightly,
+which accounts for the water-cut difference. This is the one deliberate exception to #163's
+acceptance that the replay keep water cut 0.8344920492842325 bit for bit: the run never overshot
+a completion, but its BHP limit bound was active, and every iteration where it was now takes a
+different step (`docs/COMPOSITIONAL_WELL_DESIGN.md`, "The BHP update"). The WASM worker path (`compositionalSession.spe5.test.ts`,
+`SPE5_WASM_REPLAY=1`, on `2b7e6c67`, Node, 1,207 s) still matches it bit for bit: completed, water-cut
+termination at 6285.34375 d after 1,239 steps, water cut 0.8344891317395606. The table above was
+recorded before the fix and is not re-recorded here. The shared comparator
 (`compare_small_direct.py --case spe5_shut_in`, commands below) prints:
 
 ```text

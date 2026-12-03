@@ -134,6 +134,74 @@ at capacity flips mode on every Newton iterate. This is stateless, so a retry an
 the same decision from the same state. The switch is per assembly, and `WellResult.on_bhp_limit`
 reports the active mode; a BHP-limited well contributes no rate row and no BHP unknown.
 
+### The BHP update (#163, #175)
+
+The BHP correction recovered from the rate row has two edges, and the Newton step
+(`compositional/newton.rs`, module docs) treats them differently because crossing them means
+different things.
+
+- **The BHP limit is a change of control.** The step stops where the BHP reaches the limit and
+  lands on it exactly. Until #175 the bound kept the BHP 1% short of the limit, as the cells'
+  fraction-to-boundary does. A well that the linearization kept pushing outward then crept onto
+  its limit, each step 1% of the remaining gap, until the gap rounded to zero and the whole step
+  collapsed. A well already on its limit whose update still points past it is now **held there on
+  BHP control and the direction is solved again**, so the cells step with the well as it will
+  run; the next assembly decides the control afresh. An earlier version of the fix clamped the
+  BHP at the limit and kept the cells' step. That step had been solved for a BHP below the limit,
+  so the cells over-produced, and the well cycled between rate and BHP control without
+  converging.
+- **The completions' connection pressures are the edge of the well model.** A producer flows from
+  every completion only below its lowest connection pressure `p_cell − head`, and an injector into
+  every completion only above its highest. Past that edge a single completion carries no flow, so
+  `d(rate)/d(bhp)` is exactly zero and the rate row cannot be eliminated (#163). A
+  multi-completion well crossflows instead, which is rejected. Nothing was bounding the BHP there.
+  The cells' direction is not wrong in this case, only the nonlinear BHP update overshot, so the
+  cells keep their step and the stepped BHP alone is put 99% of the way from where it was to the
+  edge. If it started past the edge too, it is put 99% of the way from the limit.
+
+The clip judges "flowing" by the potential the source term evaluates, `p_cell − (bhp + head)`, not
+by `p_cell − head`: one ulp short of the edge the two can round differently, and a clipped BHP
+that the source sees at zero potential has a zero `d(rate)/d(bhp)` again. The potential decides on
+its own: a BHP that flows at the source is kept even when it is not below the rounded
+`p_cell − head`. When the 99% point rounds onto the edge, the clip bisects between the anchor and
+that point for the flowing BHP nearest it; the potential never increases with the BHP, so the
+flowing BHPs form one interval and the bisection ends within a few dozen passes. If even the
+interval's flowing end does not flow, no BHP in the interval does, and the clip returns the limit
+for the assembly to report.
+
+What the change leaves alone is defined by which bounds activate, not by how far the BHP moves.
+The old well bound limited the step 99% of the way to three BHPs: the control limit and both ends
+of the absolute search interval (1 and 2000 bar). An iteration on which none of them was active
+and the stepped BHP flows at every completion is unchanged, bit for bit. One on which the old
+bound was active at the control limit now takes a step `1 / 0.99` longer, landing on the limit,
+or holds the well and re-solves. One on which it was active at a search end now takes the cells'
+whole step and clamps only the BHP: a producer moving from 1999 to 2001 bar was scaled to 0.495
+and is now not scaled. One whose BHP would have crossed a completion is now clipped. Any of these
+puts the rest of the solve on a different Newton path. Both paths converge to the Newton
+tolerance, but that bounds each one's scaled residual, not the difference between their
+pressures, water cuts or other outputs; that difference needs its own evidence. A run is
+bit-identical only if no iteration of it activated any of these bounds. The SPE5 shut-in replay
+is not: its four #175 halvings are gone, and its water cut at the same stop moved from
+0.8344920492842325 to 0.8344891317395606 (`docs/SPE5_VALIDATION.md`). That is the one deliberate
+exception to #163's acceptance that cases which never overshoot stay bit-identical; SPE5 did not
+overshoot a completion, but it did creep onto its limit.
+
+A one-cell rate-producer sweep (`comp_newton_rate_producer_sweep`; 3 pressures × 3 compositions ×
+4 limits × 3 well indices × 6 targets × 3 timesteps, default start) went from 1,659 to 1,927
+converged solves of 1,944. The 163 singular rate rows and 122 collapsed step bounds are gone, and
+the 17 solves that still fail all failed before. They cycle between rate and BHP control on
+targets of up to half the cell's inventory per day, which only a shorter timestep resolves.
+
+A two-completion producer that cannot meet a small target without crossflow now fails by
+exhausting its Newton iterations instead of failing at the second assembly. With completions
+`head` bar apart, a target smaller than the rate at a drawdown of `head` on the upper completion
+has no solution with both completions drawing. The well model rejects crossflow, so the only
+solution would be the upper completion shut in, which V1 does not model. The step now holds the
+BHP below the lower connection pressure until the iteration budget runs out, where it used to fail
+at once on crossflow or a singular row. Such a case fails either way. A scratch sweep of 270
+two-cell solves found 174 feasible cases, of which 173 converge (140 before), and 96 infeasible
+ones, of which 6 converge once the cell pressures drop and 90 exhaust the budget.
+
 ## Connection law and sign convention
 
 ```text
