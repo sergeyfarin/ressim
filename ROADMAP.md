@@ -138,16 +138,14 @@ and C13's product integration is complete (#29). Next:
   SPE3 starts with [#157 — a full-horizon native replay of the authored payload](https://github.com/sergeyfarin/ressim/issues/157).
   The replay has now been run (`docs/SPE3_VALIDATION.md`, "Full-horizon replay (#157)"). It needed
   [#162](https://github.com/sergeyfarin/ressim/issues/162), a Jacobian fix for multi-completion rate
-  wells. Since the rate-well BHP fix ([#163](https://github.com/sergeyfarin/ressim/issues/163),
-  [#175](https://github.com/sergeyfarin/ressim/issues/175)) it fails in year 9 of cycling, at
-  2937.21875 d, on a separator stability trial
-  ([#164](https://github.com/sergeyfarin/ressim/issues/164)); before that fix the same failure came
-  at 4109.0625 d, in the blowdown. The pressure evidence is from that earlier replay (`c41a6b33`):
-  the datum pressure stayed above 2500 psia through cycling and crossed it between the reports at
-  3743.8125 d and 3774.25 d. The current replay stops before the crossing, so it neither confirms
-  nor moves it until #164 is fixed. That evidence decides how much of [#96 — Switchable separator train](https://github.com/sergeyfarin/ressim/issues/96)
-  the **fixed-recycle variant** needs. Published Case 1 needs the same evidence from the
-  produced-gas recycle path before #96 can be waived for it. SPE3 then needs
+  wells, the rate-well BHP fix ([#163](https://github.com/sergeyfarin/ressim/issues/163),
+  [#175](https://github.com/sergeyfarin/ressim/issues/175)), and the separator stability fix
+  ([#164](https://github.com/sergeyfarin/ressim/issues/164)). The fixed-recycle replay completes
+  15 years (5478.75 d). Datum pressure stays above 2500 psia through cycling and crosses it
+  between 3743.8125 d and 3774.25 d. A fixed high-pressure train can therefore serve a restricted
+  case through day 3743.8125. Following the published separator rule through blowdown needs
+  [#96 — Switchable separator train](https://github.com/sergeyfarin/ressim/issues/96). Published
+  Case 1 needs the same datum-pressure evidence from the produced-gas recycle path. SPE3 then needs
   [#97 — Produced-gas recycling](https://github.com/sergeyfarin/ressim/issues/97), or an owner
   decision to offer the labelled modified fixed-recycle case first. After that come its own 3-D
   JutulDarcy reference, #155's budget and #156's parity.

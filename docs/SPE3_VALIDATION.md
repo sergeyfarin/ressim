@@ -172,8 +172,9 @@ benchmark's fluid model. A published comparison should use the compositional par
 - **Metadata agreement.** The generic `producerI/producerJ` are `(6, 6)`, matching the decoded
   completion cells, so spatial profiles sample the producer's actual location.
 
-The reservoir case needs produced-gas recycle (#97), a completed full-horizon replay, a
-JutulDarcy 3-D reference and its rows on the shared scorecard before it is offered.
+The fixed-recycle replay completes the full horizon after #164. The reservoir case still needs
+produced-gas recycle (#97), the separator decision (#96), a JutulDarcy 3-D reference and its rows
+on the shared scorecard before it is offered.
 
 ## Full-horizon replay (#157)
 
@@ -357,15 +358,31 @@ ratio to within `1e-12` of one. This covers the measured oscillation while keepi
 The short thermodynamics test flashes both traced feeds and checks component balance and fugacity
 equality. The two checkpoint tests exercise the rate-well and separator path end to end.
 
+On `a5fdc646`, the release replay completed all 180 reports through **5478.75 d**, passing both
+historical stops. Each frozen seed advanced to its next report on the first attempt: to
+2952.4375 d in 5 Newton iterations and to 4139.5 d in 6. The from-scratch run took 184 accepted
+steps, 4 rejected attempts and 1294 Newton iterations in accepted steps. The worst relative
+component balance was `6.384051631036567e-11`, and the wall time was 1958 s with other validation
+running. Over the first eight years it took 99 accepted steps, 3 rejected attempts and 773 Newton
+iterations, compared with 101, 5 and 784 after the rate-well fix alone.
+
+```bash
+SPE3_REPLAY_OUT=spe3-replay.json SPE3_SEED_OUT=spe3-later-seed.json \
+  cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_ -- --ignored --nocapture
+```
+
+In the fixed-recycle run, the injector shut in at year 10 as scheduled. Neither well reached its
+BHP limit. Average reservoir pressure ended at **1140.6 psia**, so 15 years came before the
+1000 psia endpoint. The datum pressure was **2603.8 psia** at the end of cycling. Its 2500 psia
+crossing stayed in the historical monthly bracket: **2523.7 psia at 3743.8125 d** and
+**2497.3 psia at 3774.25 d**. Each of those two reports took one accepted step.
+
 ### What this allows for #96 (fixed-recycle variant only)
 
-The datum-pressure path below comes from the `c41a6b33` record. The rate-well fix replay ended
-before the blowdown. Over the eight years both historical records cover, the two datum paths
-agree to 0.1 psia.
-
-The fixed 815 psia train is valid for **the ten cycling years and the first three blowdown months
-of this modified payload**: the datum pressure stays at or above 2523.7 psia through report 123
-(3743.8125 d), and report 124 (3774.25 d) is already below 2500 psia. So #96's option 3 (keep the
+The full replay on `a5fdc646` confirms the `c41a6b33` pressure bracket. The fixed 815 psia train
+is valid for **the ten cycling years and the first three blowdown months of this modified
+payload**. The datum pressure stays at or above 2523.7 psia through report 123 (3743.8125 d),
+and report 124 (3774.25 d) is below 2500 psia. So #96's option 3 (keep the
 fixed train and restrict the case to the high-pressure window) is admissible for the fixed-recycle
 variant only if the case stops at report 123, 3743.8125 d, the last report verified above the
 switch pressure. That drops almost all of the five-year blowdown and the published endpoint.
