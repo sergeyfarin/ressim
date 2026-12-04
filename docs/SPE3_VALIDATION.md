@@ -267,10 +267,9 @@ What each question of #157 gets:
   the first below. It then falls about 26 psi
   a month after that.
 - **Average pressure and the endpoint.** 2589.7 psia at the end of cycling and 2203.1 psia at the
-  failure, so the run never reaches 1,000 psia. Which endpoint ends this run (15 years, or 1,000 psi
-  first) is **undetermined** until #164 lets it continue. At the last months' rate, about 25 psi a
-  month, the blowdown would need about 48 more months against the 45 left in the horizon; that is
-  too close for a linear extrapolation to settle.
+  failure. This historical run ends before either endpoint. The
+  [completed #164 replay](#separator-trial-roundoff-164) reached 15 years with average reservoir
+  pressure still above 1,000 psia.
 - **Control mode.** Taken from the engine, not inferred from rates: the accepted solve reports
   whether each rate-controlled well ran at its BHP limit, and the replay counts it per report. **No
   accepted step of either well ran at its BHP limit**, including the step that ends on the
@@ -376,6 +375,8 @@ BHP limit. Average reservoir pressure ended at **1140.6 psia**, so 15 years came
 1000 psia endpoint. The datum pressure was **2603.8 psia** at the end of cycling. Its 2500 psia
 crossing stayed in the historical monthly bracket: **2523.7 psia at 3743.8125 d** and
 **2497.3 psia at 3774.25 d**. Each of those two reports took one accepted step.
+The regression requires the replay to reach its requested last report without a failure and
+checks the crossing window. A shorter replay ending before report 124 can finish without a crossing.
 
 ### What this allows for #96 (fixed-recycle variant only)
 

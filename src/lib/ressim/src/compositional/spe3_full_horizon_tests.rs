@@ -51,13 +51,8 @@ const INITIAL_DATUM_PRESSURE_BAR: f64 = 3550.0 * PSI_TO_BAR;
 const SEPARATOR_SWITCH_BAR: f64 = 2500.0 * PSI_TO_BAR;
 /// SPE 12278 pp. 983–984: the run ends at 1,000 psi average reservoir pressure if before 15 years.
 const ENDPOINT_AVERAGE_BAR: f64 = 1000.0 * PSI_TO_BAR;
-/// The later of the two historical #164 stops. The default replay must pass it.
-const LAST_SEPARATOR_STALL_DAYS: f64 = 4109.0625;
-/// The #164 failure, as the producer's assembly reports it.
-const SEPARATOR_STABILITY_FAILURE: &str =
-    "well PROD: surface flash failed: stability test failed: LiquidLike trial did not converge";
-/// The injector shuts at year 10 (`comp_spe3_gas_cycling.ts` → `schedule`).
-const CYCLING_END_DAYS: f64 = 3652.5;
+/// The crossing falls after report 123 and by report 124 (SPE3 validation, #164).
+const DATUM_CROSSING_WINDOW_DAYS: (f64, f64) = (123.0 * MONTH_DAYS, 124.0 * MONTH_DAYS);
 
 fn spe3_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../opm/compositional/spe3")
@@ -474,17 +469,15 @@ fn comp_spe3_datum_pressure_is_the_initial_datum_pressure() {
 ///
 /// On `0b7b8b87` it fails at 2937.21875 d, in year 9 of cycling, on the separator stability trial
 /// (#164); before #163/#175 (`976e2afa`) the same failure came at 4109.0625 d, in the blowdown.
-/// The default replay must pass both historical stalls and report any later failure. Every
-/// accepted step must close component balance, and the datum pressure must stay above 2500 psia
-/// throughout cycling. An explicit `SPE3_LAST_DAY` must reach its requested last report.
+/// The replay must reach 15 years or its explicit `SPE3_LAST_DAY` without a step failure, close
+/// component balance, and cross 2500 psia at the datum in the recorded window if it runs that far.
 #[test]
 #[ignore = "SPE3 Case 1 (modified) over 15 years at monthly reports; minutes; run with --release"]
 fn comp_spe3_full_horizon_replay() {
-    let requested: Option<f64> = std::env::var("SPE3_LAST_DAY").ok().map(|v| {
+    let last_day = std::env::var("SPE3_LAST_DAY").map_or(HORIZON_DAYS, |v| {
         v.parse()
             .unwrap_or_else(|_| panic!("SPE3_LAST_DAY={v:?} is not a day"))
     });
-    let last_day = requested.unwrap_or(HORIZON_DAYS);
     let outcome = run(last_day);
     if let Ok(path) = std::env::var("SPE3_REPLAY_OUT") {
         write(&path, &outcome.body);
@@ -493,41 +486,27 @@ fn comp_spe3_full_horizon_replay() {
         "reached {:.4} d, worst relative component balance {:e}",
         outcome.reached_day, outcome.worst_relative_balance
     );
-    if requested.is_some() {
-        // An explicit target must reach its own last report with no failure.
-        assert!(
-            outcome.failure.is_none() && (outcome.reached_day - last_day).abs() < 1e-6,
-            "the requested {last_day} d run stopped at {:.4} d: {:?}",
-            outcome.reached_day,
-            outcome.failure
-        );
-    } else {
-        assert!(
-            outcome.reached_day > LAST_SEPARATOR_STALL_DAYS,
-            "the replay stopped at {:.4} d without passing {LAST_SEPARATOR_STALL_DAYS} d: {:?}",
-            outcome.reached_day,
-            outcome.failure
-        );
-        if let Some(failure) = &outcome.failure {
-            let message = failure["message"].as_str().expect("recorded step failure");
-            println!("later replay failure: {failure}");
-            assert!(
-                !message.contains(SEPARATOR_STABILITY_FAILURE),
-                "the separator stability failure recurred at {:.4} d: {message}",
-                outcome.reached_day
-            );
-        }
-    }
+    assert!(
+        outcome.failure.is_none() && (outcome.reached_day - last_day).abs() < 1e-6,
+        "the requested {last_day} d run stopped at {:.4} d: {:?}",
+        outcome.reached_day,
+        outcome.failure
+    );
     assert!(
         outcome.worst_relative_balance < 1e-9,
         "component balance {:e}",
         outcome.worst_relative_balance
     );
-    if let Some(day) = outcome.datum_crossing_day {
-        assert!(
-            day > CYCLING_END_DAYS,
-            "the datum pressure fell below 2500 psia during cycling, at {day} d"
-        );
+    let (after_day, by_day) = DATUM_CROSSING_WINDOW_DAYS;
+    match outcome.datum_crossing_day {
+        Some(day) => assert!(
+            day > after_day && day <= by_day,
+            "datum pressure crossed 2500 psia at {day} d, expected after {after_day} d and by {by_day} d"
+        ),
+        None => assert!(
+            last_day < by_day,
+            "datum pressure stayed above 2500 psia through {last_day} d, expected a crossing by {by_day} d"
+        ),
     }
 }
 

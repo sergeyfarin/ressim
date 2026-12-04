@@ -1100,3 +1100,41 @@ pub(crate) fn test_stability_with_margin_seed(
         margin_seed: margin_seed.map(|(_, k)| k),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::trial_step_at_roundoff;
+
+    #[test]
+    fn comp_stability_roundoff_exit_requires_a_decided_trial() {
+        // The two positive cases use traced substitutions from the SPE3 separator seeds.
+        let cases = [
+            ("inside the band", 1.0 + 5e-10, 1.0 + 5e-10, 1e-28, false),
+            ("across one", 1.0 - 5e-13, 1.0 + 5e-13, 1e-28, false),
+            ("large residual", 2.0, 2.0, 1e-23, false),
+            ("large sum step", 2.0, 2.0 + 1e-11, 1e-28, false),
+            (
+                "SPE3 primary",
+                984.858_306_423_904_3,
+                984.858_306_423_914_8,
+                1.93e-28,
+                true,
+            ),
+            (
+                "SPE3 stock tank",
+                5_611_033.549_045_732,
+                5_611_033.549_045_793,
+                8.33e-27,
+                true,
+            ),
+        ];
+        for (case, sum, next_sum, residual, expected) in cases {
+            let step = f64::abs(next_sum - sum);
+            assert_eq!(
+                trial_step_at_roundoff(sum, next_sum, step, residual),
+                expected,
+                "{case}"
+            );
+        }
+    }
+}

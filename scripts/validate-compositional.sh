@@ -97,7 +97,7 @@ run_thermo() {
     run_filter comp_spec_       19   # C1 specification
     run_filter comp_units_       9   # C1 units and the gas-constant contract
     run_filter comp_eos_        20   # C2 Peng-Robinson
-    run_filter comp_stability_   7   # C3a Michelsen stability
+    run_filter comp_stability_  14   # C3a Michelsen stability; #164 roundoff exit guard
     run_filter comp_rr_          6   # C3b Rachford-Rice, including the extended window
     run_filter comp_flash_      13   # C3b flash
     run_filter comp_derivatives_ 12  # C4
@@ -123,7 +123,7 @@ run_thermo() {
     run_filter comp_matched_      1   # C12 at the reference's own timestep - see the forensics doc
     run_filter comp_oracle_       3   # the oracle convergence census, and the band rule it enforces
     run_filter comp_injection_    1   # surface-rate control on a MIXTURE, against OPM's own flash
-    run_filter comp_spe3_        11   # #51/#52/#157: fluid/separator/CVD/1D gates, the authored payload, its datum convention
+    run_filter comp_spe3_        12   # #51/#52/#157 fluid/separator/CVD/1D and payload; #164 separator roundoff
     run_filter comp_spe5_        10   # #52: payload, EOS gradient, closed-well equilibrium, seed states, #154 shut-in policy, #159 seed
     run_filter comp_water_       18   # #46: immiscible water, Stone II, FD Jacobian, conservation, JutulDarcy
     run_filter comp_schedule_    11   # #50: WAG, both short boundaries, restore policy, mass ledger and restart; #157 accepted control at a shut-in
