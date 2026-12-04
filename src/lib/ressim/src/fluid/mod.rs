@@ -14,15 +14,11 @@
 //! Units inside this module are SI — Pa, K, mol, m³, kg/mol — without exception. The reservoir's
 //! oil-field units stop at [`units`].
 //!
-//! Status: C1–C5 complete — specification and units, the PR EOS, phase stability, the PT
-//! flash, equilibrium derivatives, LBC viscosity and the surface separation. C6 (the standalone
-//! thermodynamic admission gate) and everything from C7 on are not yet started.
+//! The compositional simulator uses this module for the PR EOS, phase stability, PT flash,
+//! equilibrium derivatives, LBC viscosity and surface separation. The thermodynamics gate
+//! exercises these components independently of the simulator.
 
-// The specification and unit API is consumed by this module's own tests and, from C2 onward, by
-// the EOS. Until then the crate has no non-test caller, and without this the build gains ~30
-// dead-code warnings that would bury a real one. Scoped to `fluid` on purpose, and removable as
-// soon as C2 lands: `eos.rs` uses the components, the interaction matrix, the gas constant and
-// every unit conversion here.
+// Some standalone thermodynamic entry points are used only by the admission tests.
 #![allow(dead_code)]
 
 pub mod derivatives;
