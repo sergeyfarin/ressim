@@ -139,6 +139,64 @@ fn comp_spe3_separator_train_matches_independent_flash_and_conserves_every_compo
 }
 
 #[test]
+fn comp_spe3_separator_flash_resolves_roundoff_limited_stability_trials() {
+    let spec = pinned::spe3().unwrap();
+    // The exact stage feeds traced from the 2937.21875 d and 4109.0625 d checkpoints (#164).
+    let feeds = [
+        (
+            0,
+            [
+                0.012_672_701_176_419_558,
+                0.020_594_181_848_441_327,
+                0.696_672_527_392_059_3,
+                0.090_296_633_623_859_66,
+                0.059_251_830_435_499_29,
+                0.089_740_800_834_657_08,
+                0.023_496_128_626_301_155,
+                0.006_844_015_684_481_834,
+                0.000_431_180_378_280_779_83,
+            ],
+        ),
+        (
+            2,
+            [
+                0.000_858_876_583_637_972_3,
+                4.153_367_068_876_446_5e-5,
+                0.008_494_450_718_551_967,
+                0.021_274_359_207_282_517,
+                0.084_788_591_220_232_25,
+                0.341_777_469_549_304_66,
+                0.433_279_887_104_252_3,
+                0.106_832_666_246_629_17,
+                0.002_652_165_699_420_32,
+            ],
+        ),
+    ];
+    for (stage, z) in feeds {
+        let conditions = spec.separator_stages()[stage];
+        let state = flash(
+            &spec,
+            conditions.pressure_pa,
+            conditions.temperature_k,
+            &z,
+            None,
+        )
+        .unwrap_or_else(|error| panic!("separator stage {}: {error}", stage + 1));
+        assert_eq!(state.phase_state, PhaseState::TwoPhase);
+        assert!(state.beta > 0.0 && state.beta < 1.0);
+        let liquid = state.liquid.as_ref().expect("liquid properties");
+        let vapour = state.vapour.as_ref().expect("vapour properties");
+        for (i, &zi) in z.iter().enumerate() {
+            let recovered = state.l_liquid() * state.x[i] + state.beta * state.y[i];
+            assert!((recovered - zi).abs() < 1e-10, "component {i}");
+            let ln_f_liquid = state.x[i].ln() + liquid.ln_phi[i];
+            let ln_f_vapour = state.y[i].ln() + vapour.ln_phi[i];
+            assert!((ln_f_liquid - ln_f_vapour).abs() < 1e-8, "component {i}");
+        }
+    }
+}
+
+#[test]
 fn comp_spe3_translated_density_derivatives_match_finite_differences() {
     let spec = pinned::spe3().unwrap();
     for pressure in [260e5, 220e5] {

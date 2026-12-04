@@ -409,14 +409,16 @@ scaled residual changed sign across the jump. A monotone line search cannot cros
 discontinuity, and the full Newton iteration two-cycled between the branches. Cutting the timestep
 only shrinks the jump until the whole transition is avoided; it does not make the step affordable.
 
-`TRIAL_SUM_TOLERANCE` is now `1e-12`, and the trial iteration must itself stop changing the trial
-sum to `1e-14` relative before the verdict is used. The squared K-update residual alone does not
-bound the trial sum — the sum is stationary at the fixed point, so its error is second order in K
+`TRIAL_SUM_TOLERANCE` is now `1e-12`, and near the phase boundary the trial iteration must stop
+changing the trial sum to `1e-14` relative before the verdict is used. The squared K-update
+residual alone does not bound the trial sum — the sum is stationary at the fixed point, so its error is second order in K
 and judging it from the residual needs an unmeasured curvature factor — which is why the sum-step
 check is explicit. The split now continues from `beta = 0.0649` to zero; the true switch is at
 **225.0379687 bar**, where `beta = 1.1e-8` and the relative molar-volume jump is **8.9e-11**, below
 the `1e-8` nonlinear acceptance tolerance. A warm seed from below the switch and a cold start agree
 at 225.0376 bar, where the first version of this fix had cold single-phase and warm two-phase.
+The [SPE3 roundoff exit](SPE3_VALIDATION.md#separator-trial-roundoff-164) applies away from this
+boundary.
 
 The switch regression is `comp_flash_keeps_a_near_critical_split_continuous` (it scans through the
 true switch and bounds the volume jump), and the one-cell Newton regression is
