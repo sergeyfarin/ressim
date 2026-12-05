@@ -119,10 +119,11 @@ and C13's product integration is complete (#29). Next:
      sub-monthly JutulDarcy fixture, and each simulator's stop time and reason is compared; both
      stop on water cut at 6285.34 d. It closes
      [#98](https://github.com/sergeyfarin/ressim/issues/98).
-  2. Pore-volume-weighted average pressure on both sides (the #154 shut-in comparison reports a
-     static pore-volume-weighted mean beside the arithmetic one). Then the scorecard row and bands
-     against the JutulDarcy fixture, through the earlier stop: oil rate, GOR, pressure and stop
-     time.
+  2. [#183 — Acceptance bands and a scorecard row](https://github.com/sergeyfarin/ressim/issues/183)
+     against the matched-interval JutulDarcy fixture, through the earlier stop: oil rate, GOR,
+     pore-volume-weighted pressure, water cut and the stop, checked by
+     `bash scripts/validate-compositional.sh spe5`. Both sides report the pore-volume-weighted
+     mean; the product chart's switches with item 3.
   3. Published Killough–Kossack compositional participants' Scenario One curves, digitized and
      banded on the quantities the paper plots: cumulative oil (SPE 16000 Figure 9) and
      pore-volume-weighted average reservoir pressure (Figure 12).
