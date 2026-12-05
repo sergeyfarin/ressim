@@ -455,6 +455,11 @@ def comp_manifest(comp_dir: Path) -> tuple[dict[str, Path], dict[str, dict]]:
         reference = Path(entry["reference"])
         cases[entry["case"]] = reference if reference.is_absolute() else REPO / reference
     diagnostics = {entry["case"]: entry for entry in manifest.get("diagnostics", [])}
+    for case, entry in diagnostics.items():
+        # `scored` exempts a case from complete-run coverage, so only a JSON `true` may grant it:
+        # a quoted "false" is truthy in Python and would drop the case silently (#183).
+        if "scored" in entry and not isinstance(entry["scored"], bool):
+            raise SystemExit(f"{case}: `scored` must be true or false, not {entry['scored']!r}")
     return cases, diagnostics
 
 

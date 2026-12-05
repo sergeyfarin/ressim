@@ -794,6 +794,13 @@ class ScoredShutInTests(unittest.TestCase):
         card_path.write_text(json.dumps(card))
         with self.assertRaisesRegex(SystemExit, r"incomplete compositional coverage: missing spe5_shut_in"):
             self.run_main("--scorecard", str(card_path), "--check", case=())
+        # Codex on #184: a quoted flag is truthy in Python and exempted the case.
+        for flag in ("false", "true", 1, None):
+            with self.subTest(scored=flag):
+                self.manifest(cases=[{"case": "tiny", "reference": str(reference)}], scored=flag,
+                              acceptance=None)
+                with self.assertRaisesRegex(SystemExit, r"spe5_shut_in: `scored` must be true or false"):
+                    self.run_main("--scorecard", str(card_path), "--check", case=())
 
     def test_a_scored_diagnostic_cannot_prune_the_scorecard(self):
         self.manifest(scored=True)
