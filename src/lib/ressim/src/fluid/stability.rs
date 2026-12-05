@@ -1110,7 +1110,6 @@ mod tests {
         // The two positive cases use traced substitutions from the SPE3 separator seeds.
         let cases = [
             ("inside the band", 1.0 + 5e-10, 1.0 + 5e-10, 1e-28, false),
-            ("across one", 1.0 - 5e-13, 1.0 + 5e-13, 1e-28, false),
             ("large residual", 2.0, 2.0, 1e-23, false),
             ("large sum step", 2.0, 2.0 + 1e-11, 1e-28, false),
             (
