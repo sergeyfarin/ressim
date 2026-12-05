@@ -646,6 +646,9 @@ class ScoredShutInTests(unittest.TestCase):
         status, output = self.run_main("--scorecard", str(card_path), "--check")
         self.assertEqual(status, 0, output)
         self.assertIn("not measured in this invocation, kept: other", output)
+        # The header names the checked case's own baseline, not the last write's.
+        self.assertIn(f"baselines measured at {card['cases']['spe5_shut_in']['measured']['commit']}",
+                      output)
 
         for report in self.record["reports"]:
             report["pv_average_pressure_bar"] = 100.0  # 1.0 bar from the reference's 99

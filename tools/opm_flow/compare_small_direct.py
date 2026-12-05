@@ -1139,6 +1139,23 @@ def check(report: dict, scorecard: dict) -> tuple[list[str], list[str], list[str
     return failures, improvements, notes
 
 
+def measured_text(scorecard: dict, report: dict) -> str:
+    """Where the checked cases' baselines were measured. The top-level provenance describes only
+    the last write, which may have covered another family, so each checked case's own block is
+    used; a case written before per-case blocks existed falls back to the top level."""
+    seen = []
+    for case in report:
+        base = scorecard["cases"].get(case)
+        if base is None:
+            continue
+        p = base.get("measured") or scorecard["provenance"]
+        text = (f"{p['commit']}{' dirty' if p['dirty'] else ''}, {p['date']}, "
+                f"{p.get('flow') or 'no black-oil Flow'}")
+        if text not in seen:
+            seen.append(text)
+    return "baselines measured at " + ("; ".join(seen) if seen else "none of the checked cases")
+
+
 def fmt(v: float) -> str:
     return f"{v:.4g}" if isinstance(v, float) else str(v)
 
@@ -1452,9 +1469,7 @@ def main() -> int:
         if scorecard is None:
             parser.error(f"{args.scorecard}: no scorecard to check")
         failures, improvements, notes = check(report, scorecard)
-        p = scorecard["provenance"]
-        print(f"\nscorecard: {args.scorecard} (measured at {p['commit']}{' dirty' if p['dirty'] else ''}, "
-              f"{p['date']}, {p.get('flow') or 'no black-oil Flow'})")
+        print(f"\nscorecard: {args.scorecard}, {measured_text(scorecard, report)}")
         for n in notes:
             print(f"  note: {n}")
         for i in improvements:
