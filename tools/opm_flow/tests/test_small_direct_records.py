@@ -733,6 +733,25 @@ class ScoredShutInTests(unittest.TestCase):
                 self.assertIn(f"REGRESSION: spe5_shut_in/comp {metric}: measured but has no "
                               "scorecard baseline", output)
 
+    def test_a_non_finite_value_never_passes_the_ratchet(self):
+        """Codex on #184: a 1e309 baseline (read as infinity) let a 10 bar regression pass."""
+        card_path = self.dir / "card.json"
+        self.manifest(scored=True)
+        self.run_main("--scorecard", str(card_path), "--write-scorecard", "--provenance-command", "t")
+        written = card_path.read_text()
+        for name, value in (("1e309", "1e309"), ("Infinity", "Infinity"), ("NaN", "NaN"),
+                            ("text", '"0.5"')):
+            with self.subTest(name):
+                card = json.loads(written)
+                metrics = card["cases"]["spe5_shut_in"]["runs"]["comp"]["metrics"]
+                metrics["summary.pv_mean_p_bar"] = "SENTINEL"
+                card_path.write_text(json.dumps(card).replace('"SENTINEL"', value))
+                status, output = self.run_main("--scorecard", str(card_path), "--check")
+                self.assertEqual(status, 1, output)
+                self.assertIn("REGRESSION: spe5_shut_in/comp summary.pv_mean_p_bar: scorecard value",
+                              output)
+                self.assertIn("is not a finite number", output)
+
     def test_the_stop_is_ratcheted_exactly(self):
         card_path = self.dir / "card.json"
         self.manifest(scored=True)

@@ -58,6 +58,7 @@ import datetime
 import functools
 import hashlib
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -1136,6 +1137,12 @@ def check(
     missing = []
 
     def judge(where: str, metric: str, new: float, base: float) -> None:
+        # Every comparison with NaN is false and nothing exceeds infinity, so a non-finite value on
+        # either side would pass any band; JSON readers accept `NaN`, `Infinity` and 1e309.
+        for side, value in (("measured", new), ("scorecard", base)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                failures.append(f"{where} {metric}: {side} value {value!r} is not a finite number")
+                return
         r, a = band_for(metric)
         if new > base * (1 + r) + a:
             failures.append(f"{where} {metric}: {fmt(new)} vs scorecard {fmt(base)}")
