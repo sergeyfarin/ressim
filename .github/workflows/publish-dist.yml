@@ -148,6 +148,7 @@ jobs:
             playwright-report
             test-results
           if-no-files-found: ignore
+          retention-days: 7
 
   publish-release:
     runs-on: ubuntu-latest

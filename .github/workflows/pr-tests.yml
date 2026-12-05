@@ -51,6 +51,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: "ressim-benchmark-cache"
+          # Restore only: publish-dist.yml saves this shared key from master, and a pull
+          # request's copy (~440 MB) could be restored by that pull request alone.
+          save-if: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -136,6 +139,7 @@ jobs:
         with:
           name: vitest-coverage
           path: coverage/**
+          retention-days: 7
 
       - name: Build production bundle
         run: pnpm run build
@@ -173,3 +177,4 @@ jobs:
             playwright-report
             test-results
           if-no-files-found: ignore
+          retention-days: 7
