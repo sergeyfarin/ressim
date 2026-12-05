@@ -14,7 +14,7 @@
     {"case": "spe5_shut_in", "reference": "opm/compositional/spe5/shut_in/reference.json", "format": "spe5-shut-in-v1",
      "scored": true,
      "acceptance": {
-       "$comment": "#183. Worst over the reports through the earlier shut-in. Each band is 1.5-2x the matched-interval ResSim-JutulDarcy difference and well below either simulator's own interval-vs-0.5 d time-step error (docs/SPE5_VALIDATION.md, Acceptance bands).",
+       "$comment": "#183. Worst over the reports through the earlier shut-in. Each band is 1.5-2.3x the matched-interval ResSim-JutulDarcy difference and well below either simulator's own interval-vs-0.5 d time-step error (docs/SPE5_VALIDATION.md, Acceptance bands).",
        "summary": {"producer_oil_relative": 0.03, "producer_gor_relative": 0.015, "pv_mean_p_bar": 0.3, "producer_water_cut": 0.005},
        "stop_reports": 1,
        "same_stop_reason": true

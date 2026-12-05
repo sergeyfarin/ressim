@@ -350,8 +350,9 @@ it. Run `spe5` after any change that can move a compositional answer, and re-bas
 | Stops, reports apart | ≤ 1 | 0 |
 | Stop condition | same | same (water cut) |
 
-**Why these values.** Each band is 1.5–2× the matched-interval difference (2.00%, 0.86%,
-0.173 bar, 0.0022, +0 reports). Each is also well below either simulator's own time-step error
+**Why these values.** Each of the four trajectory bands is 1.5–2.3× its matched-interval
+difference: 3% / 2.00% oil, 1.5% / 0.86% GOR, 0.3 / 0.173 bar and 0.005 / 0.0022 water cut. The
+stops agree to the report. Each trajectory band is also well below either simulator's own time-step error
 between the interval and 0.5 d:
 
 | Quantity | ResSim | JutulDarcy |
