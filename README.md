@@ -167,6 +167,7 @@ bash scripts/validate-cross-solver.sh     # FIM and IMPES vs OPM Flow on the sma
 bash scripts/validate-cross-solver.sh --grid-refine   # Richardson grid self-convergence, no Flow
 bash scripts/validate-compositional.sh records     # compositional records vs fixtures + scorecard
 bash scripts/validate-compositional.sh reference   # also re-derive the fixtures locally
+bash scripts/validate-compositional.sh spe5        # SPE5 Case 1 vs JutulDarcy: bands + scorecard row, ~20 min
 ```
 
 Full `cargo test` is not used as a gate, because FIM diagnostic tests can dominate its runtime
