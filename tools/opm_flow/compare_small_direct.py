@@ -1127,6 +1127,29 @@ def acceptance_failures(case: str, entry: dict, acceptance: dict) -> tuple[list[
     return lines, failures
 
 
+def is_finite_number(value) -> bool:
+    """A value the ratchet can compare. Every comparison with NaN is false and nothing exceeds
+    infinity, so a non-finite value on either side would pass any band; Python's JSON reader
+    accepts `NaN`, `Infinity` and 1e309."""
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def unwritable_metrics(measured: dict) -> list[str]:
+    """The measured values `check` would refuse as a baseline: every run metric, and p/sw/sg of
+    each invariant pair. Written as-is, one would fail every later check (or, read back as
+    infinity, pass any regression)."""
+    bad = []
+    for case, entry in measured.items():
+        for run_id, run in entry["runs"].items():
+            bad += [f"{case}/{run_id} {metric}: {value!r}" for metric, value in run["metrics"].items()
+                    if not is_finite_number(value)]
+        for pair, values in entry["pairs"].items():
+            if values["invariant"]:
+                bad += [f"{case}/{pair} {metric}: {values[metric]!r}" for metric in ("p", "sw", "sg")
+                        if not is_finite_number(values[metric])]
+    return bad
+
+
 def check(
     report: dict, scorecard: dict, required: frozenset[str] = frozenset()
 ) -> tuple[list[str], list[str], list[str]]:
@@ -1137,10 +1160,8 @@ def check(
     missing = []
 
     def judge(where: str, metric: str, new: float, base: float) -> None:
-        # Every comparison with NaN is false and nothing exceeds infinity, so a non-finite value on
-        # either side would pass any band; JSON readers accept `NaN`, `Infinity` and 1e309.
         for side, value in (("measured", new), ("scorecard", base)):
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            if not is_finite_number(value):
                 failures.append(f"{where} {metric}: {side} value {value!r} is not a finite number")
                 return
         r, a = band_for(metric)
@@ -1526,6 +1547,12 @@ def main() -> int:
         if args.case and not diagnostic:
             parser.error("--write-scorecard records every case; drop --case")
         measured = {case: scorecard_metrics(e) for case, e in report.items()}
+        bad = unwritable_metrics(measured)
+        if bad:
+            print(f"\nscorecard not written: {len(bad)} measured value(s) are not finite numbers")
+            for line in bad:
+                print(f"  {line}")
+            return 1
         prov = provenance(
             args.provenance_command,
             black_oil=any(case_family(entry) == "black-oil" for entry in measured.values()),
@@ -1538,7 +1565,7 @@ def main() -> int:
                   "re-written on a committed tree", file=sys.stderr)
         if kept:
             print(f"\nkept {kept} case(s) from the existing scorecard")
-        args.scorecard.write_text(json.dumps(card, indent=2) + "\n")
+        args.scorecard.write_text(json.dumps(card, indent=2, allow_nan=False) + "\n")
         print(f"\nscorecard written: {args.scorecard}")
     elif args.check:
         if scorecard is None:

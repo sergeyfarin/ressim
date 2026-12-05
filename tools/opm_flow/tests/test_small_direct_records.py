@@ -752,6 +752,31 @@ class ScoredShutInTests(unittest.TestCase):
                               output)
                 self.assertIn("is not a finite number", output)
 
+    def test_a_non_finite_measurement_is_never_written(self):
+        """Codex on #184: a 1e309 Newton count passed the bands and was written as the baseline,
+        after which the unmodified replay failed its check."""
+        card_path = self.dir / "card.json"
+        for report in self.record["reports"]:
+            report.update(substeps=1, newton=5)
+        self.manifest(scored=True)
+        self.run_main("--scorecard", str(card_path), "--write-scorecard", "--provenance-command", "t")
+        before = card_path.read_text()
+        self.assertIn('"newton": 20', before)  # four reports in the window
+        record = json.loads(json.dumps(self.record))
+        for name, value in (("1e309", 1e309), ("NaN", float("nan"))):
+            with self.subTest(name):
+                self.record = json.loads(json.dumps(record))
+                self.record["reports"][0]["newton"] = value
+                status, output = self.run_main("--scorecard", str(card_path), "--write-scorecard",
+                                               "--provenance-command", "t")
+                self.assertEqual(status, 1, output)
+                self.assertIn("scorecard not written", output)
+                self.assertIn("spe5_shut_in/comp newton:", output)
+                self.assertEqual(card_path.read_text(), before)
+        self.record = record
+        status, output = self.run_main("--scorecard", str(card_path), "--check")
+        self.assertEqual(status, 0, output)
+
     def test_the_stop_is_ratcheted_exactly(self):
         card_path = self.dir / "card.json"
         self.manifest(scored=True)
