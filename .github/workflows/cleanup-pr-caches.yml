@@ -1,0 +1,43 @@
+name: Clean up PR caches
+
+# A pull request's caches (refs/pull/N/merge, plus refs/heads/<branch> when the
+# branch's own pushes ran a workflow) can be restored only by that pull request
+# and branch. Once the pull request closes they just occupy the repository's
+# 10 GB cache quota, pushing out the default branch's caches, until GitHub
+# evicts them after 7 days without use. Delete them as soon as it closes,
+# merged or not.
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  actions: write
+
+jobs:
+  delete-caches:
+    name: Delete the closed pull request's caches
+    # A fork's pull request gets a read-only token; its branch caches live in the fork.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
+          BRANCH_REF: refs/heads/${{ github.event.pull_request.head.ref }}
+          DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
+        run: |
+          refs=("$PR_REF")
+          # Never touch the default branch's caches, even for a pull request opened from it.
+          if [ "$BRANCH_REF" != "$DEFAULT_REF" ]; then refs+=("$BRANCH_REF"); fi
+          for ref in "${refs[@]}"; do
+            ids=$(gh cache list --ref "$ref" --limit 100 --json id --jq '.[].id')
+            count=0
+            for id in $ids; do
+              # A pull request Dependabot closes itself runs with a read-only token: warn, don't fail.
+              if gh cache delete "$id"; then count=$((count + 1)); else echo "::warning::Could not delete cache $id on $ref"; fi
+            done
+            echo "$ref: deleted $count cache(s)"
+          done
