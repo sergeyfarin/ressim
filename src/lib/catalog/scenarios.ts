@@ -784,11 +784,11 @@ const SOURCE_SCENARIOS: Scenario[] = [
  */
 const WITHHELD_SCENARIOS: Scenario[] = [
     // #52: the payloads are authored and tested. SPE5 runs to its published shut-in at a
-    // sub-monthly interval against a matched JutulDarcy reference (#154), but it has no scorecard
-    // bands, published curves, browser budget (#155) or native/WASM parity (#156) yet. SPE3's
-    // full-horizon replay fails in its blowdown at 4109 d (#157, #164), and it still needs #96,
-    // #97 and a 3-D reference. Shipping either now would offer a benchmark whose comparison does
-    // not exist yet.
+    // sub-monthly interval against a matched JutulDarcy reference (#154), with acceptance bands and
+    // a scorecard row (#183), but no published curves, browser budget (#155) or native/WASM parity
+    // (#156) yet. SPE3's fixed-recycle replay completes its 15 years (#157, #164), but it still
+    // needs #96, #97 and a 3-D reference. Shipping either now would offer a benchmark whose
+    // comparison does not exist yet.
     comp_spe5_wag,
     comp_spe3_gas_cycling,
 ];

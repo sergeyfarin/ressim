@@ -26,7 +26,11 @@ with `--comp-reference-dir`. `--case spe5_shut_in` compares Case 1 at the scenar
 reports against the matched sub-monthly fixture: each simulator's shut-in is detected over its own
 record, the two stop times and reasons are compared as their own observable, and the trajectory is
 compared through the earlier stop (#154). See docs/SPE5_VALIDATION.md for replay and record export
-commands.
+commands. A diagnostic whose manifest entry is `scored` can be selected alone with `--check` or
+`--write-scorecard`: its entry is merged into the shared scorecard, but a complete run does not
+require it, because its replay is too slow for CI. An `acceptance` block in the entry declares
+absolute bands, checked whenever the diagnostic runs (#183; `bash scripts/validate-compositional.sh
+spe5`).
 
 A committed scorecard turns both families into one ratchet:
 
@@ -99,7 +103,20 @@ BANDS = {
     # FIM Newton iterations divided by Flow's, per run. The absolute floor covers a small Flow
     # count; the relative part catches a solver-side change without pinning the ratio to one.
     "newton_ratio": (0.25, 0.05),
+    # A scored diagnostic's producer summary (#183), as `summary.<name>`: oil rate and GOR are
+    # relative to the larger of the two values, pressure is in bar, water cut is absolute.
+    "producer_oil_relative": (0.25, 0.002),
+    "producer_gor_relative": (0.25, 0.002),
+    "pv_mean_p_bar": (0.25, 0.05),
+    "producer_water_cut": (0.25, 0.002),
+    # How far apart the two shut-ins are, in reports, and whether their conditions differ (0/1).
+    # The stop is discrete, so any change is a regression or an improvement.
+    "reports": (0.0, 0.0),
+    "reason_differs": (0.0, 0.0),
 }
+# The producer summary differences a scored diagnostic stores in the scorecard and can band.
+SUMMARY_KEYS = ("producer_oil_relative", "producer_gor_relative", "pv_mean_p_bar",
+                "producer_water_cut")
 
 
 def deck_flow_args(deck: Path) -> list[str]:
@@ -957,7 +974,13 @@ def scorecard_metrics(entry: dict) -> dict:
         # IMPES has no Newton loop. Both omit the ratio rather than inventing one.
         if flow_newton and r["conv"].get("newton") is not None:
             metrics["newton_ratio"] = r["conv"]["newton"] / flow_newton
-        runs[run_id] = {"metrics": metrics, "warnings": len(r["warnings"]), "wall_ms": round(r["wall_ms"], 1)}
+        worst_summary = r.get("summary_errors", {}).get("worst", {})
+        metrics.update({f"summary.{k}": worst_summary[k] for k in SUMMARY_KEYS if k in worst_summary})
+        stops = entry.get("comparison_scope", {}).get("stops")
+        if stops is not None:
+            metrics["stop.reports"] = abs(stops["difference_reports"])
+            metrics["stop.reason_differs"] = 0 if stops["same_reason"] else 1
+        runs[run_id] ={"metrics": metrics, "warnings": len(r["warnings"]), "wall_ms": round(r["wall_ms"], 1)}
     pairs = {k: {"invariant": v["invariant"], **v["worst"]} for k, v in entry["pairs"].items()}
     return {"flow": {k: entry["flow"]["conv"][k] for k in ("substeps", "newton")}, "runs": runs, "pairs": pairs}
 
@@ -1023,6 +1046,42 @@ def band_for(metric: str) -> tuple[float, float]:
     return BANDS["cum" if family == "cum" else name]
 
 
+def acceptance_failures(case: str, entry: dict, acceptance: dict) -> tuple[list[str], list[str]]:
+    """Judge a scored diagnostic against the absolute bands its manifest entry declares (#183).
+
+    Unlike `BANDS`, which bound drift from the last recorded run, these are the claim the
+    validation document makes. `summary` limits apply to the worst difference over the compared
+    reports; `stop_reports` limits how many reports apart the two shut-ins may be, and
+    `same_stop_reason` requires them to fire on the same condition. Returns (lines, failures).
+    """
+    lines, failures = [], []
+
+    def judge(name: str, value: float | None, limit: float, unit: str) -> None:
+        if value is None:
+            failures.append(f"{case} {name}: not measured (band {limit:g}{unit})")
+            return
+        text = f"{case} {name}: {value:.4g}{unit}, band {limit:g}{unit}"
+        lines.append(text)
+        if not (value <= limit):
+            failures.append(text)
+
+    runs = entry.get("runs", {})
+    worst = runs["comp"]["summary_errors"]["worst"] if "comp" in runs else {}
+    for key, limit in acceptance.get("summary", {}).items():
+        unit = " bar" if key.endswith("_bar") else ""
+        judge(key, worst.get(key), float(limit), unit)
+    stops = entry.get("comparison_scope", {}).get("stops")
+    if "stop_reports" in acceptance:
+        judge("stop reports apart", None if stops is None else abs(stops["difference_reports"]),
+              float(acceptance["stop_reports"]), "")
+    if acceptance.get("same_stop_reason"):
+        same = stops is not None and stops["same_reason"]
+        lines.append(f"{case} stop condition: {'same' if same else 'different'}, band same")
+        if not same:
+            failures.append(f"{case} stop condition: the two shut-ins fire on different conditions")
+    return lines, failures
+
+
 def check(report: dict, scorecard: dict) -> tuple[list[str], list[str], list[str]]:
     failures, improvements, notes = [], [], []
     missing = []
@@ -1078,6 +1137,23 @@ def check(report: dict, scorecard: dict) -> tuple[list[str], list[str], list[str
             f"{len(missing)} scorecard case(s) not measured in this invocation, kept: {', '.join(missing)}"
         )
     return failures, improvements, notes
+
+
+def measured_text(scorecard: dict, report: dict) -> str:
+    """Where the checked cases' baselines were measured. The top-level provenance describes only
+    the last write, which may have covered another family, so each checked case's own block is
+    used; a case written before per-case blocks existed falls back to the top level."""
+    seen = []
+    for case in report:
+        base = scorecard["cases"].get(case)
+        if base is None:
+            continue
+        p = base.get("measured") or scorecard["provenance"]
+        text = (f"{p['commit']}{' dirty' if p['dirty'] else ''}, {p['date']}, "
+                f"{p.get('flow') or 'no black-oil Flow'}")
+        if text not in seen:
+            seen.append(text)
+    return "baselines measured at " + ("; ".join(seen) if seen else "none of the checked cases")
 
 
 def fmt(v: float) -> str:
@@ -1276,10 +1352,18 @@ def main() -> int:
         unknown = sorted(set(cases) - candidates - diagnostics.keys())
         if unknown:
             parser.error(f"not in trajectory_cases.json: {', '.join(unknown)}")
-        if set(cases) & diagnostics.keys() and (len(cases) != 1 or args.check or args.write_scorecard):
-            raise SystemExit("a compositional diagnostic must be selected alone, without scorecard grading")
+        selected = set(cases) & diagnostics.keys()
+        if selected and len(cases) != 1:
+            raise SystemExit("a compositional diagnostic must be selected alone")
+        # A diagnostic is scored only when its manifest entry opts in (#183); the others stay
+        # ungraded comparisons.
+        if selected and (args.check or args.write_scorecard) and not diagnostics[cases[0]].get("scored"):
+            raise SystemExit("a compositional diagnostic without `scored` cannot be graded on the scorecard")
+        if selected and args.prune_scorecard:
+            raise SystemExit("--prune-scorecard would drop every other case; a diagnostic merges alone")
     else:
         family = "black-oil"
+        diagnostics = {}
         args.deck_dir = args.deck_dir or list(DECK_ROOTS)
         candidates = discovered_deck_cases(args.deck_dir)
         cases = args.case or sorted(candidates)
@@ -1290,9 +1374,11 @@ def main() -> int:
     # `--prune-scorecard` is the explicit opt-in to retiring cases.
     expected = set(cases) if args.case else set(candidates)
     if scorecard is not None and not args.prune_scorecard:
+        # A scored diagnostic is graded only when it is selected: its replay is too slow for the
+        # complete run CI makes, so its scorecard entry is not part of that run's coverage.
         expected |= {
             case for case, entry in scorecard.get("cases", {}).items()
-            if case_family(entry) == family
+            if case_family(entry) == family and case not in diagnostics
         }
 
     if args.comp_reference_dir:
@@ -1346,8 +1432,23 @@ def main() -> int:
             return 1
         print("\nInventory check: OK")
 
+    diagnostic = cases[0] if len(cases) == 1 and cases[0] in diagnostics else None
+    if diagnostic:
+        acceptance = diagnostics[diagnostic].get("acceptance")
+        if acceptance:
+            lines, failures = acceptance_failures(diagnostic, report[diagnostic], acceptance)
+            print(f"\nacceptance bands ({args.comp_reference_dir / 'trajectory_cases.json'}):")
+            for line in lines:
+                print(f"  {line}")
+            for failure in failures:
+                print(f"  OUTSIDE BAND: {failure}")
+            if failures:
+                print(f"acceptance check: FAILED ({len(failures)} outside band)")
+                return 1
+            print("acceptance check: OK")
+
     if args.write_scorecard:
-        if args.case:
+        if args.case and not diagnostic:
             parser.error("--write-scorecard records every case; drop --case")
         measured = {case: scorecard_metrics(e) for case, e in report.items()}
         prov = provenance(
@@ -1368,9 +1469,7 @@ def main() -> int:
         if scorecard is None:
             parser.error(f"{args.scorecard}: no scorecard to check")
         failures, improvements, notes = check(report, scorecard)
-        p = scorecard["provenance"]
-        print(f"\nscorecard: {args.scorecard} (measured at {p['commit']}{' dirty' if p['dirty'] else ''}, "
-              f"{p['date']}, {p.get('flow') or 'no black-oil Flow'})")
+        print(f"\nscorecard: {args.scorecard}, {measured_text(scorecard, report)}")
         for n in notes:
             print(f"  note: {n}")
         for i in improvements:

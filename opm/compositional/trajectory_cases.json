@@ -1,6 +1,6 @@
 {
   "schema": "ressim-compositional-trajectory-cases/1",
-  "note": "The compositional cases that produce <case>.comp.json records for tools/opm_flow/compare_small_direct.py. Scored cases use extracted flowexp_comp trajectories. Diagnostics require an explicit --case and declare their reference format. Refinement ladders are a separate study and are excluded from the scorecard.",
+  "note": "The compositional cases that produce <case>.comp.json records for tools/opm_flow/compare_small_direct.py. Scored cases use extracted flowexp_comp trajectories. Diagnostics require an explicit --case and declare their reference format; a `scored` diagnostic is graded on the shared scorecard when selected, and its `acceptance` bands are checked whenever it runs. Refinement ladders are a separate study and are excluded from the scorecard.",
   "cases": [
     {"case": "1d_comp", "reference": "opm/compositional/1d_comp/reference.json"},
     {"case": "1d_comp_skin", "reference": "opm/compositional/1d_comp/skin/reference.json"},
@@ -11,6 +11,13 @@
   ],
   "diagnostics": [
     {"case": "spe5", "reference": "opm/compositional/spe5/reference.json", "format": "spe5-summary-v1"},
-    {"case": "spe5_shut_in", "reference": "opm/compositional/spe5/shut_in/reference.json", "format": "spe5-shut-in-v1"}
+    {"case": "spe5_shut_in", "reference": "opm/compositional/spe5/shut_in/reference.json", "format": "spe5-shut-in-v1",
+     "scored": true,
+     "acceptance": {
+       "$comment": "#183. Worst over the reports through the earlier shut-in. Each band is 1.5-2x the matched-interval ResSim-JutulDarcy difference and well below either simulator's own interval-vs-0.5 d time-step error (docs/SPE5_VALIDATION.md, Acceptance bands).",
+       "summary": {"producer_oil_relative": 0.03, "producer_gor_relative": 0.015, "pv_mean_p_bar": 0.3, "producer_water_cut": 0.005},
+       "stop_reports": 1,
+       "same_stop_reason": true
+     }}
   ]
 }

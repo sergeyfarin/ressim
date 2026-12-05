@@ -552,6 +552,156 @@ class Spe5ShutInTests(unittest.TestCase):
             self.run_cli()
 
 
+@unittest.skipIf(main is None, "requires Flow's numpy environment")
+class ScoredShutInTests(unittest.TestCase):
+    """#183: a `scored` diagnostic has absolute acceptance bands and a shared-scorecard entry.
+
+    The synthetic pair from Spe5ShutInTests differs by 0.5 bar in pore-volume-weighted pressure,
+    33% in oil rate, 20% in GOR and 0.1 in water cut, and ResSim stops one report later.
+    """
+
+    INTERVAL = Spe5ShutInTests.INTERVAL
+    setUp = Spe5ShutInTests.setUp
+    ressim_report = staticmethod(Spe5ShutInTests.ressim_report)
+    ACCEPTANCE = {
+        "summary": {"producer_oil_relative": 0.5, "producer_gor_relative": 0.25,
+                    "pv_mean_p_bar": 0.6, "producer_water_cut": 0.2},
+        "stop_reports": 1,
+        "same_stop_reason": True,
+    }
+
+    def manifest(self, cases=(), **entry):
+        diagnostic = {"case": "spe5_shut_in", "reference": str(self.reference_path),
+                      "format": "spe5-shut-in-v1", **entry}
+        (self.dir / "trajectory_cases.json").write_text(json.dumps({
+            "cases": list(cases), "diagnostics": [diagnostic]}))
+
+    def run_main(self, *options, case=("--case", "spe5_shut_in")):
+        self.reference_path.write_text(json.dumps(self.reference))
+        (self.dir / "spe5_shut_in.comp.json").write_text(json.dumps(self.record))
+        argv = ["compare_small_direct.py", "--ressim-dir", str(self.dir),
+                "--comp-reference-dir", str(self.dir), *case, *options]
+        with patch("sys.argv", argv), redirect_stdout(StringIO()) as output:
+            status = main()
+        return status, output.getvalue()
+
+    def test_acceptance_bands_are_printed_beside_the_measured_values(self):
+        self.manifest(scored=True, acceptance=self.ACCEPTANCE)
+        status, output = self.run_main()
+        self.assertEqual(status, 0, output)
+        self.assertIn("spe5_shut_in pv_mean_p_bar: 0.5 bar, band 0.6 bar", output)
+        self.assertIn("spe5_shut_in stop reports apart: 1, band 1", output)
+        self.assertIn("acceptance check: OK", output)
+
+    def test_a_value_outside_its_band_fails(self):
+        cases = {
+            "pressure": ({"summary": {"pv_mean_p_bar": 0.4}}, "pv_mean_p_bar: 0.5 bar, band 0.4 bar"),
+            "oil": ({"summary": {"producer_oil_relative": 0.3}}, "producer_oil_relative"),
+            "stop": ({"stop_reports": 0}, "stop reports apart: 1, band 0"),
+            "unmeasured": ({"summary": {"no_such_metric": 1.0}}, "no_such_metric: not measured"),
+        }
+        for name, (acceptance, text) in cases.items():
+            with self.subTest(name):
+                self.manifest(scored=True, acceptance=acceptance)
+                status, output = self.run_main()
+                self.assertEqual(status, 1, output)
+                self.assertIn(f"OUTSIDE BAND: spe5_shut_in {text}", output)
+                self.assertIn("acceptance check: FAILED", output)
+
+    def test_a_different_stop_condition_fails_the_band(self):
+        self.record["reports"][4]["surface"].update(water_cut=0.7, gas_liquid_ratio=310.0)
+        self.record["stop"]["reason"] = "gor"
+        self.manifest(scored=True, acceptance=self.ACCEPTANCE)
+        status, output = self.run_main()
+        self.assertEqual(status, 1, output)
+        self.assertIn("fire on different conditions", output)
+
+    def test_no_trajectory_fails_a_summary_band(self):
+        self.record["reports"] = [self.ressim_report(0.5 * self.INTERVAL, 0.82, scheduled=False)]
+        self.record["stop"] = {"day": 0.5 * self.INTERVAL, "reason": "watercut"}
+        self.manifest(scored=True, acceptance={"summary": {"pv_mean_p_bar": 1.0}})
+        status, output = self.run_main()
+        self.assertEqual(status, 1, output)
+        self.assertIn("pv_mean_p_bar: not measured", output)
+
+    def test_a_scored_diagnostic_merges_into_and_is_checked_by_the_shared_scorecard(self):
+        card_path = self.dir / "card.json"
+        card_path.write_text(json.dumps({
+            "provenance": {"commit": "x", "dirty": False, "date": "d", "flow": None},
+            "cases": {"other": {"flow": {"substeps": None, "newton": None}, "pairs": {},
+                                "runs": {"comp": {"metrics": {"p": 0.1}, "warnings": 0,
+                                                  "wall_ms": 1.0}}}},
+        }))
+        self.manifest(scored=True)
+        status, output = self.run_main("--scorecard", str(card_path), "--write-scorecard",
+                                       "--provenance-command", "test")
+        self.assertEqual(status, 0, output)
+        card = json.loads(card_path.read_text())
+        self.assertEqual(set(card["cases"]), {"other", "spe5_shut_in"})
+        metrics = card["cases"]["spe5_shut_in"]["runs"]["comp"]["metrics"]
+        self.assertAlmostEqual(metrics["summary.pv_mean_p_bar"], 0.5, places=12)
+        self.assertAlmostEqual(metrics["summary.producer_water_cut"], 0.1, places=12)
+        self.assertEqual((metrics["stop.reports"], metrics["stop.reason_differs"]), (1, 0))
+
+        status, output = self.run_main("--scorecard", str(card_path), "--check")
+        self.assertEqual(status, 0, output)
+        self.assertIn("not measured in this invocation, kept: other", output)
+        # The header names the checked case's own baseline, not the last write's.
+        self.assertIn(f"baselines measured at {card['cases']['spe5_shut_in']['measured']['commit']}",
+                      output)
+
+        for report in self.record["reports"]:
+            report["pv_average_pressure_bar"] = 100.0  # 1.0 bar from the reference's 99
+        status, output = self.run_main("--scorecard", str(card_path), "--check")
+        self.assertEqual(status, 1, output)
+        self.assertIn("REGRESSION: spe5_shut_in/comp summary.pv_mean_p_bar", output)
+
+    def test_the_stop_is_ratcheted_exactly(self):
+        card_path = self.dir / "card.json"
+        self.manifest(scored=True)
+        self.run_main("--scorecard", str(card_path), "--write-scorecard", "--provenance-command", "t")
+        # ResSim now stops with JutulDarcy, at report four: an improvement, not a regression.
+        self.record["reports"] = self.record["reports"][:4]
+        self.record["reports"][3]["surface"]["water_cut"] = 0.81
+        self.record["stop"] = {"day": 4 * self.INTERVAL, "reason": "watercut"}
+        status, output = self.run_main("--scorecard", str(card_path), "--check")
+        self.assertEqual(status, 0, output)
+        self.assertIn("improved: spe5_shut_in/comp stop.reports", output)
+
+    def test_a_complete_run_does_not_require_the_scored_diagnostic(self):
+        reference = self.dir / "tiny_reference.json"
+        reference.write_text(json.dumps({
+            "schema": "ressim-compositional-reference/1",
+            "report_steps": [{"pressure": [100.0], "sgas": [0.2], "zmf1": [1.0]}],
+            "summary": {"TIME": [1.0]},
+        }))
+        (self.dir / "tiny.comp.json").write_text(json.dumps({
+            "case": "tiny", "run": "comp", "wall_ms": 1.0, "warnings": [],
+            "reports": [{"t": 1.0, "p": [100.0], "sw": [0.0], "sg": [0.2], "z": [[1.0]]}],
+        }))
+        self.manifest(cases=[{"case": "tiny", "reference": str(reference)}], scored=True)
+        card_path = self.dir / "card.json"
+        self.run_main("--scorecard", str(card_path), "--write-scorecard", "--provenance-command", "t")
+        status, output = self.run_main("--scorecard", str(card_path), "--write-scorecard",
+                                       "--provenance-command", "t", case=())
+        self.assertEqual(status, 0, output)
+        status, output = self.run_main("--scorecard", str(card_path), "--check", case=())
+        self.assertEqual(status, 0, output)
+        self.assertIn("not measured in this invocation, kept: spe5_shut_in", output)
+        # A graded case is still required.
+        card = json.loads(card_path.read_text())
+        card["cases"]["gone"] = card["cases"]["tiny"]
+        card_path.write_text(json.dumps(card))
+        with self.assertRaisesRegex(SystemExit, r"incomplete compositional coverage: missing gone"):
+            self.run_main("--scorecard", str(card_path), "--check", case=())
+
+    def test_a_scored_diagnostic_cannot_prune_the_scorecard(self):
+        self.manifest(scored=True)
+        with self.assertRaisesRegex(SystemExit, r"--prune-scorecard"):
+            self.run_main("--scorecard", str(self.dir / "card.json"), "--write-scorecard",
+                          "--prune-scorecard")
+
+
 @unittest.skipIf(comp_record_cumulatives is None, "requires Flow's numpy environment")
 class CumulativeReportTests(unittest.TestCase):
     def test_only_the_final_report_is_read(self):
