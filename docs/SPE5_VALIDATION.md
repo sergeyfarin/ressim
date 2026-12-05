@@ -197,6 +197,16 @@ time and value as the native replay, bit for bit, and the stopping pressure fiel
 native one exactly. It ran on `49a0edc5` and again on `7e142f43` with `SPE5_NATIVE_SHUT_IN` set,
 with the same result both times. This is one case, not the parity matrix #156 asks for.
 
+**After the separator stability fix (#164), on `a5fdc646`:** the native replay returned the same
+post-rate-well-fix stop at **6285.34375 d**, report **1239**, at water cut **0.8344891317395606**.
+It took 1,239 accepted steps, zero failed attempts and 6,226 Newton iterations, also matching
+the post-rate-well-fix replay. The recorded wall time was 1,173 s with other validation running.
+
+```bash
+SPE5_SHUT_IN_OUT=spe5-replay.json cargo test --release --manifest-path src/lib/ressim/Cargo.toml \
+  --lib comp_spe5_case1_stops_at_the_published_shut_in -- --ignored --nocapture
+```
+
 **The crossing is physical and refines above the limit.** From scratch, fixed caps, the policy
 recorded but not stopping (`SPE5_SHUT_IN_STOP=0`), through 6391.875 d, on the committed head
 `03e1281b` (with the #159 fix); printed by `spe5_compare.py --shut-in-peaks`:
@@ -409,14 +419,16 @@ scaled residual changed sign across the jump. A monotone line search cannot cros
 discontinuity, and the full Newton iteration two-cycled between the branches. Cutting the timestep
 only shrinks the jump until the whole transition is avoided; it does not make the step affordable.
 
-`TRIAL_SUM_TOLERANCE` is now `1e-12`, and the trial iteration must itself stop changing the trial
-sum to `1e-14` relative before the verdict is used. The squared K-update residual alone does not
-bound the trial sum — the sum is stationary at the fixed point, so its error is second order in K
+`TRIAL_SUM_TOLERANCE` is now `1e-12`, and near the phase boundary the trial iteration must stop
+changing the trial sum to `1e-14` relative before the verdict is used. The squared K-update
+residual alone does not bound the trial sum — the sum is stationary at the fixed point, so its error is second order in K
 and judging it from the residual needs an unmeasured curvature factor — which is why the sum-step
 check is explicit. The split now continues from `beta = 0.0649` to zero; the true switch is at
 **225.0379687 bar**, where `beta = 1.1e-8` and the relative molar-volume jump is **8.9e-11**, below
 the `1e-8` nonlinear acceptance tolerance. A warm seed from below the switch and a cold start agree
 at 225.0376 bar, where the first version of this fix had cold single-phase and warm two-phase.
+The [SPE3 roundoff exit](SPE3_VALIDATION.md#separator-trial-roundoff-164) applies away from this
+boundary.
 
 The switch regression is `comp_flash_keeps_a_near_critical_split_continuous` (it scans through the
 true switch and bounds the volume jump), and the one-cell Newton regression is

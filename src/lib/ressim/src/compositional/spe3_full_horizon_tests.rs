@@ -51,20 +51,8 @@ const INITIAL_DATUM_PRESSURE_BAR: f64 = 3550.0 * PSI_TO_BAR;
 const SEPARATOR_SWITCH_BAR: f64 = 2500.0 * PSI_TO_BAR;
 /// SPE 12278 pp. 983–984: the run ends at 1,000 psi average reservoir pressure if before 15 years.
 const ENDPOINT_AVERAGE_BAR: f64 = 1000.0 * PSI_TO_BAR;
-/// How far the replay got on `0b7b8b87` (#163/#175): the call from this accepted state, half-way
-/// through report 97, fails on #164. On `976e2afa`, before #163/#175, it got to 4109.0625 d, failing there
-/// on #164 too; the rate-well fix took the run down a path that meets #164 earlier, at a state where
-/// the previous engine fails identically (`comp_spe3_seed_2937_reproduces_the_separator_stability_failure`).
-const RECORDED_REACH_DAYS: f64 = 2937.21875;
-/// Where the replay failed on `976e2afa`, before #163/#175. A default run that stops short of it
-/// must stop on #164, the separator stability trial: the lowered [`RECORDED_REACH_DAYS`] floor is
-/// justified by that failure alone, so any other way of stopping early is a regression.
-const PREVIOUS_REACH_DAYS: f64 = 4109.0625;
-/// The #164 failure, as the producer's assembly reports it.
-const SEPARATOR_STABILITY_FAILURE: &str =
-    "well PROD: surface flash failed: stability test failed: LiquidLike trial did not converge";
-/// The injector shuts at year 10 (`comp_spe3_gas_cycling.ts` → `schedule`).
-const CYCLING_END_DAYS: f64 = 3652.5;
+/// The crossing falls after report 123 and by report 124 (SPE3 validation, #164).
+const DATUM_CROSSING_WINDOW_DAYS: (f64, f64) = (123.0 * MONTH_DAYS, 124.0 * MONTH_DAYS);
 
 fn spe3_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../opm/compositional/spe3")
@@ -481,21 +469,15 @@ fn comp_spe3_datum_pressure_is_the_initial_datum_pressure() {
 ///
 /// On `0b7b8b87` it fails at 2937.21875 d, in year 9 of cycling, on the separator stability trial
 /// (#164); before #163/#175 (`976e2afa`) the same failure came at 4109.0625 d, in the blowdown.
-/// Until #164 is fixed the test is a no-regression contract, not a completion check: the run must
-/// get at least [`RECORDED_REACH_DAYS`] — and, stopping before [`PREVIOUS_REACH_DAYS`], stop on
-/// the #164 separator failure — close every component balance after every accepted step,
-/// and keep the datum pressure above 2500 psia through the ten years of cycling. When #164 lands,
-/// require completion instead. An explicit `SPE3_LAST_DAY`, before or after that day, must
-/// instead reach its own last report with no failure: the recorded-reach floor belongs to the
-/// default run only, so a target past the failure fails rather than passing on the floor.
+/// The replay must reach 15 years or its explicit `SPE3_LAST_DAY` without a step failure, close
+/// component balance, and cross 2500 psia at the datum in the recorded window if it runs that far.
 #[test]
 #[ignore = "SPE3 Case 1 (modified) over 15 years at monthly reports; minutes; run with --release"]
 fn comp_spe3_full_horizon_replay() {
-    let requested: Option<f64> = std::env::var("SPE3_LAST_DAY").ok().map(|v| {
+    let last_day = std::env::var("SPE3_LAST_DAY").map_or(HORIZON_DAYS, |v| {
         v.parse()
             .unwrap_or_else(|_| panic!("SPE3_LAST_DAY={v:?} is not a day"))
     });
-    let last_day = requested.unwrap_or(HORIZON_DAYS);
     let outcome = run(last_day);
     if let Ok(path) = std::env::var("SPE3_REPLAY_OUT") {
         write(&path, &outcome.body);
@@ -504,53 +486,32 @@ fn comp_spe3_full_horizon_replay() {
         "reached {:.4} d, worst relative component balance {:e}",
         outcome.reached_day, outcome.worst_relative_balance
     );
-    if requested.is_some() {
-        // An explicit target must reach its own last report with no failure.
-        assert!(
-            outcome.failure.is_none() && (outcome.reached_day - last_day).abs() < 1e-6,
-            "the requested {last_day} d run stopped at {:.4} d: {:?}",
-            outcome.reached_day,
-            outcome.failure
-        );
-    } else {
-        assert!(
-            outcome.reached_day >= RECORDED_REACH_DAYS,
-            "the replay stopped at {:.4} d, before the recorded {RECORDED_REACH_DAYS} d: {:?}",
-            outcome.reached_day,
-            outcome.failure
-        );
-        if outcome.reached_day < PREVIOUS_REACH_DAYS {
-            let message = outcome
-                .failure
-                .as_ref()
-                .and_then(|failure| failure["message"].as_str())
-                .unwrap_or_default();
-            assert!(
-                message.contains(SEPARATOR_STABILITY_FAILURE),
-                "the replay stopped at {:.4} d, before the previous {PREVIOUS_REACH_DAYS} d, on \
-                 something other than #164: {:?}",
-                outcome.reached_day,
-                outcome.failure
-            );
-        }
-    }
+    assert!(
+        outcome.failure.is_none() && (outcome.reached_day - last_day).abs() < 1e-6,
+        "the requested {last_day} d run stopped at {:.4} d: {:?}",
+        outcome.reached_day,
+        outcome.failure
+    );
     assert!(
         outcome.worst_relative_balance < 1e-9,
         "component balance {:e}",
         outcome.worst_relative_balance
     );
-    if let Some(day) = outcome.datum_crossing_day {
-        assert!(
-            day > CYCLING_END_DAYS,
-            "the datum pressure fell below 2500 psia during cycling, at {day} d"
-        );
+    let (after_day, by_day) = DATUM_CROSSING_WINDOW_DAYS;
+    match outcome.datum_crossing_day {
+        Some(day) => assert!(
+            day > after_day && day <= by_day,
+            "datum pressure crossed 2500 psia at {day} d, expected after {after_day} d and by {by_day} d"
+        ),
+        None => assert!(
+            last_day < by_day,
+            "datum pressure stayed above 2500 psia through {last_day} d, expected a crossing by {by_day} d"
+        ),
     }
 }
 
-/// Step a frozen SPE3 seed by `request_days` and require the #164 failure: ten failing attempts,
-/// the last on the producer's separator flash, whose liquid-like stability trial has its residual
-/// at roundoff while its trial sum never stops moving by less than `1e-14`.
-fn assert_seed_reproduces_the_separator_stability_failure(
+/// Require a successful step from a checkpoint that used to exhaust the retry ladder on #164.
+fn assert_seed_steps_past_separator_stability_failure(
     file: &str,
     start_days: f64,
     request_days: f64,
@@ -563,44 +524,30 @@ fn assert_seed_reproduces_the_separator_stability_failure(
     let outcome = case.step(request_days);
     println!("{outcome:?}");
     assert!(
-        !outcome.succeeded(),
-        "the seed stepped through: {outcome:?}"
-    );
-    assert_eq!(outcome.attempts, 10);
-    let failure = outcome.failure.expect("a failure");
-    assert_eq!(failure.kind, "Budget");
-    assert!(
-        failure.message.contains(SEPARATOR_STABILITY_FAILURE),
-        "{}",
-        failure.message
+        outcome.succeeded() && outcome.time_days > start_days,
+        "the seed did not step through: {outcome:?}"
     );
 }
 
 /// The frozen starting state of the first failing call of the #157 replay on `976e2afa`, before
 /// #163/#175: the accepted state at 4109.0625 d (report 135, the 16th month of blowdown),
 /// checkpointed by `comp_spe3_full_horizon_replay` with `SPE3_SEED_OUT`. Every attempt of the next
-/// monthly call fails on #164. When #164 is fixed this must be changed to require the step to
-/// succeed.
+/// monthly call used to fail on #164.
 #[test]
-#[ignore = "#164 SPE3 seed at 4109.0625 d; ten failing attempts; run with --release"]
-fn comp_spe3_seed_4109_reproduces_the_separator_stability_failure() {
-    assert_seed_reproduces_the_separator_stability_failure(
-        "stall_4109.json",
-        4109.0625,
-        MONTH_DAYS,
-    );
+#[ignore = "#164 SPE3 seed at 4109.0625 d; run with --release"]
+fn comp_spe3_seed_4109_steps_past_the_separator_stability_failure() {
+    assert_seed_steps_past_separator_stability_failure("stall_4109.json", 4109.0625, MONTH_DAYS);
 }
 
 /// The frozen starting state of the first failing call of the #157 replay on `0b7b8b87`, after
 /// #163/#175: the accepted state at 2937.21875 d, half-way through report 97 (year 9 of cycling),
 /// checkpointed by `comp_spe3_full_horizon_replay` with `SPE3_SEED_OUT`. The call asks for the
 /// report's remaining 15.21875 d, and every attempt fails on #164 at its first assembly, before any
-/// Newton step; the engine before #163/#175 fails identically from this state. When #164 is fixed
-/// this must be changed to require the step to succeed.
+/// Newton step; the engine before #163/#175 fails identically from this state.
 #[test]
-#[ignore = "#164 SPE3 seed at 2937.21875 d; ten failing attempts; run with --release"]
-fn comp_spe3_seed_2937_reproduces_the_separator_stability_failure() {
-    assert_seed_reproduces_the_separator_stability_failure(
+#[ignore = "#164 SPE3 seed at 2937.21875 d; run with --release"]
+fn comp_spe3_seed_2937_steps_past_the_separator_stability_failure() {
+    assert_seed_steps_past_separator_stability_failure(
         "stall_2937.json",
         2937.21875,
         // The rest of report 97, which ends at 97 months.

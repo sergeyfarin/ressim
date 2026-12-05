@@ -142,9 +142,8 @@ published nine-component characterization, the deck's four-layer grid and two-co
 6200 Mscf/d separator-gas production, 4700 Mscf/d recycle for ten years, then shut-in for the
 five-year blowdown. It is exported as `opm/compositional/spe3/case.json` and is **withheld from the
 picker**, because the recycle is not yet the published one, the independent 3-D JutulDarcy reference
-and its scorecard row are not committed, and the full run fails in year 9 (#164; see
-"Full-horizon replay (#157)" below). Nothing on this page claims that reservoir run matches a
-reference.
+and its scorecard row are not committed. The fixed-recycle replay and its separator regressions
+are recorded under "Full-horizon replay (#157)" below.
 
 ### Explicit admission gap: frozen recycle composition
 
@@ -173,9 +172,9 @@ benchmark's fluid model. A published comparison should use the compositional par
 - **Metadata agreement.** The generic `producerI/producerJ` are `(6, 6)`, matching the decoded
   completion cells, so spatial profiles sample the producer's actual location.
 
-The reservoir case needs the same things as SPE5: produced-gas recycle (#97), a JutulDarcy 3-D
-reference, its rows on the shared scorecard, and a full-horizon replay that completes (#164). It
-should not be offered before those exist.
+The fixed-recycle replay completes the full horizon after #164. The reservoir case still needs
+produced-gas recycle (#97), the separator decision (#96), a JutulDarcy 3-D reference and its rows
+on the shared scorecard before it is offered.
 
 ## Full-horizon replay (#157)
 
@@ -215,13 +214,8 @@ failed: LiquidLike trial did not converge in 100000 iterations (residual norm 8.
 617.8)`. The trial's residual is at roundoff, but its sum never stops moving by less than the
 `1e-14` step tolerance (#164, likely mechanism). The failing call is the interval's first (no
 accepted step before it; its request is the whole 30.4375 d report), and its starting state is
-frozen as
-`opm/compositional/spe3/stall_4109.json`, and `comp_spe3_seed_4109_reproduces_the_separator_stability_failure`
-reproduces the identical message in about 11 s. Until #164 is fixed, the replay asserts that it
-reaches at least 4109.0625 d, closes every component balance to `1e-9` after every accepted step,
-and keeps the datum pressure above 2500 psia through the cycling years. That floor
-applies to the default run only: a run with an explicit `SPE3_LAST_DAY`, before or after that day,
-must reach its own last report with no failure.
+frozen as `opm/compositional/spe3/stall_4109.json`. The current seed regression requires a
+successful step from that checkpoint.
 
 Wall time 1,944 s (32 min; 2,125 s on the first run) and peak resident memory 38 MB for 135
 reports: 180 accepted steps,
@@ -273,10 +267,9 @@ What each question of #157 gets:
   the first below. It then falls about 26 psi
   a month after that.
 - **Average pressure and the endpoint.** 2589.7 psia at the end of cycling and 2203.1 psia at the
-  failure, so the run never reaches 1,000 psia. Which endpoint ends this run (15 years, or 1,000 psi
-  first) is **undetermined** until #164 lets it continue. At the last months' rate, about 25 psi a
-  month, the blowdown would need about 48 more months against the 45 left in the horizon; that is
-  too close for a linear extrapolation to settle.
+  failure. This historical run ends before either endpoint. The
+  [completed #164 replay](#separator-trial-roundoff-164) reached 15 years with average reservoir
+  pressure still above 1,000 psia.
 - **Control mode.** Taken from the engine, not inferred from rates: the accepted solve reports
   whether each rate-controlled well ran at its BHP limit, and the replay counts it per report. **No
   accepted step of either well ran at its BHP limit**, including the step that ends on the
@@ -308,11 +301,10 @@ did not converge in 100000 iterations (residual norm 1.93e-28, K norm 278.8)`. E
 attempts fails at its first assembly, before any Newton step, so no timestep cut can help. **The
 engine before the fix fails identically from this state.** Stepping the frozen state on `7518d043`
 gives the same ten failures, with the same residual and K norm. So the fix did not create this
-failure. It changed the path, and the new path meets #164 about 1,172 days before the old one
-did. The state is frozen as `opm/compositional/spe3/stall_2937.json`, and
-`comp_spe3_seed_2937_reproduces_the_separator_stability_failure` reproduces it. The replay's
-no-regression floor moved from 4109.0625 d to 2937.21875 d in the same commit, with that
-justification. `stall_4109.json` still reproduces its own failure.
+failure. It changed the path, and the new path met #164 about 1,172 days before the old one
+did. The state is frozen as `opm/compositional/spe3/stall_2937.json`. The replay's no-regression
+floor moved from 4109.0625 d to 2937.21875 d in the same commit, with that justification. The
+current seed regression requires a successful step from that checkpoint too.
 
 Wall time 1,546 s (26 min; 1,446 s on the first run) and peak resident memory 37 MB for 96
 reports: 102 accepted steps, 16 failed attempts and 790 Newton iterations in accepted attempts. The signed component balance is at most
@@ -345,15 +337,53 @@ Columns as in the table above. Against the `c41a6b33` record, over the same eigh
   injector BHP to 0.1 psia. The producer stays on its 6200 Mscf/d target, and no accepted step of
   either well ran at its BHP limit.
 
+### Separator trial roundoff (#164)
+
+With temporary logging on `9d8fdb12`, the last five iterations of the cold separator flash
+showed each liquid-like trial alternating between the same two sums through iteration 100,000.
+The relative change stayed just above the strict `1e-14` sum-step limit even though the squared
+component-update residual was already at roundoff.
+
+| Seed (d) | Separator stage (psia) | Trial sum | Absolute sum change | Absolute sum-step limit | Final squared residual |
+|---:|---:|---:|---:|---:|---:|
+| 2937.21875 | 815 | 984.8583064 | 1.046e-11 | 9.859e-12 | 1.933e-28 |
+| 4109.0625 | 14.7 | 5,611,033.549 | 6.054e-8 | 5.611e-8 | 8.330e-27 |
+
+The stability loop now also accepts three consecutive roundoff-scale substitutions when both
+sums lie on the same side of one outside the `1e-9` split-seed band. Each sum change must be
+below `1e-12 × (1 + sum)`, and the squared residual below `1e-24` bounds every component's update
+ratio to within `1e-12` of one. This covers the measured oscillation while keeping the
+`1e-14` sum-step requirement near the phase boundary and the `1e-12` instability margin from #93.
+The short thermodynamics test flashes both traced feeds and checks component balance and fugacity
+equality. The two checkpoint tests exercise the rate-well and separator path end to end.
+
+On `a5fdc646`, the release replay completed all 180 reports through **5478.75 d**, passing both
+historical stops. Each frozen seed advanced to its next report on the first attempt: to
+2952.4375 d in 5 Newton iterations and to 4139.5 d in 6. The from-scratch run took 184 accepted
+steps, 4 rejected attempts and 1294 Newton iterations in accepted steps. The worst relative
+component balance was `6.384051631036567e-11`, and the wall time was 1958 s with other validation
+running. Over the first eight years it took 99 accepted steps, 3 rejected attempts and 773 Newton
+iterations, compared with 101, 5 and 784 after the rate-well fix alone.
+
+```bash
+SPE3_REPLAY_OUT=spe3-replay.json SPE3_SEED_OUT=spe3-later-seed.json \
+  cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_ -- --ignored --nocapture
+```
+
+In the fixed-recycle run, the injector shut in at year 10 as scheduled. Neither well reached its
+BHP limit. Average reservoir pressure ended at **1140.6 psia**, so 15 years came before the
+1000 psia endpoint. The datum pressure was **2603.8 psia** at the end of cycling. Its 2500 psia
+crossing stayed in the historical monthly bracket: **2523.7 psia at 3743.8125 d** and
+**2497.3 psia at 3774.25 d**. Each of those two reports took one accepted step.
+The regression requires the replay to reach its requested last report without a failure and
+checks the crossing window. A shorter replay ending before report 124 can finish without a crossing.
+
 ### What this allows for #96 (fixed-recycle variant only)
 
-The datum-pressure path below comes from the `c41a6b33` record. The current engine does not reach
-the blowdown until #164 is fixed. Over the eight years both records cover, the two datum paths
-agree to 0.1 psia.
-
-The fixed 815 psia train is valid for **the ten cycling years and the first three blowdown months
-of this modified payload**: the datum pressure stays at or above 2523.7 psia through report 123
-(3743.8125 d), and report 124 (3774.25 d) is already below 2500 psia. So #96's option 3 (keep the
+The full replay on `a5fdc646` confirms the `c41a6b33` pressure bracket. The fixed 815 psia train
+is valid for **the ten cycling years and the first three blowdown months of this modified
+payload**. The datum pressure stays at or above 2523.7 psia through report 123 (3743.8125 d),
+and report 124 (3774.25 d) is below 2500 psia. So #96's option 3 (keep the
 fixed train and restrict the case to the high-pressure window) is admissible for the fixed-recycle
 variant only if the case stops at report 123, 3743.8125 d, the last report verified above the
 switch pressure. That drops almost all of the five-year blowdown and the published endpoint.
@@ -371,7 +401,6 @@ record from the recycle path before #96 can be waived for it.
 # fails unless it gets there:
 SPE3_REPLAY_OUT=replay.json SPE3_SEED_OUT=seed.json \
   cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_full_horizon_replay -- --ignored --nocapture
-# The #164 failures from their frozen seeds (about 11 s together): 2937.21875 d, where the replay
-# fails since #163/#175, and 4109.0625 d, where it failed before:
+# The #164 regressions step through both frozen checkpoints, at 2937.21875 d and 4109.0625 d:
 cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_seed_ -- --ignored --nocapture
 ```

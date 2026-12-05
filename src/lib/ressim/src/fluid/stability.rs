@@ -32,6 +32,10 @@
 //! is accepted once the sum has stopped. Unstable-side trials keep the `1e-15` fixed-point
 //! tolerance because their `K` seeds the flash.
 //!
+//! Away from the phase boundary, a repeatedly stationary trial can also finish at the
+//! roundoff floor (#164). Both the sum step and the component updates must be small on this path,
+//! and the sum must be outside the near-boundary band.
+//!
 //! The failure contract is the other departure from the source: OPM throws after 20000
 //! iterations, and here a non-converged trial is a typed [`StabilityError`] carrying the iteration
 //! count and the norms it stalled at. A stability test that cannot decide must say so — silently
@@ -105,7 +109,7 @@ const MAX_TRIAL_NEWTON_HALVINGS: usize = 30;
 /// OPM's source uses `1e-5`, but that margin is larger than the tangent-plane signal of a
 /// near-critical feed: at the SPE5 bubble point the trial sum is `1 + 9.2e-6`, so the source
 /// threshold calls a genuinely unstable state stable and the flash jumps from a two-phase split
-/// with `beta = 0.065` to a single liquid. The trial sum itself is now required to stop moving to
+/// with `beta = 0.065` to a single liquid. Near the phase boundary the trial sum must stop moving to
 /// within [`TRIAL_SUM_STEP_TOLERANCE`] (`1e-14`), so this `1e-12` margin keeps the phase switch
 /// at `beta ~ 1e-8` rather than at a numerically ambiguous point. (See #93.)
 const TRIAL_SUM_TOLERANCE: f64 = 1e-12;
@@ -176,6 +180,23 @@ const TRIAL_RESIDUAL_FLOOR: f64 = 1e-12;
 /// [`TRIAL_SUM_TOLERANCE`] is two orders above this, so a verdict cannot flip on the trial
 /// iteration's own roundoff.
 const TRIAL_SUM_STEP_TOLERANCE: f64 = 1e-14;
+
+/// Consecutive small updates needed for the off-boundary roundoff exit. This gives the strict
+/// sum-step check several chances to succeed before accepting sustained roundoff instead.
+const TRIAL_ROUNDOFF_STEPS: usize = 3;
+
+/// Check for a roundoff-scale update far from either edge of the phase-decision band.
+///
+/// The squared residual bound implies that every active component's update ratio differs from
+/// one by less than `1e-12`. The two SPE3 separator trials (#164) already met that condition
+/// but their sums oscillated by about `1.1e-14` relative. Spare the strict sum-step test only
+/// once both sums are on the same side of one, outside the band that can supply a split seed.
+fn trial_step_at_roundoff(sum: f64, next_sum: f64, step: f64, residual_norm: f64) -> bool {
+    residual_norm < TRIAL_SUM_TOLERANCE * TRIAL_SUM_TOLERANCE
+        && step < TRIAL_SUM_TOLERANCE * (1.0 + sum)
+        && (sum.max(next_sum) < 1.0 - SPLIT_DECISION_BAND
+            || sum.min(next_sum) > 1.0 + SPLIT_DECISION_BAND)
+}
 
 /// What the stability test concluded.
 #[derive(Clone, Debug, PartialEq)]
@@ -630,6 +651,7 @@ fn run_trial(
     let mut w = vec![0.0; n];
     let mut previous_residual = f64::INFINITY;
     let mut next_newton_attempt = TRIAL_NEWTON_TRIGGER_AFTER;
+    let mut roundoff_steps = 0;
 
     for iteration in 0..MAX_TRIAL_ITERATIONS {
         let mut sum = 0.0;
@@ -678,8 +700,7 @@ fn run_trial(
             k_norm += math::ln(k[i]) * math::ln(k[i]);
         }
 
-        // Recompute the trial sum at the updated K. The sum is what the phase decision reads,
-        // and it must stop moving before the decision is allowed to use it.
+        // Recompute the trial sum at the updated K. The phase decision reads this value.
         let mut next_sum = 0.0;
         for i in 0..n {
             if !active[i] {
@@ -692,11 +713,18 @@ fn run_trial(
         }
 
         let trivial = k_norm < TRIVIAL_SOLUTION_TOLERANCE;
-        let sum_stopped = (next_sum - sum).abs() < TRIAL_SUM_STEP_TOLERANCE * (1.0 + sum.abs());
+        let sum_step = (next_sum - sum).abs();
+        let sum_stopped = sum_step < TRIAL_SUM_STEP_TOLERANCE * (1.0 + sum.abs());
         let stable_side = next_sum < 1.0 - TRIAL_SUM_TOLERANCE;
         let residual_converged = residual_norm < TRIAL_RESIDUAL_TOLERANCE
             || (stable_side && residual_norm < TRIAL_RESIDUAL_FLOOR);
-        if trivial || (sum_stopped && residual_converged) {
+        roundoff_steps = if trial_step_at_roundoff(sum, next_sum, sum_step, residual_norm) {
+            roundoff_steps + 1
+        } else {
+            0
+        };
+        if trivial || (sum_stopped && residual_converged) || roundoff_steps == TRIAL_ROUNDOFF_STEPS
+        {
             return Ok(TrialOutcome {
                 sum: next_sum,
                 trivial,
@@ -735,6 +763,7 @@ fn run_trial(
                 &feed_ln_phi,
             ) {
                 k = candidate;
+                roundoff_steps = 0;
                 continue;
             }
         }
@@ -1070,4 +1099,41 @@ pub(crate) fn test_stability_with_margin_seed(
         verdict: StabilityVerdict::Stable,
         margin_seed: margin_seed.map(|(_, k)| k),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::trial_step_at_roundoff;
+
+    #[test]
+    fn comp_stability_roundoff_exit_requires_a_decided_trial() {
+        // The two positive cases use traced substitutions from the SPE3 separator seeds.
+        let cases = [
+            ("inside the band", 1.0 + 5e-10, 1.0 + 5e-10, 1e-28, false),
+            ("large residual", 2.0, 2.0, 1e-23, false),
+            ("large sum step", 2.0, 2.0 + 1e-11, 1e-28, false),
+            (
+                "SPE3 primary",
+                984.858_306_423_904_3,
+                984.858_306_423_914_8,
+                1.93e-28,
+                true,
+            ),
+            (
+                "SPE3 stock tank",
+                5_611_033.549_045_732,
+                5_611_033.549_045_793,
+                8.33e-27,
+                true,
+            ),
+        ];
+        for (case, sum, next_sum, residual, expected) in cases {
+            let step = f64::abs(next_sum - sum);
+            assert_eq!(
+                trial_step_at_roundoff(sum, next_sum, step, residual),
+                expected,
+                "{case}"
+            );
+        }
+    }
 }
