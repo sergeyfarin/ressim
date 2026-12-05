@@ -28,9 +28,11 @@ record, the two stop times and reasons are compared as their own observable, and
 compared through the earlier stop (#154). See docs/SPE5_VALIDATION.md for replay and record export
 commands. A diagnostic whose manifest entry is `scored` can be selected alone with `--check` or
 `--write-scorecard`: its entry is merged into the shared scorecard, but a complete run does not
-require it, because its replay is too slow for CI. An `acceptance` block in the entry declares
-absolute bands, checked whenever the diagnostic runs (#183; `bash scripts/validate-compositional.sh
-spe5`).
+require it, because its replay is too slow for CI; an explicit `--check` of it fails when its entry,
+or a baseline for any metric it measures, is missing. Its `acceptance` block must band every summary
+difference, the stops' report distance and their condition; an incomplete block is refused before
+the comparison. The bands are checked whenever the diagnostic runs, and a breach is never written
+as a baseline (#183; `bash scripts/validate-compositional.sh spe5`).
 
 A committed scorecard turns both families into one ratchet:
 
@@ -980,7 +982,7 @@ def scorecard_metrics(entry: dict) -> dict:
         if stops is not None:
             metrics["stop.reports"] = abs(stops["difference_reports"])
             metrics["stop.reason_differs"] = 0 if stops["same_reason"] else 1
-        runs[run_id] ={"metrics": metrics, "warnings": len(r["warnings"]), "wall_ms": round(r["wall_ms"], 1)}
+        runs[run_id] = {"metrics": metrics, "warnings": len(r["warnings"]), "wall_ms": round(r["wall_ms"], 1)}
     pairs = {k: {"invariant": v["invariant"], **v["worst"]} for k, v in entry["pairs"].items()}
     return {"flow": {k: entry["flow"]["conv"][k] for k in ("substeps", "newton")}, "runs": runs, "pairs": pairs}
 
@@ -1046,13 +1048,48 @@ def band_for(metric: str) -> tuple[float, float]:
     return BANDS["cum" if family == "cum" else name]
 
 
+ACCEPTANCE_KEYS = {"$comment", "summary", "stop_reports", "same_stop_reason"}
+
+
+def acceptance_config_error(case: str, acceptance) -> str | None:
+    """Why a scored diagnostic's `acceptance` block is incomplete, or None (#183).
+
+    A block that names no band would print `acceptance check: OK` while checking nothing, so a
+    scored diagnostic must band every summary difference it stores, the stop's report distance and
+    its condition. Unknown keys are refused rather than ignored: a misspelt band is not a band.
+    """
+    where = f"{case}: the manifest's `acceptance`"
+    if not isinstance(acceptance, dict):
+        return f"{where} block is missing; a scored diagnostic must declare its bands"
+    unknown = sorted(acceptance.keys() - ACCEPTANCE_KEYS)
+    if unknown:
+        return f"{where} has unknown key(s) {', '.join(unknown)}"
+    summary = acceptance.get("summary")
+    if not isinstance(summary, dict) or set(summary) != set(SUMMARY_KEYS):
+        got = sorted(summary) if isinstance(summary, dict) else summary
+        return f"{where} `summary` must band exactly {', '.join(SUMMARY_KEYS)}; it has {got}"
+    for key, limit in summary.items():
+        if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not (
+            np.isfinite(limit) and limit >= 0
+        ):
+            return f"{where} `summary.{key}` must be a finite non-negative number, not {limit!r}"
+    reports = acceptance.get("stop_reports")
+    if isinstance(reports, bool) or not isinstance(reports, int) or reports < 0:
+        return f"{where} `stop_reports` must be a non-negative whole number of reports, not {reports!r}"
+    if acceptance.get("same_stop_reason") is not True:
+        return f"{where} `same_stop_reason` must be true"
+    return None
+
+
 def acceptance_failures(case: str, entry: dict, acceptance: dict) -> tuple[list[str], list[str]]:
     """Judge a scored diagnostic against the absolute bands its manifest entry declares (#183).
 
     Unlike `BANDS`, which bound drift from the last recorded run, these are the claim the
     validation document makes. `summary` limits apply to the worst difference over the compared
     reports; `stop_reports` limits how many reports apart the two shut-ins may be, and
-    `same_stop_reason` requires them to fire on the same condition. Returns (lines, failures).
+    `same_stop_reason` requires them to fire on the same condition. A stop between reports counts
+    as the report that ends its interval, so one report apart is not one interval in days: the
+    days are printed beside it, unbanded. Returns (lines, failures).
     """
     lines, failures = [], []
 
@@ -1074,6 +1111,8 @@ def acceptance_failures(case: str, entry: dict, acceptance: dict) -> tuple[list[
     if "stop_reports" in acceptance:
         judge("stop reports apart", None if stops is None else abs(stops["difference_reports"]),
               float(acceptance["stop_reports"]), "")
+        if stops is not None:
+            lines.append(f"{case} stop days apart: {stops['difference_days']:+.4f} d (not banded)")
     if acceptance.get("same_stop_reason"):
         same = stops is not None and stops["same_reason"]
         lines.append(f"{case} stop condition: {'same' if same else 'different'}, band same")
@@ -1082,7 +1121,12 @@ def acceptance_failures(case: str, entry: dict, acceptance: dict) -> tuple[list[
     return lines, failures
 
 
-def check(report: dict, scorecard: dict) -> tuple[list[str], list[str], list[str]]:
+def check(
+    report: dict, scorecard: dict, required: frozenset[str] = frozenset()
+) -> tuple[list[str], list[str], list[str]]:
+    """Ratchet the report against the scorecard. A `required` case (a scored diagnostic selected
+    for an explicit check, #183) must have an entry, and every run and metric it measures must
+    have a baseline; for any other case a missing baseline is only a note."""
     failures, improvements, notes = [], [], []
     missing = []
 
@@ -1103,9 +1147,10 @@ def check(report: dict, scorecard: dict) -> tuple[list[str], list[str], list[str
         if case_family(base_case) == "black-oil" and measured_with and measured_with != flow_version():
             notes.append(f"{case}: scorecard measured with {measured_with}, this run used {flow_version()}")
         if now["flow"] != base_case["flow"]:
+            baseline = base_case.get("measured") or scorecard["provenance"]
             notes.append(
                 f"{case}: Flow itself changed ({now['flow']} vs {base_case['flow']}); "
-                f"scorecard was measured with {scorecard['provenance'].get('flow')}"
+                f"scorecard was measured with {baseline.get('flow')}"
             )
         for run_id, base_run in base_case["runs"].items():
             run = now["runs"].get(run_id)
@@ -1123,15 +1168,20 @@ def check(report: dict, scorecard: dict) -> tuple[list[str], list[str], list[str
                     failures.append(f"{case}/{run_id} {metric}: no longer reported")
                     continue
                 judge(f"{case}/{run_id}", metric, new, base)
-        for run_id in now["runs"].keys() - base_case["runs"].keys():
-            notes.append(f"{case}/{run_id}: not in the scorecard (ungated until --write-scorecard)")
+            if case in required:
+                for metric in sorted(run["metrics"].keys() - base_run["metrics"].keys()):
+                    failures.append(f"{case}/{run_id} {metric}: measured but has no scorecard baseline")
+        for run_id in sorted(now["runs"].keys() - base_case["runs"].keys()):
+            text = f"{case}/{run_id}: not in the scorecard (ungated until --write-scorecard)"
+            (failures if case in required else notes).append(text)
         for pair, base_pair in base_case.get("pairs", {}).items():
             if not base_pair["invariant"] or pair not in now["pairs"]:
                 continue
             for metric in ("p", "sw", "sg"):
                 judge(f"{case}/{pair}", metric, now["pairs"][pair][metric], base_pair[metric])
-    for case in report.keys() - scorecard["cases"].keys():
-        notes.append(f"{case}: not in the scorecard (ungated until --write-scorecard)")
+    for case in sorted(report.keys() - scorecard["cases"].keys()):
+        text = f"{case}: not in the scorecard (ungated until --write-scorecard)"
+        (failures if case in required else notes).append(text)
     if missing:
         notes.append(
             f"{len(missing)} scorecard case(s) not measured in this invocation, kept: {', '.join(missing)}"
@@ -1361,6 +1411,13 @@ def main() -> int:
             raise SystemExit("a compositional diagnostic without `scored` cannot be graded on the scorecard")
         if selected and args.prune_scorecard:
             raise SystemExit("--prune-scorecard would drop every other case; a diagnostic merges alone")
+        # Check the bands before the comparison, so an incomplete block never reports OK.
+        for case in selected:
+            entry = diagnostics[case]
+            if entry.get("scored") or "acceptance" in entry:
+                error = acceptance_config_error(case, entry.get("acceptance"))
+                if error:
+                    raise SystemExit(error)
     else:
         family = "black-oil"
         diagnostics = {}
@@ -1375,10 +1432,11 @@ def main() -> int:
     expected = set(cases) if args.case else set(candidates)
     if scorecard is not None and not args.prune_scorecard:
         # A scored diagnostic is graded only when it is selected: its replay is too slow for the
-        # complete run CI makes, so its scorecard entry is not part of that run's coverage.
+        # complete run CI makes, so its scorecard entry is not part of that run's coverage. Only
+        # `scored` ones: listing a graded case as a plain diagnostic must not drop it silently.
         expected |= {
             case for case, entry in scorecard.get("cases", {}).items()
-            if case_family(entry) == family and case not in diagnostics
+            if case_family(entry) == family and not diagnostics.get(case, {}).get("scored")
         }
 
     if args.comp_reference_dir:
@@ -1433,6 +1491,7 @@ def main() -> int:
         print("\nInventory check: OK")
 
     diagnostic = cases[0] if len(cases) == 1 and cases[0] in diagnostics else None
+    acceptance_failed = False
     if diagnostic:
         acceptance = diagnostics[diagnostic].get("acceptance")
         if acceptance:
@@ -1442,10 +1501,14 @@ def main() -> int:
                 print(f"  {line}")
             for failure in failures:
                 print(f"  OUTSIDE BAND: {failure}")
+            acceptance_failed = bool(failures)
             if failures:
                 print(f"acceptance check: FAILED ({len(failures)} outside band)")
-                return 1
-            print("acceptance check: OK")
+            else:
+                print("acceptance check: OK")
+    # A baseline is never recorded outside the acceptance bands; a check still reports the ratchet.
+    if acceptance_failed and not args.check:
+        return 1
 
     if args.write_scorecard:
         if args.case and not diagnostic:
@@ -1468,7 +1531,8 @@ def main() -> int:
     elif args.check:
         if scorecard is None:
             parser.error(f"{args.scorecard}: no scorecard to check")
-        failures, improvements, notes = check(report, scorecard)
+        required = frozenset([diagnostic]) if diagnostic else frozenset()
+        failures, improvements, notes = check(report, scorecard, required)
         print(f"\nscorecard: {args.scorecard}, {measured_text(scorecard, report)}")
         for n in notes:
             print(f"  note: {n}")
@@ -1482,7 +1546,7 @@ def main() -> int:
             print(f"cross-solver check: FAILED ({len(failures)} regression(s))")
             return 1
         print("cross-solver check: OK")
-    return 0
+    return 1 if acceptance_failed else 0
 
 
 if __name__ == "__main__":
