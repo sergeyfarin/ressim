@@ -95,7 +95,10 @@ it, and a complete `records` run keeps it without requiring it. Its metrics are 
 worst producer oil-rate, GOR, pore-volume-weighted pressure and water-cut differences
 (`summary.*`), and how many reports apart the two stops are and whether their conditions differ
 (`stop.*`); the same run also checks the absolute acceptance bands declared in
-`trajectory_cases.json`. It fails when:
+`trajectory_cases.json`. That check also fails when the bands block is incomplete, the entry is
+missing, or a metric the run measures has no baseline.
+
+`--check` fails when:
 
 - an accuracy metric against the reference gets worse than its band: worst and final cell
   Δp/ΔSw/ΔSg (black oil) or Δp/ΔSg/Δz (compositional), and cumulatives;

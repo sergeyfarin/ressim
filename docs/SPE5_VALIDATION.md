@@ -320,7 +320,9 @@ exports it with `spe5_compare.py --write-shut-in-record`, and compares it with t
 the earlier stop. It then checks two things:
 
 - **Absolute acceptance bands**, declared in the `spe5_shut_in` entry of
-  `opm/compositional/trajectory_cases.json`. A breach fails the gate. These are the claim this
+  `opm/compositional/trajectory_cases.json`. A breach fails the gate and is never written as a
+  baseline. The entry must band all four summary differences, the stop's report distance and its
+  condition; a missing or incomplete block fails before the comparison. These are the claim this
   document makes about Case 1 against JutulDarcy.
 - **The `spe5_shut_in` entry of the shared scorecard**
   (`opm/reference-decks/small-direct/scorecard.json`). It is the same drift ratchet as every other
@@ -330,6 +332,9 @@ the earlier stop. It then checks two things:
   - the four summary differences below;
   - how many reports apart the two stops are, and whether their conditions differ. The stop
     metrics ratchet exactly.
+
+  The `spe5` check fails when this entry, or the baseline of any metric the run measures, is
+  missing.
 
 The replay takes ~14 min (~20 with other work running), so the scorecard entry is a *scored
 diagnostic*. A complete `records` run, which is what CI makes, keeps the entry but does not require
@@ -342,7 +347,7 @@ it. Run `spe5` after any change that can move a compositional answer, and re-bas
 | Producer GOR, same rule (unbounded GOR scored as in #154) | ≤ 1.5% | 0.86% |
 | Pore-volume-weighted average pressure | ≤ 0.3 bar | 0.1726 bar |
 | Producer water cut, absolute | ≤ 0.005 | 0.00218 |
-| Stops, reports apart | ≤ 1 (5.07 d) | 0 |
+| Stops, reports apart | ≤ 1 | 0 |
 | Stop condition | same | same (water cut) |
 
 **Why these values.** Each band is 1.5–2× the matched-interval difference (2.00%, 0.86%,
@@ -356,8 +361,19 @@ between the interval and 0.5 d:
 | Pressure | 0.47 bar | 0.38 bar |
 | Water cut | 0.015 | 0.013 |
 
-A breach therefore means the two engines disagree; a change of resolution does not explain it.
-The bands are not accuracy against a time-converged answer (see the bullet above). Cell-33 fields
+A breach therefore establishes that, under these replay settings, the two simulators differ by
+more than they did when the bands were set. It does not say why. The reports are matched, but each
+simulator still chooses its own internal steps, and at 0.5 d both stops moved by one report. So a
+breach can come from a physics change or from a change in step selection; telling them apart takes
+separate evidence, such as the 0.5 d pair. The bands are not accuracy against a time-converged
+answer (see the bullet above).
+
+**The stop band counts reports, not days.** JutulDarcy observes its shut-in only at reports, so a
+stop is placed at a report: one on a report counts as that report, and one between reports counts
+as the report that ends its interval. One report apart therefore allows the two stop days to
+differ by up to two intervals (just under 10.15 d), not one. The comparator prints the day
+difference beside the band. It is not banded, because JutulDarcy's day is only known to the
+report. Cell-33 fields
 get no acceptance band, only the ratchet: they are a local sample, and whole-grid scoring would
 need a per-cell reference export. Cumulative oil is banded against the published Figure 9 (item 5
 of the reference plan), not here.
@@ -375,8 +391,8 @@ update-scorecard-spe5` on a clean tree:
 Water cut is 0.00218 against the 0.00216 recorded on the #159 head above. That is the change the
 rate-well fixes (#163, #175) made to the path.
 
-The full published-trajectory comparison — the published compositional participants' curves and
-the shared scorecard — remains the work in the reference plan below; the JutulDarcy comparison
+The full published-trajectory comparison — the published compositional participants' curves —
+remains the work in the reference plan below; the JutulDarcy comparison
 above is a cross-simulator trajectory measurement, not the published benchmark.
 
 The reported "oil" and "gas" are the separator **liquid** and **vapour** volumes, not black-oil
