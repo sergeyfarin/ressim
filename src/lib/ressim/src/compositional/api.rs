@@ -1875,8 +1875,10 @@ impl CompositionalCase {
         // so the checkpoint says whether it has applied, and restore never infers it: inferring
         // could undo a switch after the pressure recovered, or move the historical crossing time
         // to the checkpoint's. `new` may already have switched on the initial state; the
-        // checkpoint's record replaces that.
+        // checkpoint's record replaces that, but must agree with it: whether the switch applied
+        // at day 0 is decided by the initial state, which `new` has just rebuilt from the config.
         let field = || "checkpoint.separator_switch".to_string();
+        let switched_at_start = case.separator_switched_at_days() == Some(0.0);
         match (checkpoint.separator_switch, case.separator_switch.as_mut()) {
             (Some(SeparatorSwitchRecord::Switched { at_days }), Some(switch)) => {
                 if !(at_days.is_finite() && (0.0..=checkpoint.time_days).contains(&at_days)) {
@@ -1889,10 +1891,32 @@ impl CompositionalCase {
                         ),
                     });
                 }
+                if switched_at_start != (at_days == 0.0) {
+                    return Err(ConfigError::OutOfRange {
+                        field: format!("{}.at_days", field()),
+                        value: at_days,
+                        reason: if switched_at_start {
+                            "the initial state is below the limit, so the switch applied at day 0"
+                                .to_string()
+                        } else {
+                            "the initial state is above the limit, so the switch cannot have \
+                             applied at day 0"
+                                .to_string()
+                        },
+                    });
+                }
                 switch.switched_at_days = Some(at_days);
                 case.spec = switch.switched.clone();
             }
             (Some(SeparatorSwitchRecord::Pending), Some(switch)) => {
+                if switched_at_start {
+                    return Err(ConfigError::Rejected {
+                        field: field(),
+                        reason: "says pending, but the initial state is below the limit, so the \
+                                 switch applied at day 0"
+                            .to_string(),
+                    });
+                }
                 switch.switched_at_days = None;
                 case.spec = switch.initial.clone();
                 // Every accepted state is checked, so a pending record on a state below the limit

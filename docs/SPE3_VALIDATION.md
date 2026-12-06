@@ -120,8 +120,12 @@ recycling (#97) changes the path, and so did the rate-well fix (#163). A case de
   `{"state":"switched","at_days":…}`. Restore never infers it. Inferring from the restored pressure
   would undo a switch after the pressure recovered, or move the crossing to the checkpoint's clock.
   A missing record, a pending record on a state below the limit, a switch time after the
-  checkpoint's clock, and a record for a case without a switch are all refused.
-  `CompositionalCase::separator_switched_at_days` reports the time.
+  checkpoint's clock, and a record for a case without a switch are all refused. So is a record
+  that contradicts day 0: restore rebuilds the initial state from the config, which decides
+  whether the switch applied at day 0, and the record must agree (`switched` at day 0 exactly when
+  the initial datum is below the limit). What no check can catch is a run that switched after day
+  0, recovered above the limit, and had its record edited to `pending`: the checkpoint is the only
+  record of that history. `CompositionalCase::separator_switched_at_days` reports the time.
 - **Schema.** A case with a switch uses `ressim-compositional-case/3`, so a build without switches
   refuses it rather than metering the whole run through the initial train.
 
@@ -133,9 +137,11 @@ differs from an unweighted mean of the same cells by about 0.04 bar; that each s
 rates equal `surface_separation` of the accepted component stream on the train in force, and
 differ from the other train (by 0.16–0.23 % in condensate on that stream); that the gas target is met on both trains; that the cumulative and
 gross surface volumes are the sum of the reported steps across the switch; that a checkpoint before
-or after the switch restores onto the same trajectory and train, keeps the historical crossing
-time, and keeps the switch on a state above the limit; that every malformed record is refused; and
-that the payload is refused field by field. The independent Julia flash already covers both trains on their own
+or after the switch restores onto the same trajectory and train and keeps the historical crossing
+time; that a run which switches at day 0 and is then lifted back above the limit by gas injection
+keeps the switch, restores onto the switched train from its recovered state, and refuses a record
+that contradicts day 0; that every malformed record is refused; and that the payload is refused
+field by field. The independent Julia flash already covers both trains on their own
 (`comp_spe3_separator_train_matches_independent_flash_and_conserves_every_component`).
 
 **What it does not cover.**

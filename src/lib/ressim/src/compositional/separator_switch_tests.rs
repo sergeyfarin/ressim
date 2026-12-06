@@ -411,14 +411,11 @@ fn comp_spe3_separator_switch_survives_checkpoint_and_restore() {
     assert!(later.time_days() > switched_at);
     assert_eq!(later.separator_switched_at_days(), Some(switched_at));
 
-    // The latch is the checkpoint's word, not the restored pressure's: a checkpoint that says the
-    // switch has applied keeps it on a state above the limit (here the initial state, as after a
-    // pressure recovery).
-    let mut latched = before.clone();
-    latched.separator_switch = Some(SeparatorSwitchRecord::Switched { at_days: 0.0 });
-    let case = CompositionalCase::restore(&latched).expect("restores");
-    assert_eq!(case.separator_switched_at_days(), Some(0.0));
-    assert!(case.separator_datum_pressure_bar().expect("declared") > switched_limit(&before));
+    // Whether the switch applied at day 0 is fixed by the initial state, which restore rebuilds
+    // from the config: this case starts above its limit, so a day-0 switch is impossible.
+    let mut day_zero = before.clone();
+    day_zero.separator_switch = Some(SeparatorSwitchRecord::Switched { at_days: 0.0 });
+    assert!(CompositionalCase::restore(&day_zero).is_err());
 
     // Nothing is inferred. A case with a switch needs the record, a pending record cannot sit on
     // a state below the limit, a switch time must be one the checkpoint has reached, and a case
@@ -439,13 +436,75 @@ fn comp_spe3_separator_switch_survives_checkpoint_and_restore() {
     assert!(CompositionalCase::restore(&no_switch).is_err());
 }
 
-fn switched_limit(checkpoint: &Checkpoint) -> f64 {
-    checkpoint
-        .config
-        .separator_switch
-        .as_ref()
-        .expect("switch")
-        .below_datum_pressure_bar
+/// A run whose pressure really recovers: the limit sits just above the initial datum, so the case
+/// switches at day 0, and a gas injector then lifts the datum back above the limit. The latch
+/// holds through the recovery and through a restore of the recovered state, and a record that
+/// contradicts the day-0 switch is refused.
+#[test]
+fn comp_spe3_separator_switch_latch_holds_through_a_real_pressure_recovery() {
+    let mut config = small_spe3_case();
+    let mut injector = spe3_payload()
+        .wells
+        .into_iter()
+        .find(|well| well.id == "INJ")
+        .expect("SPE3 has an injector");
+    injector.completions = vec![CompletionConfig {
+        cell: 1,
+        well_index: 20.0,
+        head_offset_bar: 0.0,
+    }];
+    config.wells = vec![injector];
+    let limit = initial_datum_pressure_bar(&config) + 0.5;
+    config.separator_switch = Some(switch_at(limit, &config));
+
+    let mut original = CompositionalCase::new(config).expect("admissible");
+    assert_eq!(original.separator_switched_at_days(), Some(0.0));
+    while original.separator_datum_pressure_bar().expect("declared") <= limit {
+        let outcome = original.step(1.0);
+        assert!(outcome.succeeded(), "{:?}", outcome.failure);
+        assert!(
+            original.time_days() < 4.0,
+            "injection never lifted the datum above the limit"
+        );
+    }
+    let recovered = original.checkpoint();
+    println!(
+        "recovered to {:.4} bar (limit {limit:.4} bar) at day {}",
+        original.separator_datum_pressure_bar().expect("declared"),
+        recovered.time_days
+    );
+    assert_eq!(original.separator_switched_at_days(), Some(0.0));
+    assert_eq!(
+        recovered.separator_switch,
+        Some(SeparatorSwitchRecord::Switched { at_days: 0.0 })
+    );
+
+    // The recovered checkpoint restores onto the switched train and the same trajectory.
+    let json = serde_json::to_string(&recovered).unwrap();
+    let mut restored =
+        CompositionalCase::restore(&serde_json::from_str(&json).unwrap()).expect("restores");
+    assert_eq!(restored.separator_switched_at_days(), Some(0.0));
+    let a = original.step(1.0);
+    let b = restored.step(1.0);
+    assert!(
+        a.succeeded() && b.succeeded(),
+        "{:?} / {:?}",
+        a.failure,
+        b.failure
+    );
+    assert_eq!(original.snapshot(), restored.snapshot());
+    assert_eq!(restored.separator_switched_at_days(), Some(0.0));
+
+    // A record that contradicts the day-0 switch is refused, even though the recovered pressure
+    // alone would admit it.
+    let mut pending = recovered.clone();
+    pending.separator_switch = Some(SeparatorSwitchRecord::Pending);
+    assert!(CompositionalCase::restore(&pending).is_err());
+    let mut later = recovered.clone();
+    later.separator_switch = Some(SeparatorSwitchRecord::Switched {
+        at_days: recovered.time_days,
+    });
+    assert!(CompositionalCase::restore(&later).is_err());
 }
 
 /// The payload is refused, field by field, before a run is allocated; a case that starts below
