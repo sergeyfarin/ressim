@@ -1,18 +1,25 @@
 name: Clean up PR caches
 
-# A pull request's caches (refs/pull/N/merge, plus refs/heads/<branch> when the
-# branch's own pushes ran a workflow) can be restored only by that pull request
-# and branch. Once the pull request closes they just occupy the repository's
+# A pull request's caches are saved under refs/pull/N/merge and can be restored
+# only by that pull request. Once it closes they just occupy the repository's
 # 10 GB cache quota, pushing out the default branch's caches, until GitHub
 # evicts them after 7 days without use. Delete them as soon as it closes,
 # merged or not.
+#
+# Best effort. A run still in progress when the pull request closes can save a
+# cache after this job has run, and a cache this job cannot list or delete is
+# left behind. Either one stays until GitHub evicts it.
+#
+# Only the merge ref. Caches under refs/heads/<branch> come from manually
+# dispatched runs; another open pull request or a later dispatch can still use
+# that branch, so closing one pull request is no reason to delete them.
 #
 # pull_request_target, not pull_request: a pull_request workflow does not run
 # while the pull request has a merge conflict, and a fork's pull request gets a
 # read-only token, so both would keep their caches. This job runs the base
 # branch's copy of the workflow, checks nothing out and runs no code from the
-# pull request; the only value it takes from the pull request, the head branch
-# name, reaches the script as an environment variable.
+# pull request; the only value it takes from the event is the pull request's
+# number.
 on:
   pull_request_target:
     types: [closed]
@@ -31,20 +38,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
-          BRANCH_REF: refs/heads/${{ github.event.pull_request.head.ref }}
-          DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
-          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
-          # A fork's pull request saves its merge-ref caches here, but its branch caches live in the fork.
-          refs=("$PR_REF")
-          # Never touch the default branch's caches, even for a pull request opened from it.
-          if [ "$SAME_REPO" = true ] && [ "$BRANCH_REF" != "$DEFAULT_REF" ]; then refs+=("$BRANCH_REF"); fi
-          for ref in "${refs[@]}"; do
-            ids=$(gh cache list --ref "$ref" --limit 100 --json id --jq '.[].id')
-            count=0
-            for id in $ids; do
-              # A pull request Dependabot closes itself runs with a read-only token: warn, don't fail.
-              if gh cache delete "$id"; then count=$((count + 1)); else echo "::warning::Could not delete cache $id on $ref"; fi
-            done
-            echo "$ref: deleted $count cache(s)"
+          # One retry for a transient API failure; after that, warn and leave the caches to eviction.
+          for attempt in 1 2; do
+            if ids=$(gh cache list --ref "$PR_REF" --limit 100 --json id --jq '.[].id'); then break; fi
+            if [ "$attempt" = 2 ]; then
+              echo "::warning::Could not list caches on $PR_REF; they stay until GitHub evicts them"
+              exit 0
+            fi
+            sleep 15
           done
+          count=0
+          for id in $ids; do
+            # A pull request Dependabot closes itself runs with a read-only token: warn, don't fail.
+            if gh cache delete "$id"; then count=$((count + 1)); else echo "::warning::Could not delete cache $id on $PR_REF"; fi
+          done
+          echo "$PR_REF: deleted $count cache(s)"
