@@ -65,8 +65,9 @@ fn spe3_payload() -> CaseConfig {
     serde_json::from_str(&text).expect("parse the SPE3 case payload")
 }
 
-/// The SPE3 payload on a 2 x 1 x 2 box, its producer completed in both columns' top cells, and
-/// no switch yet.
+/// The SPE3 payload on a 2 x 1 x 2 box built from its layers 2 and 3 (30 ft and 50 ft thick, so
+/// the two layers' pore volumes differ and the datum average is weighted), its producer completed
+/// in one top cell, and no switch yet.
 fn small_spe3_case() -> CaseConfig {
     let mut config = spe3_payload();
     config.schema = SEPARATOR_SWITCH_CASE_SCHEMA.to_string();
@@ -75,10 +76,15 @@ fn small_spe3_case() -> CaseConfig {
     box_grid.nx = 2;
     box_grid.ny = 1;
     box_grid.nz = 2;
-    box_grid.layer_dz_m.truncate(2);
-    box_grid.layer_kx_md.truncate(2);
-    box_grid.layer_ky_md.truncate(2);
-    box_grid.layer_kz_md.truncate(2);
+    for layers in [
+        &mut box_grid.layer_dz_m,
+        &mut box_grid.layer_kx_md,
+        &mut box_grid.layer_ky_md,
+        &mut box_grid.layer_kz_md,
+    ] {
+        *layers = layers[1..3].to_vec();
+    }
+    assert_ne!(box_grid.layer_dz_m[0], box_grid.layer_dz_m[1]);
     config.grid.cells = 4;
     config.wells.retain(|well| well.id == "PROD");
     let producer = &mut config.wells[0];
@@ -123,6 +129,35 @@ fn switching_case() -> (CaseConfig, f64) {
     (config, limit)
 }
 
+/// The datum pressure computed from the payload alone: every cell's pressure referred to the datum
+/// with the switch's gradient, weighted by `dx dy dz porosity`, together with the unweighted mean
+/// so a test can show the two differ.
+fn independent_datum_bar(config: &CaseConfig, pressure: &[f64]) -> (f64, f64) {
+    let grid = &config.grid;
+    let box_grid = grid.box_grid.as_ref().expect("box grid");
+    let switch = config.separator_switch.as_ref().expect("switch");
+    let mut referred = Vec::new();
+    let mut weights = Vec::new();
+    let mut top = box_grid.top_depth_m;
+    for &dz in &box_grid.layer_dz_m {
+        let depth = top + 0.5 * dz;
+        for _ in 0..box_grid.nx * box_grid.ny {
+            let p = pressure[referred.len()];
+            referred.push(p + switch.datum_gradient_bar_per_m * (switch.datum_depth_m - depth));
+            weights.push(grid.dx_m * grid.dy_m * dz * grid.porosity);
+        }
+        top += dz;
+    }
+    let weighted = referred
+        .iter()
+        .zip(&weights)
+        .map(|(p, w)| p * w)
+        .sum::<f64>()
+        / weights.iter().sum::<f64>();
+    let mean = referred.iter().sum::<f64>() / referred.len() as f64;
+    (weighted, mean)
+}
+
 fn switch(config: &mut CaseConfig) -> &mut SeparatorSwitchConfig {
     config.separator_switch.as_mut().expect("switch")
 }
@@ -137,13 +172,19 @@ struct Step {
     /// Whether the switched train was in force while the step ran.
     switched_during: bool,
     datum_after_bar: f64,
+    /// [`independent_datum_bar`] on the same state: weighted, then unweighted.
+    independent_datum_after_bar: (f64, f64),
     /// The producer's hydrocarbon stream over the step [mol/day], positive.
     produced_moles_per_day: Vec<f64>,
     reported_liquid_m3_per_day: f64,
     reported_vapour_m3_per_day: f64,
 }
 
-fn run_across_the_switch(case: &mut CompositionalCase, steps_after_switch: usize) -> Vec<Step> {
+fn run_across_the_switch(
+    case: &mut CompositionalCase,
+    config: &CaseConfig,
+    steps_after_switch: usize,
+) -> Vec<Step> {
     let mut steps = Vec::new();
     let mut remaining_after = steps_after_switch;
     for _ in 0..8 {
@@ -160,6 +201,7 @@ fn run_across_the_switch(case: &mut CompositionalCase, steps_after_switch: usize
             datum_after_bar: case
                 .separator_datum_pressure_bar()
                 .expect("a switch is declared"),
+            independent_datum_after_bar: independent_datum_bar(config, &after.pressure),
             produced_moles_per_day: before.cumulative_well_moles[0][..9]
                 .iter()
                 .zip(&after.cumulative_well_moles[0][..9])
@@ -196,7 +238,23 @@ fn comp_spe3_separator_switch_meters_each_step_on_the_train_in_force() {
     );
     assert_eq!(case.separator_switched_at_days(), None);
 
-    let steps = run_across_the_switch(&mut case, 2);
+    let steps = run_across_the_switch(&mut case, &config, 2);
+
+    // The trigger quantity is the pore-volume-weighted datum pressure, computed here from the
+    // payload alone, and the drawdown makes it differ from a plain mean of the same cells.
+    for (index, step) in steps.iter().enumerate() {
+        let (weighted, mean) = step.independent_datum_after_bar;
+        assert!(
+            relative(step.datum_after_bar, weighted) < 1e-13,
+            "step {index}: engine datum {} bar, independent {weighted} bar",
+            step.datum_after_bar
+        );
+        assert!(
+            (weighted - mean).abs() > 1e-3,
+            "step {index}: weighted {weighted} and unweighted {mean} bar agree; the check above \
+             cannot tell them apart"
+        );
+    }
     let high = pinned::spe3().expect("SPE3 specification");
     let low = low_pressure_spec();
 
@@ -291,13 +349,19 @@ fn comp_spe3_separator_switch_survives_checkpoint_and_restore() {
     let (config, _) = switching_case();
     let mut original = CompositionalCase::new(config).expect("admissible");
 
-    // Before the switch: the field is absent, and the restored run switches at the same time.
+    // Before the switch: the record says pending, and the restored run switches at the same time.
     let before = original.checkpoint();
-    assert_eq!(before.separator_switched_at_days, None);
+    assert_eq!(
+        before.separator_switch,
+        Some(SeparatorSwitchRecord::Pending)
+    );
     let json = serde_json::to_string(&before).unwrap();
-    assert!(!json.contains("separator_switched_at_days"), "{json}");
+    assert!(
+        json.contains("\"separator_switch\":{\"state\":\"pending\"}"),
+        "{json}"
+    );
     assert!(json.contains(SEPARATOR_SWITCH_CASE_SCHEMA), "{json}");
-    assert!(json.contains("\"separator_switch\":{"), "{json}");
+    assert!(json.contains("\"below_datum_pressure_bar\""), "{json}");
     let mut restored =
         CompositionalCase::restore(&serde_json::from_str(&json).unwrap()).expect("restores");
     while original.separator_switched_at_days().is_none() {
@@ -311,11 +375,20 @@ fn comp_spe3_separator_switch_survives_checkpoint_and_restore() {
     );
     assert_eq!(restored.snapshot(), original.snapshot());
 
-    // After the switch: the field carries the time, and both runs stay on the switched train.
+    // After the switch: the record carries the time, and both runs stay on the switched train.
     let switched_at = original.separator_switched_at_days().expect("switched");
     let after = original.checkpoint();
-    assert_eq!(after.separator_switched_at_days, Some(switched_at));
+    assert_eq!(
+        after.separator_switch,
+        Some(SeparatorSwitchRecord::Switched {
+            at_days: switched_at
+        })
+    );
     let json = serde_json::to_string(&after).unwrap();
+    assert!(
+        json.contains("\"separator_switch\":{\"state\":\"switched\",\"at_days\":"),
+        "{json}"
+    );
     let parsed: Checkpoint = serde_json::from_str(&json).unwrap();
     let mut resumed = CompositionalCase::restore(&parsed).expect("restores");
     assert_eq!(resumed.separator_switched_at_days(), Some(switched_at));
@@ -333,27 +406,46 @@ fn comp_spe3_separator_switch_survives_checkpoint_and_restore() {
     }
     assert_eq!(resumed.separator_switched_at_days(), Some(switched_at));
 
+    // A checkpoint written later keeps the historical crossing time, not its own clock.
+    let later = CompositionalCase::restore(&resumed.checkpoint()).expect("restores");
+    assert!(later.time_days() > switched_at);
+    assert_eq!(later.separator_switched_at_days(), Some(switched_at));
+
     // The latch is the checkpoint's word, not the restored pressure's: a checkpoint that says the
-    // switch has applied keeps it even on a state above the limit (here, the initial state).
+    // switch has applied keeps it on a state above the limit (here the initial state, as after a
+    // pressure recovery).
     let mut latched = before.clone();
-    latched.separator_switched_at_days = Some(0.0);
+    latched.separator_switch = Some(SeparatorSwitchRecord::Switched { at_days: 0.0 });
     let case = CompositionalCase::restore(&latched).expect("restores");
     assert_eq!(case.separator_switched_at_days(), Some(0.0));
+    assert!(case.separator_datum_pressure_bar().expect("declared") > switched_limit(&before));
 
-    // A checkpoint that predates the switch's field is checked against its own state.
+    // Nothing is inferred. A case with a switch needs the record, a pending record cannot sit on
+    // a state below the limit, a switch time must be one the checkpoint has reached, and a case
+    // without a switch takes no record.
     let mut unrecorded = after.clone();
-    unrecorded.separator_switched_at_days = None;
-    let case = CompositionalCase::restore(&unrecorded).expect("restores");
-    assert_eq!(case.separator_switched_at_days(), Some(after.time_days));
-
-    // A switch time the checkpoint cannot have reached, or one for a case without a switch, is
-    // refused rather than guessed at.
+    unrecorded.separator_switch = None;
+    assert!(CompositionalCase::restore(&unrecorded).is_err());
+    let mut pending_below = after.clone();
+    pending_below.separator_switch = Some(SeparatorSwitchRecord::Pending);
+    assert!(CompositionalCase::restore(&pending_below).is_err());
     let mut future = after.clone();
-    future.separator_switched_at_days = Some(after.time_days + 1.0);
+    future.separator_switch = Some(SeparatorSwitchRecord::Switched {
+        at_days: after.time_days + 1.0,
+    });
     assert!(CompositionalCase::restore(&future).is_err());
     let mut no_switch = after.clone();
     no_switch.config.separator_switch = None;
     assert!(CompositionalCase::restore(&no_switch).is_err());
+}
+
+fn switched_limit(checkpoint: &Checkpoint) -> f64 {
+    checkpoint
+        .config
+        .separator_switch
+        .as_ref()
+        .expect("switch")
+        .below_datum_pressure_bar
 }
 
 /// The payload is refused, field by field, before a run is allocated; a case that starts below
@@ -440,9 +532,13 @@ fn comp_spe3_separator_switch_payload_is_validated() {
     switch(&mut below).below_datum_pressure_bar = limit + 2.0 * LIMIT_BELOW_INITIAL_BAR;
     let case = CompositionalCase::new(below).expect("admissible");
     assert_eq!(case.separator_switched_at_days(), Some(0.0));
-    assert_eq!(case.checkpoint().separator_switched_at_days, Some(0.0));
+    assert_eq!(
+        case.checkpoint().separator_switch,
+        Some(SeparatorSwitchRecord::Switched { at_days: 0.0 })
+    );
     // A case without a switch reports none.
     let case = CompositionalCase::new(plain).expect("admissible");
     assert_eq!(case.separator_switched_at_days(), None);
     assert_eq!(case.separator_datum_pressure_bar(), None);
+    assert_eq!(case.checkpoint().separator_switch, None);
 }

@@ -1784,7 +1784,12 @@ impl CompositionalCase {
                 .run
                 .cumulative_well_surface_production_volumes()
                 .map(<[_]>::to_vec),
-            separator_switched_at_days: self.separator_switched_at_days(),
+            separator_switch: self.separator_switch.as_ref().map(|switch| {
+                match switch.switched_at_days {
+                    Some(at_days) => SeparatorSwitchRecord::Switched { at_days },
+                    None => SeparatorSwitchRecord::Pending,
+                }
+            }),
         }
     }
 
@@ -1867,38 +1872,57 @@ impl CompositionalCase {
         );
         case.run.set_time_days(checkpoint.time_days);
         // The switch is a latch on the pressure history, which the state alone does not carry,
-        // so the checkpoint says whether it has applied. `new` may already have switched on the
-        // initial state; the checkpoint's word replaces that.
-        match (
-            checkpoint.separator_switched_at_days,
-            case.separator_switch.as_mut(),
-        ) {
-            (Some(at), Some(switch)) => {
-                if !(at.is_finite() && (0.0..=checkpoint.time_days).contains(&at)) {
+        // so the checkpoint says whether it has applied, and restore never infers it: inferring
+        // could undo a switch after the pressure recovered, or move the historical crossing time
+        // to the checkpoint's. `new` may already have switched on the initial state; the
+        // checkpoint's record replaces that.
+        let field = || "checkpoint.separator_switch".to_string();
+        match (checkpoint.separator_switch, case.separator_switch.as_mut()) {
+            (Some(SeparatorSwitchRecord::Switched { at_days }), Some(switch)) => {
+                if !(at_days.is_finite() && (0.0..=checkpoint.time_days).contains(&at_days)) {
                     return Err(ConfigError::OutOfRange {
-                        field: "checkpoint.separator_switched_at_days".to_string(),
-                        value: at,
+                        field: format!("{}.at_days", field()),
+                        value: at_days,
                         reason: format!(
                             "must be a time between 0 and the checkpoint's {} day",
                             checkpoint.time_days
                         ),
                     });
                 }
-                switch.switched_at_days = Some(at);
+                switch.switched_at_days = Some(at_days);
                 case.spec = switch.switched.clone();
+            }
+            (Some(SeparatorSwitchRecord::Pending), Some(switch)) => {
+                switch.switched_at_days = None;
+                case.spec = switch.initial.clone();
+                // Every accepted state is checked, so a pending record on a state below the limit
+                // was not written by a run of this case.
+                let limit = switch.below_datum_pressure_bar;
+                if let Some(datum) = case.separator_datum_pressure_bar()
+                    && datum < limit
+                {
+                    return Err(ConfigError::Rejected {
+                        field: field(),
+                        reason: format!(
+                            "says pending, but the state's datum pressure {datum} bar is below \
+                             the {limit} bar limit"
+                        ),
+                    });
+                }
             }
             (Some(_), None) => {
                 return Err(ConfigError::Rejected {
-                    field: "checkpoint.separator_switched_at_days".to_string(),
+                    field: field(),
                     reason: "the checkpoint's case declares no separator switch".to_string(),
                 });
             }
-            (None, Some(switch)) => {
-                // Not switched when written. The restored state is an accepted state, so the
-                // rule is checked on it as on any other.
-                switch.switched_at_days = None;
-                case.spec = switch.initial.clone();
-                case.check_separator_switch();
+            (None, Some(_)) => {
+                return Err(ConfigError::Rejected {
+                    field: field(),
+                    reason: "the case declares a separator switch, so the checkpoint must say \
+                             whether it has applied"
+                        .to_string(),
+                });
             }
             (None, None) => {}
         }
@@ -2161,10 +2185,21 @@ pub struct Checkpoint {
     /// Gross separator production [m³], one per well. Absent means unreported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cumulative_well_surface_production_volumes: Option<Vec<WellSurfaceVolumes>>,
-    /// When the case's [`SeparatorSwitchConfig`] applied [day], absent while it has not (#96).
-    /// A latch on the pressure history cannot be derived from the state, so it is carried.
+    /// Whether the case's [`SeparatorSwitchConfig`] has applied (#96). Present exactly when the
+    /// case declares a switch. A latch on the pressure history cannot be derived from the state,
+    /// and a missing record cannot be told from "not switched", so it is never inferred.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub separator_switched_at_days: Option<f64>,
+    pub separator_switch: Option<SeparatorSwitchRecord>,
+}
+
+/// A checkpoint's record of a [`SeparatorSwitchConfig`]: still pending, or applied at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum SeparatorSwitchRecord {
+    /// The fluid's own train is in force.
+    Pending,
+    /// The declared train has been in force since the accepted state at `at_days`.
+    Switched { at_days: f64 },
 }
 
 impl Checkpoint {

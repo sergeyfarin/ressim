@@ -115,19 +115,27 @@ recycling (#97) changes the path, and so did the rate-well fix (#163). A case de
   undone if the pressure rises. Unlike a schedule event it cannot be anticipated, so it never
   shortens a step: the switch lands at the end of the first accepted step below the limit, up to
   one step after the exact crossing.
-- **Restart.** The checkpoint carries `separator_switched_at_days`, because a latch on the
-  pressure history is not in the state. `CompositionalCase::separator_switched_at_days` reports it.
+- **Restart.** A latch on the pressure history is not in the state, so the checkpoint of a case
+  with a switch always carries `separator_switch`: `{"state":"pending"}` or
+  `{"state":"switched","at_days":…}`. Restore never infers it. Inferring from the restored pressure
+  would undo a switch after the pressure recovered, or move the crossing to the checkpoint's clock.
+  A missing record, a pending record on a state below the limit, a switch time after the
+  checkpoint's clock, and a record for a case without a switch are all refused.
+  `CompositionalCase::separator_switched_at_days` reports the time.
 - **Schema.** A case with a switch uses `ressim-compositional-case/3`, so a build without switches
   refuses it rather than metering the whole run through the initial train.
 
 `comp_spe3_separator_switch_*` (`compositional/separator_switch_tests.rs`) run the SPE3 fluid and
-rock on a 2 x 1 x 2 box with a 60 000 m³/d surface-gas producer and a limit 6 bar below the
-initial datum. They check that each step's reported rates equal `surface_separation` of the
-accepted component stream on the train in force, and differ from the other train (by 0.15–0.23 %
-in condensate on that stream); that the gas target is met on both trains; that the cumulative and
+rock on a 2 x 1 x 2 box (SPE3 layers 2 and 3, 30 ft and 50 ft thick, so the datum average is
+genuinely weighted) with a 60 000 m³/d surface-gas producer and a limit 6 bar below the initial
+datum. They check that the engine's datum pressure equals one computed from the payload alone, and
+differs from an unweighted mean of the same cells by about 0.04 bar; that each step's reported
+rates equal `surface_separation` of the accepted component stream on the train in force, and
+differ from the other train (by 0.16–0.23 % in condensate on that stream); that the gas target is met on both trains; that the cumulative and
 gross surface volumes are the sum of the reported steps across the switch; that a checkpoint before
-or after the switch restores onto the same trajectory and train; and that the payload is refused
-field by field. The independent Julia flash already covers both trains on their own
+or after the switch restores onto the same trajectory and train, keeps the historical crossing
+time, and keeps the switch on a state above the limit; that every malformed record is refused; and
+that the payload is refused field by field. The independent Julia flash already covers both trains on their own
 (`comp_spe3_separator_train_matches_independent_flash_and_conserves_every_component`).
 
 **What it does not cover.**
