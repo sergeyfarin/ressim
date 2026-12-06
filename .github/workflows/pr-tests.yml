@@ -51,9 +51,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: "ressim-benchmark-cache"
-          # Restore only: publish-dist.yml saves this shared key from master, and a pull
-          # request's copy (~440 MB) could be restored by that pull request alone.
-          save-if: false
+          # A pull request saves its own copy only when master's key misses (Cargo.lock,
+          # Cargo.toml or a new stable toolchain), and its later pushes need that copy.
+          # cleanup-pr-caches.yml deletes it when the pull request closes.
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
