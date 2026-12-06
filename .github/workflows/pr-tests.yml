@@ -51,6 +51,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: "ressim-benchmark-cache"
+          # A pull request saves its own copy only when master's key misses (Cargo.lock,
+          # Cargo.toml or a new stable toolchain), and its later pushes need that copy.
+          # cleanup-pr-caches.yml deletes it when the pull request closes.
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -136,6 +139,7 @@ jobs:
         with:
           name: vitest-coverage
           path: coverage/**
+          retention-days: 7
 
       - name: Build production bundle
         run: pnpm run build
@@ -173,3 +177,4 @@ jobs:
             playwright-report
             test-results
           if-no-files-found: ignore
+          retention-days: 7

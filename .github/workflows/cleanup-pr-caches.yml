@@ -1,0 +1,62 @@
+name: Clean up PR caches
+
+# A pull request's caches are saved under refs/pull/N/merge and can be restored
+# only by that pull request. Once it closes they just occupy the repository's
+# 10 GB cache quota, pushing out the default branch's caches, until GitHub
+# evicts them after 7 days without use. Delete them as soon as it closes,
+# merged or not.
+#
+# Best effort. A run still in progress when the pull request closes can save a
+# cache after this job has run, and a cache this job cannot list or delete is
+# left behind. Either one stays until GitHub evicts it.
+#
+# Only the merge ref. Caches under refs/heads/<branch> come from manually
+# dispatched runs; another open pull request or a later dispatch can still use
+# that branch, so closing one pull request is no reason to delete them.
+#
+# pull_request_target, not pull_request: a pull_request workflow does not run
+# while the pull request has a merge conflict, and a fork's pull request gets a
+# read-only token, so both would keep their caches. This job runs the base
+# branch's copy of the workflow, checks nothing out and runs no code from the
+# pull request; the only value it takes from the event is the pull request's
+# number.
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  actions: write
+
+jobs:
+  delete-caches:
+    name: Delete the closed pull request's caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          # One retry for a transient API failure; after that, warn and leave the caches to eviction.
+          for attempt in 1 2; do
+            if ids=$(gh cache list --ref "$PR_REF" --limit 100 --json id --jq '.[].id'); then break; fi
+            if [ "$attempt" = 2 ]; then
+              echo "::warning::Could not list caches on $PR_REF; they stay until GitHub evicts them"
+              exit 0
+            fi
+            sleep 15
+          done
+          listed=0
+          count=0
+          for id in $ids; do
+            listed=$((listed + 1))
+            # A pull request Dependabot closes itself runs with a read-only token: warn, don't fail.
+            if gh cache delete "$id"; then count=$((count + 1)); else echo "::warning::Could not delete cache $id on $PR_REF"; fi
+          done
+          echo "$PR_REF: deleted $count cache(s)"
+          # The listing stops at 100; a pull request normally has a handful of caches.
+          if [ "$listed" -ge 100 ]; then
+            echo "::warning::Listing on $PR_REF reached its 100-cache limit; any beyond it stay until GitHub evicts them"
+          fi
