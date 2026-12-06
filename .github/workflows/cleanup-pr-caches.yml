@@ -48,9 +48,15 @@ jobs:
             fi
             sleep 15
           done
+          listed=0
           count=0
           for id in $ids; do
+            listed=$((listed + 1))
             # A pull request Dependabot closes itself runs with a read-only token: warn, don't fail.
             if gh cache delete "$id"; then count=$((count + 1)); else echo "::warning::Could not delete cache $id on $PR_REF"; fi
           done
           echo "$PR_REF: deleted $count cache(s)"
+          # The listing stops at 100; a pull request normally has a handful of caches.
+          if [ "$listed" -ge 100 ]; then
+            echo "::warning::Listing on $PR_REF reached its 100-cache limit; any beyond it stay until GitHub evicts them"
+          fi
