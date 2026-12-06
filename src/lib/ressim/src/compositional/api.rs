@@ -42,7 +42,7 @@ use super::wells::{
 };
 use crate::fluid::flash::{PhaseState, flash};
 use crate::fluid::pinned;
-use crate::fluid::specification::FluidSpecification;
+use crate::fluid::specification::{FluidSpecification, SurfaceConditions};
 use crate::fluid::units::bar_to_pa;
 use crate::relperm::{SgofRow, SwofRow};
 
@@ -58,6 +58,12 @@ pub const CASE_SCHEMA: &str = "ressim-compositional-case/1";
 /// checkpoint's embedded `config` carries the same discriminator, so a scheduled checkpoint is
 /// refused by that build too, even though the checkpoint envelope itself remains `/1`.
 pub const SCHEDULE_CASE_SCHEMA: &str = "ressim-compositional-case/2";
+/// The schema for a case that carries a [`SeparatorSwitchConfig`] (#96).
+///
+/// The same guard as [`SCHEDULE_CASE_SCHEMA`], for the same reason: a build without separator
+/// switches would ignore the field and meter the whole run through the initial train, a different
+/// produced-gas volume with no error. `/3` may also carry a schedule.
+pub const SEPARATOR_SWITCH_CASE_SCHEMA: &str = "ressim-compositional-case/3";
 /// The only checkpoint envelope this build accepts.
 ///
 /// Additive optional fields do not bump this: serde defaults a missing field and ignores an
@@ -226,7 +232,8 @@ pub struct BoxGridConfig {
     /// One z-permeability per layer [mD]. Empty means `GridConfig::permeability_md`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layer_kz_md: Vec<f64>,
-    /// Depth of the top of layer 0 [m], positive downward. Only used when gravity is enabled.
+    /// Depth of the top of layer 0 [m], positive downward. Used by gravity, by the initial pressure
+    /// gradient and by a [`SeparatorSwitchConfig`]'s datum.
     #[serde(default)]
     pub top_depth_m: f64,
 }
@@ -516,6 +523,72 @@ pub struct CaseConfig {
     /// model; present means `relperm` must be `stone-ii`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<WaterConfig>,
+    /// A one-way change of separator train when the datum pressure falls below a limit (#96).
+    /// Absent means the fluid's own train for the whole run. Requires
+    /// [`SEPARATOR_SWITCH_CASE_SCHEMA`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub separator_switch: Option<SeparatorSwitchConfig>,
+}
+
+/// One separator stage upstream of the stock tank.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeparatorStageConfig {
+    pub pressure_bar: f64,
+    pub temperature_k: f64,
+}
+
+/// The case's separator train switches once, when the datum pressure first falls below a limit
+/// (#96).
+///
+/// This is SPE3 Case 1's published rule (Kenyon–Behie Table 3: the primary separator goes from
+/// 815 to 315 psia when the pressure at the 7500 ft datum falls below 2500 psia), written as data
+/// the case declares rather than a policy hidden in the thermodynamic module.
+///
+/// **Datum pressure** is each cell's pressure referred to [`Self::datum_depth_m`] with
+/// [`Self::datum_gradient_bar_per_m`], `p + g (D - d_cell)`, weighted by the static
+/// (reference-pressure) pore volumes. It needs a box grid, whose layers carry depths.
+///
+/// **When it applies.** The rule is checked on every accepted state: at construction, after every
+/// accepted step, and on restore. The first state below the limit switches the train for every
+/// later step; the step that crossed is metered on the train it ran with, so the surface ledger
+/// never re-meters history. The switch is a latch: it is not undone if the pressure rises again.
+/// Unlike a schedule event it cannot be anticipated, so it never shortens a step.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeparatorSwitchConfig {
+    /// Datum depth [m], positive downward, in the frame of [`BoxGridConfig::top_depth_m`].
+    pub datum_depth_m: f64,
+    /// The gradient that refers each cell's pressure to the datum [bar/m].
+    pub datum_gradient_bar_per_m: f64,
+    /// The train switches at the first accepted state whose datum pressure is below this [bar].
+    pub below_datum_pressure_bar: f64,
+    /// The new train's stages above the stock tank, highest pressure first. The stock tank is the
+    /// fluid's own surface conditions and is appended, so it cannot disagree with the gas meter.
+    pub stages: Vec<SeparatorStageConfig>,
+}
+
+impl SeparatorSwitchConfig {
+    /// The specification metering through the switched train.
+    fn switched_spec(&self, base: &FluidSpecification) -> Result<FluidSpecification, ConfigError> {
+        let surface = base.surface().ok_or_else(|| ConfigError::Rejected {
+            field: "separator_switch".to_string(),
+            reason: "the fluid declares no surface conditions to separate at".to_string(),
+        })?;
+        let mut stages: Vec<SurfaceConditions> = self
+            .stages
+            .iter()
+            .map(|stage| SurfaceConditions {
+                pressure_pa: bar_to_pa(stage.pressure_bar),
+                temperature_k: stage.temperature_k,
+            })
+            .collect();
+        stages.push(surface);
+        base.clone()
+            .with_separator_stages(stages)
+            .map_err(|e| ConfigError::Rejected {
+                field: "separator_switch.stages".to_string(),
+                reason: format!("{e:?}"),
+            })
+    }
 }
 
 /// What [`CaseConfig::validate`] found that is admissible but worth saying out loud.
@@ -534,16 +607,30 @@ impl CaseConfig {
     /// checked first, because every other message would be noise if the payload is from a
     /// different version.
     pub fn validate(&self) -> Result<CaseAdvisories, ConfigError> {
-        if self.schema != CASE_SCHEMA && self.schema != SCHEDULE_CASE_SCHEMA {
+        if ![
+            CASE_SCHEMA,
+            SCHEDULE_CASE_SCHEMA,
+            SEPARATOR_SWITCH_CASE_SCHEMA,
+        ]
+        .contains(&self.schema.as_str())
+        {
             return Err(ConfigError::UnsupportedSchema {
                 found: self.schema.clone(),
-                expected: format!("{CASE_SCHEMA} or {SCHEDULE_CASE_SCHEMA}"),
+                expected: format!(
+                    "{CASE_SCHEMA}, {SCHEDULE_CASE_SCHEMA} or {SEPARATOR_SWITCH_CASE_SCHEMA}"
+                ),
             });
         }
-        if !self.schedule.is_empty() && self.schema != SCHEDULE_CASE_SCHEMA {
+        if !self.schedule.is_empty() && self.schema == CASE_SCHEMA {
             return Err(ConfigError::UnsupportedSchema {
                 found: format!("{} (with a schedule)", self.schema),
-                expected: SCHEDULE_CASE_SCHEMA.to_string(),
+                expected: format!("{SCHEDULE_CASE_SCHEMA} or {SEPARATOR_SWITCH_CASE_SCHEMA}"),
+            });
+        }
+        if self.separator_switch.is_some() && self.schema != SEPARATOR_SWITCH_CASE_SCHEMA {
+            return Err(ConfigError::UnsupportedSchema {
+                found: format!("{} (with a separator switch)", self.schema),
+                expected: SEPARATOR_SWITCH_CASE_SCHEMA.to_string(),
             });
         }
 
@@ -811,10 +898,49 @@ impl CaseConfig {
                 reason,
             }
         })?;
+        if let Some(switch) = &self.separator_switch {
+            self.validate_separator_switch(switch)?;
+        }
 
         Ok(CaseAdvisories {
             relperm_is_verification_only: matches!(self.relperm, RelPermConfig::Linear),
         })
+    }
+
+    fn validate_separator_switch(&self, switch: &SeparatorSwitchConfig) -> Result<(), ConfigError> {
+        if self.grid.box_grid.is_none() {
+            return Err(ConfigError::Rejected {
+                field: "separator_switch".to_string(),
+                reason: "requires a grid.box_grid; the datum pressure needs cell depths"
+                    .to_string(),
+            });
+        }
+        for (field, value) in [
+            ("separator_switch.datum_depth_m", switch.datum_depth_m),
+            (
+                "separator_switch.datum_gradient_bar_per_m",
+                switch.datum_gradient_bar_per_m,
+            ),
+        ] {
+            if !value.is_finite() {
+                return Err(ConfigError::OutOfRange {
+                    field: field.to_string(),
+                    value,
+                    reason: "must be finite".to_string(),
+                });
+            }
+        }
+        let limit = switch.below_datum_pressure_bar;
+        if !(limit.is_finite() && limit > 0.0) {
+            return Err(ConfigError::OutOfRange {
+                field: "separator_switch.below_datum_pressure_bar".to_string(),
+                value: limit,
+                reason: "must be finite and positive".to_string(),
+            });
+        }
+        // The fluid's own checks: positive finite stages, strictly descending, ending at its
+        // surface conditions.
+        switch.switched_spec(&self.fluid.build()?).map(|_| ())
     }
 
     /// The relative permeability model, carrying the water model when the case has water.
@@ -982,6 +1108,22 @@ pub struct CompositionalCase {
     /// grants the allowance for that one remainder only; a caller's tiny step at any other time is
     /// still refused. It is not checkpointed: restore derives it by replaying to the clock.
     schedule_boundary_pending: bool,
+    /// The declared separator switch and whether it has applied (#96). `spec` is always the train
+    /// in force; this keeps both trains so a restore can put either back.
+    separator_switch: Option<SeparatorSwitchState>,
+}
+
+/// The runtime half of a [`SeparatorSwitchConfig`].
+struct SeparatorSwitchState {
+    /// The fluid's own train, in force until the switch.
+    initial: FluidSpecification,
+    /// The declared train, in force from the switch on.
+    switched: FluidSpecification,
+    /// Per cell, `g (D - d_cell)` [bar]: added to the cell pressure, it refers it to the datum.
+    datum_offset_bar: Vec<f64>,
+    below_datum_pressure_bar: f64,
+    /// The accepted time at which the switch applied, once it has.
+    switched_at_days: Option<f64>,
 }
 
 /// `DARCY_METRIC_FACTOR`, the same constant the black-oil path uses.
@@ -1097,6 +1239,33 @@ impl CompositionalCase {
             }
         };
 
+        let separator_switch = match (&config.separator_switch, &g.box_grid) {
+            (None, _) => None,
+            (Some(switch), Some(box_grid)) => {
+                let dz = box_grid.layer_dz_m(g.dz_m);
+                let mut datum_offset_bar = Vec::with_capacity(cells);
+                for k in 0..box_grid.nz {
+                    let offset = switch.datum_gradient_bar_per_m
+                        * (switch.datum_depth_m - box_grid.layer_depth_m(k, &dz));
+                    datum_offset_bar.extend(std::iter::repeat_n(offset, box_grid.nx * box_grid.ny));
+                }
+                Some(SeparatorSwitchState {
+                    switched: switch.switched_spec(&spec)?,
+                    initial: spec.clone(),
+                    datum_offset_bar,
+                    below_datum_pressure_bar: switch.below_datum_pressure_bar,
+                    switched_at_days: None,
+                })
+            }
+            // `validate` refuses this; a typed error rather than a panic if a caller bypasses it.
+            (Some(_), None) => {
+                return Err(ConfigError::Rejected {
+                    field: "separator_switch".to_string(),
+                    reason: "requires a grid.box_grid".to_string(),
+                });
+            }
+        };
+
         let wells = config
             .wells
             .iter()
@@ -1137,6 +1306,7 @@ impl CompositionalCase {
             run: CompositionalRun::new(initial),
             schedule_position: 0,
             schedule_boundary_pending: false,
+            separator_switch,
             config,
         };
         case.run
@@ -1145,6 +1315,8 @@ impl CompositionalCase {
             .seed_surface_reporting(&case.spec, &case.relperm, case.wells.len());
         // A t = 0 event is the initial condition, not a step-1 surprise.
         case.apply_schedule_through(0.0);
+        // So is a case that starts below its separator switch pressure.
+        case.check_separator_switch();
         Ok(case)
     }
 
@@ -1187,6 +1359,45 @@ impl CompositionalCase {
 
     pub fn config(&self) -> &CaseConfig {
         &self.config
+    }
+
+    /// The accepted state's datum pressure [bar] as [`SeparatorSwitchConfig`] defines it, or
+    /// `None` when the case declares no separator switch.
+    pub fn separator_datum_pressure_bar(&self) -> Option<f64> {
+        let switch = self.separator_switch.as_ref()?;
+        let (weighted, pore_volume) = self
+            .run
+            .state()
+            .cells()
+            .iter()
+            .zip(&switch.datum_offset_bar)
+            .zip(&self.pore_volumes)
+            .fold((0.0, 0.0), |(sum, volume), ((cell, offset), pv)| {
+                (sum + (cell.pressure_bar + offset) * pv, volume + pv)
+            });
+        Some(weighted / pore_volume)
+    }
+
+    /// The accepted time [day] at which the separator train switched, or `None` while the fluid's
+    /// own train is in force (always, for a case without a switch).
+    pub fn separator_switched_at_days(&self) -> Option<f64> {
+        self.separator_switch.as_ref()?.switched_at_days
+    }
+
+    /// Apply the separator switch if the accepted state is below its datum pressure. A latch: once
+    /// switched, nothing here switches back.
+    fn check_separator_switch(&mut self) {
+        let Some(datum) = self.separator_datum_pressure_bar() else {
+            return;
+        };
+        let time_days = self.run.time_days();
+        if let Some(switch) = self.separator_switch.as_mut()
+            && switch.switched_at_days.is_none()
+            && datum < switch.below_datum_pressure_bar
+        {
+            switch.switched_at_days = Some(time_days);
+            self.spec = switch.switched.clone();
+        }
     }
 
     /// Apply every schedule event whose time has been reached, in configuration order.
@@ -1281,6 +1492,7 @@ impl CompositionalCase {
             {
                 self.apply_schedule_through(self.run.time_days());
             }
+            self.check_separator_switch();
         }
         StepOutcome {
             accepted_dt_days: report.accepted_dt_days,
@@ -1572,6 +1784,7 @@ impl CompositionalCase {
                 .run
                 .cumulative_well_surface_production_volumes()
                 .map(<[_]>::to_vec),
+            separator_switched_at_days: self.separator_switched_at_days(),
         }
     }
 
@@ -1653,6 +1866,42 @@ impl CompositionalCase {
                 .clone(),
         );
         case.run.set_time_days(checkpoint.time_days);
+        // The switch is a latch on the pressure history, which the state alone does not carry,
+        // so the checkpoint says whether it has applied. `new` may already have switched on the
+        // initial state; the checkpoint's word replaces that.
+        match (
+            checkpoint.separator_switched_at_days,
+            case.separator_switch.as_mut(),
+        ) {
+            (Some(at), Some(switch)) => {
+                if !(at.is_finite() && (0.0..=checkpoint.time_days).contains(&at)) {
+                    return Err(ConfigError::OutOfRange {
+                        field: "checkpoint.separator_switched_at_days".to_string(),
+                        value: at,
+                        reason: format!(
+                            "must be a time between 0 and the checkpoint's {} day",
+                            checkpoint.time_days
+                        ),
+                    });
+                }
+                switch.switched_at_days = Some(at);
+                case.spec = switch.switched.clone();
+            }
+            (Some(_), None) => {
+                return Err(ConfigError::Rejected {
+                    field: "checkpoint.separator_switched_at_days".to_string(),
+                    reason: "the checkpoint's case declares no separator switch".to_string(),
+                });
+            }
+            (None, Some(switch)) => {
+                // Not switched when written. The restored state is an accepted state, so the
+                // rule is checked on it as on any other.
+                switch.switched_at_days = None;
+                case.spec = switch.initial.clone();
+                case.check_separator_switch();
+            }
+            (None, None) => {}
+        }
         // Replay the schedule to the checkpoint's clock, then require the explicit position to
         // agree. Replaying is idempotent because events replace state; the comparison is what
         // catches a checkpoint whose cursor and clock disagree.
@@ -1912,6 +2161,10 @@ pub struct Checkpoint {
     /// Gross separator production [m³], one per well. Absent means unreported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cumulative_well_surface_production_volumes: Option<Vec<WellSurfaceVolumes>>,
+    /// When the case's [`SeparatorSwitchConfig`] applied [day], absent while it has not (#96).
+    /// A latch on the pressure history cannot be derived from the state, so it is carried.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub separator_switched_at_days: Option<f64>,
 }
 
 impl Checkpoint {

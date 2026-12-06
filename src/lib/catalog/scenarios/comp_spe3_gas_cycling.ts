@@ -20,8 +20,8 @@ import type {
  *
  * **The separator train is fixed at its initial high-pressure primary (815 psia).** #51 records
  * the published rule that the primary switches to 315 psia below 2500 psia reservoir pressure.
- * The compositional engine carries one separator train per case, so a run that crosses that
- * pressure would need a runtime switch it does not have (#96). The native replay (#157) keeps the
+ * The engine can now switch on that rule (#96, a case-level `separator_switch`), but this payload
+ * does not declare it yet (#186). The native replay (#157) keeps the
  * 7500 ft datum pressure above 2500 psia through the ten cycling years; it crosses between the
  * reports at 3743.8125 d and 3774.25 d, the third and fourth months of blowdown.
  * `docs/SPE3_VALIDATION.md` records the path.

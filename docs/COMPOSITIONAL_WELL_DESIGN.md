@@ -340,7 +340,8 @@ rather than two.
   `ressim-compositional-case/2`, not the unscheduled `/1`. A build that predates schedules refuses
   `/2` as an unsupported schema instead of deserializing the payload, ignoring its events and
   running a different physical case. The checkpoint envelope stays `/1`, but its embedded `config`
-  carries `/2`, so an older build rejects a scheduled checkpoint through that config.
+  carries `/2`, so an older build rejects a scheduled checkpoint through that config. A case with
+  a `separator_switch` (#96, `docs/SPE3_VALIDATION.md`) uses `/3` under the same guard.
 - **`t = 0` is the initial condition.** Events at zero are applied when the case is built, so the
   base control need not be repeated as a first no-op event.
 - **Shut-in is a control.** `{"control":"shut-in"}` zeroes the source, keeps the completions, and

@@ -66,6 +66,8 @@ mod relperm_tests;
 #[cfg(test)]
 mod schedule_tests;
 #[cfg(test)]
+mod separator_switch_tests;
+#[cfg(test)]
 mod spe3_case_tests;
 #[cfg(test)]
 mod spe3_full_horizon_tests;

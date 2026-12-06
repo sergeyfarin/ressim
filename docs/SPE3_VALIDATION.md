@@ -63,7 +63,8 @@ composition at both a single-vapour and a two-phase state.
 14.7 psia / 60 °F. `true` selects the alternative 315 psia primary separator. For the eventual
 reservoir case the primary switches when datum reservoir pressure drops below 2500 psia;
 the fluid constructor explicitly selects the initial high-pressure train, and the case must
-make the switch. There is no hidden reservoir-pressure policy in the thermodynamic module.
+make the switch (see [Separator switch (#96)](#separator-switch-96)). There is no hidden
+reservoir-pressure policy in the thermodynamic module.
 
 At each stage the entire incoming stream is flashed. Gas leaves, and only liquid feeds the
 next stage. Surface liquid is the final stock-tank liquid. All removed gas components are
@@ -82,6 +83,64 @@ The independent Julia flash runs both primary configurations. Tests compare each
 component and both surface volumes, close every component balance, and cover zero stream,
 scaling, and permutation. These are same-EOS verification references, not a claim that the
 2009 characterization exactly reproduces the 1987 separator laboratory yields.
+
+### Separator switch (#96)
+
+#96 offered three ways to switch: schedule the train with the wells, let the case declare a
+pressure-triggered train, or keep the fixed train and stop the case before the crossing. **The
+pressure trigger (option 2) is implemented.** It is the published rule itself, so it stays right
+when the pressure path moves, which a scheduled time chosen from one replay would not: produced-gas
+recycling (#97) changes the path, and so did the rate-well fix (#163). A case declares it in
+`CaseConfig::separator_switch`, never in `fluid`:
+
+```json
+"separator_switch": {
+  "datum_depth_m": 2286.0, "datum_gradient_bar_per_m": 0.030348685,
+  "below_datum_pressure_bar": 172.369,
+  "stages": [{ "pressure_bar": 21.718, "temperature_k": 299.817 },
+             { "pressure_bar": 4.4816, "temperature_k": 299.817 }]
+}
+```
+
+- **Datum pressure** is the definition the #157 replay uses: each cell's pressure referred to
+  `datum_depth_m` with `datum_gradient_bar_per_m`, weighted by the static pore volumes. It needs a
+  box grid. `CompositionalCase::separator_datum_pressure_bar` reports it.
+- **Stages** are the new train above the stock tank. The stock tank is the fluid's own surface
+  conditions, appended by the engine, and the fluid's train checks apply (positive, strictly
+  descending, above the stock tank).
+- **When.** The rule is checked on every accepted state: at construction, after each accepted step
+  and on restore. The first state below the limit switches the train for every later step. The
+  step that crossed is metered on the train it ran with, so the surface ledger is never re-metered
+  and cumulative volumes are the sum of what each step reported. The switch is a latch; it is not
+  undone if the pressure rises. Unlike a schedule event it cannot be anticipated, so it never
+  shortens a step: the switch lands at the end of the first accepted step below the limit, up to
+  one step after the exact crossing.
+- **Restart.** The checkpoint carries `separator_switched_at_days`, because a latch on the
+  pressure history is not in the state. `CompositionalCase::separator_switched_at_days` reports it.
+- **Schema.** A case with a switch uses `ressim-compositional-case/3`, so a build without switches
+  refuses it rather than metering the whole run through the initial train.
+
+`comp_spe3_separator_switch_*` (`compositional/separator_switch_tests.rs`) run the SPE3 fluid and
+rock on a 2 x 1 x 2 box with a 60 000 m³/d surface-gas producer and a limit 6 bar below the
+initial datum. They check that each step's reported rates equal `surface_separation` of the
+accepted component stream on the train in force, and differ from the other train (by 0.15–0.23 %
+in condensate on that stream); that the gas target is met on both trains; that the cumulative and
+gross surface volumes are the sum of the reported steps across the switch; that a checkpoint before
+or after the switch restores onto the same trajectory and train; and that the payload is refused
+field by field. The independent Julia flash already covers both trains on their own
+(`comp_spe3_separator_train_matches_independent_flash_and_conserves_every_component`).
+
+**What it does not cover.**
+
+- The authored `comp_spe3_gas_cycling` payload does not use it yet, so the #157 replay below still
+  runs the fixed 815 psia train. Switching it changes the replay after the crossing and needs the
+  replay re-recorded ([#186](https://github.com/sergeyfarin/ressim/issues/186)).
+- The switch is evaluated on accepted states, so with monthly reports it lands at the end of the
+  accepted step that crosses, not at the exact crossing time. A run that needs the crossing
+  resolved more finely has to take shorter steps there.
+- The snapshot does not report the active train; the case accessor and the checkpoint do.
+- One switch per case, case-wide. Per-well or per-group trains, and a switch back, are not
+  modelled; SPE3 needs neither.
 
 ## CVD and 1D dew-point crossing
 
@@ -164,10 +223,10 @@ benchmark's fluid model. A published comparison should use the compositional par
 - **Initial gradient 0.030348685 bar/m**, from the pinned EOS density at the 3550 psia / 200 °F
   datum. The completion head offsets use the same gradient. A closed-well replay holds the initial
   pressure (Δp < 0.01 bar over one day) and water saturation (ΔSw < 1e-6).
-- **High-pressure train throughout.** The engine carries one separator train per case. #51 records
-  the published rule that the primary switches to 315 psia when reservoir pressure at the 7500 ft
-  datum falls below 2500 psia; a run that crosses it would need a runtime switch the engine does
-  not have (#96). The #157 replay measures where this payload crosses: between the reports at
+- **High-pressure train throughout.** #51 records the published rule that the primary switches to
+  315 psia when reservoir pressure at the 7500 ft datum falls below 2500 psia. The engine can now
+  make that switch ([Separator switch (#96)](#separator-switch-96)), but this payload does not
+  declare it yet (#186). The #157 replay measures where this payload crosses: between the reports at
   3743.8125 d and 3774.25 d, the third and fourth months of blowdown.
 - **Metadata agreement.** The generic `producerI/producerJ` are `(6, 6)`, matching the decoded
   completion cells, so spatial profiles sample the producer's actual location.
@@ -387,11 +446,12 @@ and report 124 (3774.25 d) is below 2500 psia. So #96's option 3 (keep the
 fixed train and restrict the case to the high-pressure window) is admissible for the fixed-recycle
 variant only if the case stops at report 123, 3743.8125 d, the last report verified above the
 switch pressure. That drops almost all of the five-year blowdown and the published endpoint.
-Running the blowdown needs option 1 or 2.
+Running the blowdown needs option 1 or 2. Option 2 now exists in the engine ([Separator switch
+(#96)](#separator-switch-96)); the payload has to declare it.
 
-This does **not** waive #96 for published Case 1. With produced-gas recycling (#97) the injected
-composition, and with it the pressure path, differ; published Case 1 needs the same datum-pressure
-record from the recycle path before #96 can be waived for it.
+This window was never a waiver for published Case 1: with produced-gas recycling (#97) the injected
+composition, and with it the pressure path, differ. The pressure trigger removes the need for one,
+because it switches wherever the path crosses.
 
 ### Reproducers
 

@@ -859,7 +859,8 @@ listed between them; an ambiguous schedule is refused at the boundary rather tha
 `/1`. A build that predates schedules accepts only `/1`, so it refuses a scheduled payload as an
 unsupported schema rather than ignoring its events and running a different case. The checkpoint
 envelope stays `/1`, but its embedded `config` carries `/2`, so the same guard refuses a scheduled
-checkpoint in an older build.
+checkpoint in an older build. A case with a `separator_switch` (#96) uses `/3` for the same reason,
+with or without a schedule; `docs/SPE3_VALIDATION.md` describes the switch.
 
 **Restart.** A checkpoint stores `schedule_position`, the number of events applied, and
 `schedule_boundary_pending`, whether the next step is the report remainder after an event. The

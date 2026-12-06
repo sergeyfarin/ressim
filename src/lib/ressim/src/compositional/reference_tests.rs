@@ -3622,6 +3622,7 @@ fn run_quarter_five_spot(molar_rate: f64) -> super::api::CompositionalCase {
         schedule: Vec::new(),
         gravity_enabled: false,
         initial_pressure_gradient_bar_per_m: None,
+        separator_switch: None,
         water: None,
     };
 
