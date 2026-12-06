@@ -18,10 +18,12 @@ from unittest.mock import patch
 try:
     from compare_small_direct import (
         case_family,
+        check,
         compare_comp_case,
         comp_record_cumulatives,
         coverage_error,
         flow_version,
+        measured_text,
         merge_scorecard,
         main,
         provenance,
@@ -32,12 +34,14 @@ try:
     )
 except ModuleNotFoundError:
     case_family = None
+    check = None
     compare_comp_case = None
     comp_record_cumulatives = None
     coverage_error = None
     flow_version = None
     run_flow = None
     main = None
+    measured_text = None
     merge_scorecard = None
     provenance = None
     read_flow_run = None
@@ -552,6 +556,303 @@ class Spe5ShutInTests(unittest.TestCase):
             self.run_cli()
 
 
+@unittest.skipIf(main is None, "requires Flow's numpy environment")
+class ScoredShutInTests(unittest.TestCase):
+    """#183: a `scored` diagnostic has absolute acceptance bands and a shared-scorecard entry.
+
+    The synthetic pair from Spe5ShutInTests differs by 0.5 bar in pore-volume-weighted pressure,
+    33% in oil rate, 20% in GOR and 0.1 in water cut, and ResSim stops one report later.
+    """
+
+    INTERVAL = Spe5ShutInTests.INTERVAL
+    setUp = Spe5ShutInTests.setUp
+    ressim_report = staticmethod(Spe5ShutInTests.ressim_report)
+    ACCEPTANCE = {
+        "summary": {"producer_oil_relative": 0.5, "producer_gor_relative": 0.25,
+                    "pv_mean_p_bar": 0.6, "producer_water_cut": 0.2},
+        "stop_reports": 1,
+        "same_stop_reason": True,
+    }
+
+    def manifest(self, cases=(), **entry):
+        """A scored entry gets the complete ACCEPTANCE unless the test passes its own;
+        `acceptance=None` leaves the block out."""
+        if entry.get("scored") and "acceptance" not in entry:
+            entry["acceptance"] = self.ACCEPTANCE
+        if entry.get("acceptance", ...) is None:
+            del entry["acceptance"]
+        diagnostic = {"case": "spe5_shut_in", "reference": str(self.reference_path),
+                      "format": "spe5-shut-in-v1", **entry}
+        (self.dir / "trajectory_cases.json").write_text(json.dumps({
+            "cases": list(cases), "diagnostics": [diagnostic]}))
+
+    def run_main(self, *options, case=("--case", "spe5_shut_in")):
+        self.reference_path.write_text(json.dumps(self.reference))
+        (self.dir / "spe5_shut_in.comp.json").write_text(json.dumps(self.record))
+        argv = ["compare_small_direct.py", "--ressim-dir", str(self.dir),
+                "--comp-reference-dir", str(self.dir), *case, *options]
+        with patch("sys.argv", argv), redirect_stdout(StringIO()) as output:
+            status = main()
+        return status, output.getvalue()
+
+    def acceptance(self, summary=None, **bands):
+        """ACCEPTANCE with some bands replaced."""
+        return {**self.ACCEPTANCE, "summary": {**self.ACCEPTANCE["summary"], **(summary or {})},
+                **bands}
+
+    def test_acceptance_bands_are_printed_beside_the_measured_values(self):
+        self.manifest(scored=True)
+        status, output = self.run_main()
+        self.assertEqual(status, 0, output)
+        self.assertIn("spe5_shut_in pv_mean_p_bar: 0.5 bar, band 0.6 bar", output)
+        self.assertIn("spe5_shut_in stop reports apart: 1, band 1", output)
+        self.assertIn("spe5_shut_in stop days apart: ", output)
+        self.assertIn("acceptance check: OK", output)
+
+    def test_a_value_outside_its_band_fails(self):
+        cases = {
+            "pressure": (self.acceptance({"pv_mean_p_bar": 0.4}), "pv_mean_p_bar: 0.5 bar, band 0.4 bar"),
+            "oil": (self.acceptance({"producer_oil_relative": 0.3}), "producer_oil_relative"),
+            "stop": (self.acceptance(stop_reports=0), "stop reports apart: 1, band 0"),
+        }
+        for name, (acceptance, text) in cases.items():
+            with self.subTest(name):
+                self.manifest(scored=True, acceptance=acceptance)
+                status, output = self.run_main()
+                self.assertEqual(status, 1, output)
+                self.assertIn(f"OUTSIDE BAND: spe5_shut_in {text}", output)
+                self.assertIn("acceptance check: FAILED", output)
+
+    def test_an_incomplete_acceptance_block_is_refused_before_any_check(self):
+        """Codex on #184: a block reduced to a comment printed `acceptance check: OK`."""
+        partial = dict(self.ACCEPTANCE["summary"])
+        del partial["pv_mean_p_bar"]
+        cases = {
+            "missing": (None, "block is missing"),
+            "comment only": ({"$comment": "bands go here"}, "`summary` must band exactly"),
+            "summary key missing": (self.acceptance() | {"summary": partial}, "`summary` must band exactly"),
+            "unknown summary key": (self.acceptance({"no_such_metric": 1.0}), "`summary` must band exactly"),
+            "unknown key": (self.acceptance(stop_days=5.07), "unknown key(s) stop_days"),
+            "negative band": (self.acceptance({"pv_mean_p_bar": -0.1}), "`summary.pv_mean_p_bar`"),
+            "text band": (self.acceptance({"pv_mean_p_bar": "0.3"}), "`summary.pv_mean_p_bar`"),
+            "no stop band": ({k: v for k, v in self.ACCEPTANCE.items() if k != "stop_reports"},
+                             "`stop_reports`"),
+            "fractional stop band": (self.acceptance(stop_reports=1.5), "`stop_reports`"),
+            "no reason band": (self.acceptance(same_stop_reason=False), "`same_stop_reason` must be true"),
+        }
+        for name, (acceptance, text) in cases.items():
+            for options in ((), ("--check",), ("--write-scorecard", "--provenance-command", "t")):
+                with self.subTest(name, options=options):
+                    self.manifest(scored=True, acceptance=acceptance)
+                    card = self.dir / "card.json"
+                    card.unlink(missing_ok=True)
+                    scorecard = ("--scorecard", str(card)) if options else ()
+                    with self.assertRaises(SystemExit) as raised:
+                        self.run_main(*scorecard, *options)
+                    self.assertIn(text, str(raised.exception))
+                    self.assertFalse(card.exists())
+
+    def test_a_breach_is_never_written_as_a_baseline(self):
+        card_path = self.dir / "card.json"
+        self.manifest(scored=True, acceptance=self.acceptance({"pv_mean_p_bar": 0.4}))
+        status, output = self.run_main("--scorecard", str(card_path), "--write-scorecard",
+                                       "--provenance-command", "t")
+        self.assertEqual(status, 1, output)
+        self.assertFalse(card_path.exists())
+
+    def test_a_different_stop_condition_fails_the_band(self):
+        self.record["reports"][4]["surface"].update(water_cut=0.7, gas_liquid_ratio=310.0)
+        self.record["stop"]["reason"] = "gor"
+        self.manifest(scored=True)
+        status, output = self.run_main()
+        self.assertEqual(status, 1, output)
+        self.assertIn("fire on different conditions", output)
+
+    def test_no_trajectory_fails_a_summary_band(self):
+        self.record["reports"] = [self.ressim_report(0.5 * self.INTERVAL, 0.82, scheduled=False)]
+        self.record["stop"] = {"day": 0.5 * self.INTERVAL, "reason": "watercut"}
+        self.manifest(scored=True)
+        status, output = self.run_main()
+        self.assertEqual(status, 1, output)
+        self.assertIn("pv_mean_p_bar: not measured", output)
+
+    def test_a_scored_diagnostic_merges_into_and_is_checked_by_the_shared_scorecard(self):
+        card_path = self.dir / "card.json"
+        card_path.write_text(json.dumps({
+            "provenance": {"commit": "x", "dirty": False, "date": "d", "flow": None},
+            "cases": {"other": {"flow": {"substeps": None, "newton": None}, "pairs": {},
+                                "runs": {"comp": {"metrics": {"p": 0.1}, "warnings": 0,
+                                                  "wall_ms": 1.0}}}},
+        }))
+        self.manifest(scored=True)
+        status, output = self.run_main("--scorecard", str(card_path), "--write-scorecard",
+                                       "--provenance-command", "test")
+        self.assertEqual(status, 0, output)
+        card = json.loads(card_path.read_text())
+        self.assertEqual(set(card["cases"]), {"other", "spe5_shut_in"})
+        metrics = card["cases"]["spe5_shut_in"]["runs"]["comp"]["metrics"]
+        self.assertAlmostEqual(metrics["summary.pv_mean_p_bar"], 0.5, places=12)
+        self.assertAlmostEqual(metrics["summary.producer_water_cut"], 0.1, places=12)
+        self.assertEqual((metrics["stop.reports"], metrics["stop.reason_differs"]), (1, 0))
+
+        status, output = self.run_main("--scorecard", str(card_path), "--check")
+        self.assertEqual(status, 0, output)
+        self.assertIn("not measured in this invocation, kept: other", output)
+        # The header names the checked case's own baseline, not the last write's.
+        self.assertIn(f"baselines measured at {card['cases']['spe5_shut_in']['measured']['commit']}",
+                      output)
+
+        for report in self.record["reports"]:
+            report["pv_average_pressure_bar"] = 100.0  # 1.0 bar from the reference's 99
+        status, output = self.run_main("--scorecard", str(card_path), "--check")
+        self.assertEqual(status, 1, output)
+        # Both gates report: the acceptance band and the ratchet.
+        self.assertIn("OUTSIDE BAND: spe5_shut_in pv_mean_p_bar: 1 bar, band 0.6 bar", output)
+        self.assertIn("REGRESSION: spe5_shut_in/comp summary.pv_mean_p_bar", output)
+
+    def test_an_explicit_check_requires_the_scored_row_and_its_metrics(self):
+        """Codex on #184: with the row removed, `--check` called it ungated and exited 0."""
+        card_path = self.dir / "card.json"
+        self.manifest(scored=True)
+        self.run_main("--scorecard", str(card_path), "--write-scorecard", "--provenance-command", "t")
+        card = json.loads(card_path.read_text())
+
+        without_row = {**card, "cases": {}}
+        card_path.write_text(json.dumps(without_row))
+        status, output = self.run_main("--scorecard", str(card_path), "--check")
+        self.assertEqual(status, 1, output)
+        self.assertIn("REGRESSION: spe5_shut_in: not in the scorecard", output)
+
+        for metric in ("summary.producer_water_cut", "stop.reports"):
+            with self.subTest(metric):
+                thinned = json.loads(json.dumps(card))
+                del thinned["cases"]["spe5_shut_in"]["runs"]["comp"]["metrics"][metric]
+                card_path.write_text(json.dumps(thinned))
+                status, output = self.run_main("--scorecard", str(card_path), "--check")
+                self.assertEqual(status, 1, output)
+                self.assertIn(f"REGRESSION: spe5_shut_in/comp {metric}: measured but has no "
+                              "scorecard baseline", output)
+
+    def test_a_non_finite_value_never_passes_the_ratchet(self):
+        """Codex on #184: a 1e309 baseline (read as infinity) let a 10 bar regression pass."""
+        card_path = self.dir / "card.json"
+        self.manifest(scored=True)
+        self.run_main("--scorecard", str(card_path), "--write-scorecard", "--provenance-command", "t")
+        written = card_path.read_text()
+        for name, value in (("1e309", "1e309"), ("Infinity", "Infinity"), ("NaN", "NaN"),
+                            ("text", '"0.5"')):
+            with self.subTest(name):
+                card = json.loads(written)
+                metrics = card["cases"]["spe5_shut_in"]["runs"]["comp"]["metrics"]
+                metrics["summary.pv_mean_p_bar"] = "SENTINEL"
+                card_path.write_text(json.dumps(card).replace('"SENTINEL"', value))
+                status, output = self.run_main("--scorecard", str(card_path), "--check")
+                self.assertEqual(status, 1, output)
+                self.assertIn("REGRESSION: spe5_shut_in/comp summary.pv_mean_p_bar: scorecard value",
+                              output)
+                self.assertIn("is not a finite number", output)
+
+    def test_a_non_finite_measurement_is_never_written(self):
+        """Codex on #184: a 1e309 Newton count passed the bands and was written as the baseline,
+        after which the unmodified replay failed its check."""
+        card_path = self.dir / "card.json"
+        for report in self.record["reports"]:
+            report.update(substeps=1, newton=5)
+        self.manifest(scored=True)
+        self.run_main("--scorecard", str(card_path), "--write-scorecard", "--provenance-command", "t")
+        before = card_path.read_text()
+        self.assertIn('"newton": 20', before)  # four reports in the window
+        record = json.loads(json.dumps(self.record))
+        for name, value in (("1e309", 1e309), ("NaN", float("nan"))):
+            with self.subTest(name):
+                self.record = json.loads(json.dumps(record))
+                self.record["reports"][0]["newton"] = value
+                status, output = self.run_main("--scorecard", str(card_path), "--write-scorecard",
+                                               "--provenance-command", "t")
+                self.assertEqual(status, 1, output)
+                self.assertIn("scorecard not written", output)
+                self.assertIn("spe5_shut_in/comp newton:", output)
+                self.assertEqual(card_path.read_text(), before)
+        self.record = record
+        status, output = self.run_main("--scorecard", str(card_path), "--check")
+        self.assertEqual(status, 0, output)
+
+    def test_the_stop_is_ratcheted_exactly(self):
+        card_path = self.dir / "card.json"
+        self.manifest(scored=True)
+        self.run_main("--scorecard", str(card_path), "--write-scorecard", "--provenance-command", "t")
+        # ResSim now stops with JutulDarcy, at report four: an improvement, not a regression.
+        self.record["reports"] = self.record["reports"][:4]
+        self.record["reports"][3]["surface"]["water_cut"] = 0.81
+        self.record["stop"] = {"day": 4 * self.INTERVAL, "reason": "watercut"}
+        status, output = self.run_main("--scorecard", str(card_path), "--check")
+        self.assertEqual(status, 0, output)
+        self.assertIn("improved: spe5_shut_in/comp stop.reports", output)
+
+    def test_a_complete_run_does_not_require_the_scored_diagnostic(self):
+        reference = self.dir / "tiny_reference.json"
+        reference.write_text(json.dumps({
+            "schema": "ressim-compositional-reference/1",
+            "report_steps": [{"pressure": [100.0], "sgas": [0.2], "zmf1": [1.0]}],
+            "summary": {"TIME": [1.0]},
+        }))
+        (self.dir / "tiny.comp.json").write_text(json.dumps({
+            "case": "tiny", "run": "comp", "wall_ms": 1.0, "warnings": [],
+            "reports": [{"t": 1.0, "p": [100.0], "sw": [0.0], "sg": [0.2], "z": [[1.0]]}],
+        }))
+        self.manifest(cases=[{"case": "tiny", "reference": str(reference)}], scored=True)
+        card_path = self.dir / "card.json"
+        self.run_main("--scorecard", str(card_path), "--write-scorecard", "--provenance-command", "t")
+        status, output = self.run_main("--scorecard", str(card_path), "--write-scorecard",
+                                       "--provenance-command", "t", case=())
+        self.assertEqual(status, 0, output)
+        status, output = self.run_main("--scorecard", str(card_path), "--check", case=())
+        self.assertEqual(status, 0, output)
+        self.assertIn("not measured in this invocation, kept: spe5_shut_in", output)
+        # A graded case is still required.
+        card = json.loads(card_path.read_text())
+        card["cases"]["gone"] = card["cases"]["tiny"]
+        card_path.write_text(json.dumps(card))
+        with self.assertRaisesRegex(SystemExit, r"incomplete compositional coverage: missing gone"):
+            self.run_main("--scorecard", str(card_path), "--check", case=())
+
+    def test_demoting_a_graded_case_to_an_unscored_diagnostic_fails_coverage(self):
+        """Codex on #184: the exemption covered every diagnostic, so listing a graded case as a
+        plain diagnostic dropped it from a complete run without a word."""
+        reference = self.dir / "tiny_reference.json"
+        reference.write_text(json.dumps({
+            "schema": "ressim-compositional-reference/1",
+            "report_steps": [{"pressure": [100.0], "sgas": [0.2], "zmf1": [1.0]}],
+            "summary": {"TIME": [1.0]},
+        }))
+        (self.dir / "tiny.comp.json").write_text(json.dumps({
+            "case": "tiny", "run": "comp", "wall_ms": 1.0, "warnings": [],
+            "reports": [{"t": 1.0, "p": [100.0], "sw": [0.0], "sg": [0.2], "z": [[1.0]]}],
+        }))
+        self.manifest(cases=[{"case": "tiny", "reference": str(reference)}])
+        card_path = self.dir / "card.json"
+        self.run_main("--scorecard", str(card_path), "--write-scorecard", "--provenance-command", "t",
+                      case=())
+        card = json.loads(card_path.read_text())
+        card["cases"]["spe5_shut_in"] = card["cases"]["tiny"]  # graded earlier, now a diagnostic
+        card_path.write_text(json.dumps(card))
+        with self.assertRaisesRegex(SystemExit, r"incomplete compositional coverage: missing spe5_shut_in"):
+            self.run_main("--scorecard", str(card_path), "--check", case=())
+        # Codex on #184: a quoted flag is truthy in Python and exempted the case.
+        for flag in ("false", "true", 1, None):
+            with self.subTest(scored=flag):
+                self.manifest(cases=[{"case": "tiny", "reference": str(reference)}], scored=flag,
+                              acceptance=None)
+                with self.assertRaisesRegex(SystemExit, r"spe5_shut_in: `scored` must be true or false"):
+                    self.run_main("--scorecard", str(card_path), "--check", case=())
+
+    def test_a_scored_diagnostic_cannot_prune_the_scorecard(self):
+        self.manifest(scored=True)
+        with self.assertRaisesRegex(SystemExit, r"--prune-scorecard"):
+            self.run_main("--scorecard", str(self.dir / "card.json"), "--write-scorecard",
+                          "--prune-scorecard")
+
+
 @unittest.skipIf(comp_record_cumulatives is None, "requires Flow's numpy environment")
 class CumulativeReportTests(unittest.TestCase):
     def test_only_the_final_report_is_read(self):
@@ -862,6 +1163,35 @@ class ScorecardProvenanceTests(unittest.TestCase):
     def test_a_black_oil_write_still_requires_a_working_flow(self):
         with self.broken_flow(), self.assertRaisesRegex(SystemExit, "flow --version"):
             provenance("bash scripts/validate-cross-solver.sh --update", black_oil=True)
+
+    def test_a_preserved_row_keeps_its_own_flow_after_another_family_is_written(self):
+        """Codex on #184: after a compositional write the top-level provenance has no Flow, and
+        the Flow-change note on a black-oil row said `measured with None`."""
+        black_oil_prov = {"commit": "abc1234", "dirty": False, "date": "2026-11-30",
+                          "flow": "flow 2026.10", "command": "bash scripts/validate-cross-solver.sh --update"}
+        comp_prov = {"commit": "def5678", "dirty": False, "date": "2026-12-05", "flow": None,
+                     "command": "bash scripts/validate-compositional.sh update-scorecard-spe5"}
+        row = {"flow": {"substeps": 10, "newton": 20}, "pairs": {},
+               "runs": {"sparse": {"metrics": {"p": 0.1}, "warnings": 0, "wall_ms": 1.0}},
+               "measured": black_oil_prov}
+        comp_row = {"flow": {"substeps": None, "newton": None}, "pairs": {},
+                    "runs": {"comp": {"metrics": {}, "warnings": 0, "wall_ms": 1.0}},
+                    "measured": comp_prov}
+        card, kept = merge_scorecard({"provenance": black_oil_prov, "cases": {"bo": row}},
+                                     {"spe5_shut_in": comp_row}, comp_prov, prune=False)
+        self.assertEqual((kept, card["provenance"]["commit"]), (1, "def5678"))
+
+        run = {"solver": "impes", "warnings": [], "wall_ms": 1.0, "cum_rel_vs_flow": {},
+               "conv": {"substeps": 10, "newton": None},
+               "vs_flow": {"worst": {"p": 0.1}, "final": {"p": 0.1}}}
+        report = {"bo": {"flow": {"conv": {"substeps": 11, "newton": 20}}, "pairs": {},
+                         "runs": {"sparse": run}}}
+        with patch("compare_small_direct.flow_version", return_value="flow 2026.10"):
+            _, _, notes = check(report, card)
+        self.assertIn("bo: Flow itself changed ({'substeps': 11, 'newton': 20} vs "
+                      "{'substeps': 10, 'newton': 20}); scorecard was measured with flow 2026.10", notes)
+        self.assertEqual(measured_text(card, report),
+                         "baselines measured at abc1234, 2026-11-30, flow 2026.10")
 
 
 if __name__ == "__main__":

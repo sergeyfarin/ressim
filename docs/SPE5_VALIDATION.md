@@ -8,8 +8,10 @@ differs from the OPM deck implementation, and what still blocks offering it.
 **Status: authored, not shipped.** `src/lib/catalog/scenarios/comp_spe5_wag.ts` builds the complete
 payload and is withheld from the picker. The independent JutulDarcy 0.3.7 compositional reference
 for the same payload is committed at `opm/compositional/spe5/reference.json` (240 monthly reports,
-7305 d) and recorded below. No UI overlay or scorecard row uses it yet; the scenario stays withheld
-until the comparator and published-curve work in the reference plan lands. Since 2026-11-29 the
+7305 d) and recorded below. No UI overlay uses it. The matched-interval fixture has acceptance
+bands and a row on the shared scorecard (#183, "Acceptance bands and scorecard row" below). The
+scenario stays withheld until the published-curve work and the release gates in the reference
+plan land. Since 2026-11-29 the
 path to offering it runs through
 [#154](https://github.com/sergeyfarin/ressim/issues/154), not #116. #154 runs Case 1 to its
 published shut-in at the scenario's 5.0729 d interval, against the matched-interval JutulDarcy
@@ -311,8 +313,87 @@ What it says:
   difference at a shared discretization, not accuracy against a time-converged answer. The 0.5 d
   pair is the statement of how far that shared discretization is from a finer one.
 
-The full published-trajectory comparison — the published compositional participants' curves and
-the shared scorecard — remains the work in the reference plan below; the JutulDarcy comparison
+#### Acceptance bands and scorecard row (#183)
+
+`bash scripts/validate-compositional.sh spe5` runs the scenario-interval replay to its shut-in,
+exports it with `spe5_compare.py --write-shut-in-record`, and compares it with the fixture through
+the earlier stop. It then checks two things:
+
+- **Absolute acceptance bands**, declared in the `spe5_shut_in` entry of
+  `opm/compositional/trajectory_cases.json`. A breach fails the gate and is never written as a
+  baseline. The entry must band all four summary differences, the stop's report distance and its
+  condition; a missing or incomplete block fails before the comparison. These are the claim this
+  document makes about Case 1 against JutulDarcy.
+- **The `spe5_shut_in` entry of the shared scorecard**
+  (`opm/reference-decks/small-direct/scorecard.json`). It is the same drift ratchet as every other
+  compositional case (`BANDS` in `compare_small_direct.py`) and covers:
+  - cell-33 p/Sw/Sg (worst and final);
+  - accepted steps and Newton iterations;
+  - the four summary differences below;
+  - how many reports apart the two stops are, and whether their conditions differ. The stop
+    metrics ratchet exactly.
+
+  The `spe5` check fails when this entry, or the baseline of any metric the run measures, is
+  missing.
+
+The replay takes ~14 min (~20 with other work running), so the scorecard entry is a *scored
+diagnostic*. A complete `records` run, which is what CI makes, keeps the entry but does not require
+it. Run `spe5` after any change that can move a compositional answer, and re-baseline with
+`update-scorecard-spe5` on a committed tree.
+
+| Quantity, worst through the earlier stop | Band | Measured, `5be5522e` |
+|---|---|---|
+| Producer oil rate, relative to the larger of the two | ≤ 3% | 2.00% |
+| Producer GOR, same rule (unbounded GOR scored as in #154) | ≤ 1.5% | 0.86% |
+| Pore-volume-weighted average pressure | ≤ 0.3 bar | 0.1726 bar |
+| Producer water cut, absolute | ≤ 0.005 | 0.00218 |
+| Stops, reports apart | ≤ 1 | 0 |
+| Stop condition | same | same (water cut) |
+
+**Why these values.** Each of the four trajectory bands is 1.5–2.3× its matched-interval
+difference: 3% / 2.00% oil, 1.5% / 0.86% GOR, 0.3 / 0.173 bar and 0.005 / 0.0022 water cut. The
+stops agree to the report. Each trajectory band is also well below either simulator's own time-step error
+between the interval and 0.5 d:
+
+| Quantity | ResSim | JutulDarcy |
+|---|---|---|
+| Oil rate | 6.1% | 7.7% |
+| GOR | 7.7% | 7.6% |
+| Pressure | 0.47 bar | 0.38 bar |
+| Water cut | 0.015 | 0.013 |
+
+A breach therefore establishes that, under these replay settings, the two simulators differ by
+more than they did when the bands were set. It does not say why. The reports are matched, but each
+simulator still chooses its own internal steps, and at 0.5 d both stops moved by one report. So a
+breach can come from a physics change or from a change in step selection; telling them apart takes
+separate evidence, such as the 0.5 d pair. The bands are not accuracy against a time-converged
+answer (see the bullet above).
+
+**The stop band counts reports, not days.** JutulDarcy observes its shut-in only at reports, so a
+stop is placed at a report: one on a report counts as that report, and one between reports counts
+as the report that ends its interval. One report apart therefore allows the two stop days to
+differ by up to two intervals (just under 10.15 d), not one. The comparator prints the day
+difference beside the band. It is not banded, because JutulDarcy's day is only known to the
+report. Cell-33 fields
+get no acceptance band, only the ratchet: they are a local sample, and whole-grid scoring would
+need a per-cell reference export. Cumulative oil is banded against the published Figure 9 (item 5
+of the reference plan), not here.
+
+**Measured on `5be5522e`**, by `SPE5_GATE_OUT=<dir> bash scripts/validate-compositional.sh
+update-scorecard-spe5` on a clean tree:
+
+- **Stop.** Both stop on water cut at 6285.34375 d, report 1239. ResSim's water cut there is
+  0.8344891317395606; JutulDarcy's is 0.835320.
+- **Work.** 1239 accepted steps, 0 failed attempts, 6226 Newton iterations, 816 s.
+- **Cell 33.** Worst differences are 0.366 bar, 0.00073 in Sw and 0.00155 in Sg.
+- **Reproducibility.** A separate replay on `0c110a44` (same engine) gave identical numbers in
+  832 s, 14:51 wall, 1.70 GB peak RSS.
+
+Water cut is 0.00218 against the 0.00216 recorded on the #159 head above. That is the change the
+rate-well fixes (#163, #175) made to the path.
+
+The full published-trajectory comparison — the published compositional participants' curves —
+remains the work in the reference plan below; the JutulDarcy comparison
 above is a cross-simulator trajectory measurement, not the published benchmark.
 
 The reported "oil" and "gas" are the separator **liquid** and **vapour** volumes, not black-oil
@@ -1537,9 +1618,9 @@ Before any of these is proposed for approval, the evaluation must include:
   the first reported shut-in on either side. The committed JutulDarcy fixture crosses the water-cut
   limit at month 207. The diagnostic checks matching report times and reports cell-33 pressure,
   water and gas saturation, arithmetic mean pressure, producer oil rate, GOR and water cut. Oil
-  rate and GOR differences use the larger magnitude of the two results as denominator. The scorecard
-  excludes this diagnostic until the reference coverage, pressure averaging convention, shut-in
-  agreement and acceptance bands are settled. The fixture supplies spatial samples for cell 33,
+  rate and GOR differences use the larger magnitude of the two results as denominator. This monthly
+  diagnostic stays off the scorecard; the matched-interval comparison in item 4 is the scored one.
+  The fixture supplies spatial samples for cell 33,
   so it supports a local comparison. Whole-grid scoring would need a per-cell reference export.
 3. **Done ([#154](https://github.com/sergeyfarin/ressim/issues/154)).** Case 1 runs to its
   shut-in at the 5.0729 d interval, with the policy checked after every accepted step, against
@@ -1547,8 +1628,13 @@ Before any of these is proposed for approval, the evaluation must include:
   `compare_small_direct.py --case spe5_shut_in` diagnostic detects each simulator's stop over its
   own record and compares the stop times and reasons; both stop on water cut at 6285.34375 d. Both
   sides also report a static pore-volume-weighted mean pressure beside the arithmetic one.
-4. State bands against the JutulDarcy fixture for oil rate, GOR, pore-volume-weighted pressure and
-  the stop time, through the earlier stop.
+4. **Done ([#183](https://github.com/sergeyfarin/ressim/issues/183)).** Acceptance bands against
+  the matched-interval JutulDarcy fixture are set for oil rate, GOR, pore-volume-weighted pressure,
+  water cut and the stop, through the earlier stop, and `spe5_shut_in` has a row on the shared
+  scorecard. Both are checked by `bash scripts/validate-compositional.sh spe5` ("Acceptance bands
+  and scorecard row" above). The product chart's average pressure is still the arithmetic cell
+  mean (`src/lib/compositional/runSeries.ts`). It becomes pore-volume weighted with item 5, where
+  Figure 12 is overlaid.
 5. State bands against the published **compositional** participants' Scenario One curves, on the
   quantities they plot. Killough & Kossack (SPE 16000) Figure 9 plots cumulative oil production,
   and Figure 12 plots pore-volume-weighted average reservoir pressure. Oil rate is not a published
@@ -1563,7 +1649,16 @@ Before any of these is proposed for approval, the evaluation must include:
 ## Reproducer and gates
 
 Case 1 to its published shut-in (#154), at the scenario interval, against the sub-monthly
-fixture. The acceptance replay asserts the stop fired on water cut in months 206–208.
+fixture. The acceptance replay asserts the stop fired on water cut in months 206–208. The gate
+below runs the replay, the export and the comparison, then checks the #183 acceptance bands and
+the scorecard row:
+
+```bash
+bash scripts/validate-compositional.sh spe5                    # ~15-20 min, release
+bash scripts/validate-compositional.sh update-scorecard-spe5   # re-baseline, committed tree only
+```
+
+The same steps by hand:
 
 ```bash
 spe5_work=$(mktemp -d)

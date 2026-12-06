@@ -1,37 +1,13 @@
 {
   "$comment": "Written by compare_small_direct.py --write-scorecard; do not edit by hand. Bands are BANDS in that script. A write merges the cases it measured and keeps the rest, because the black-oil and compositional gates update different families. See opm/reference-decks/small-direct/README.md.",
   "provenance": {
-    "commit": "66fc8fcc",
+    "commit": "5be5522e",
     "dirty": false,
-    "date": "2026-11-30",
-    "flow": "flow 2026.10",
-    "command": "bash scripts/validate-cross-solver.sh --update",
+    "date": "2026-12-05",
+    "flow": null,
+    "command": "bash scripts/validate-compositional.sh update-scorecard-spe5",
     "cases": [
-      "bo-1d-10",
-      "bo-1d-20",
-      "bo-1d-40",
-      "dep-pvt-al-marhoun",
-      "dep-pvt-correlation",
-      "dep-pvt-lab-report",
-      "dep-pvt-petrosky-farshad",
-      "gas-drive-20",
-      "gas-rate-10x10x3",
-      "go-1d-50",
-      "ow-1d-50-adverse",
-      "ow-1d-96",
-      "ow-2d-12x12",
-      "spe1-10x10x3",
-      "spe1-case2-10x10x3",
-      "sweep-areal",
-      "sweep-combined",
-      "sweep-crossflow",
-      "sweep-vertical",
-      "water-heavy-step1",
-      "water-pressure-20x20x3",
-      "water-pressure-22x22x1",
-      "water-pressure-23x23x1",
-      "wf-capillary",
-      "wf-gravity-stability"
+      "spe5_shut_in"
     ]
   },
   "cases": {
@@ -2198,6 +2174,42 @@
         "date": "2026-11-30",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
+      }
+    },
+    "spe5_shut_in": {
+      "flow": {
+        "substeps": null,
+        "newton": null
+      },
+      "runs": {
+        "comp": {
+          "metrics": {
+            "p": 0.3660288030424681,
+            "sw": 0.0007250448916833463,
+            "sg": 0.001553658536998237,
+            "final.p": 0.024586352137049516,
+            "final.sw": 8.566965716794162e-05,
+            "final.sg": 7.018235635639081e-05,
+            "substeps": 1239,
+            "newton": 6226,
+            "summary.producer_oil_relative": 0.019992878584572254,
+            "summary.producer_gor_relative": 0.00856173059318336,
+            "summary.pv_mean_p_bar": 0.17258496877133211,
+            "summary.producer_water_cut": 0.0021822360625454174,
+            "stop.reports": 0,
+            "stop.reason_differs": 0
+          },
+          "warnings": 0,
+          "wall_ms": 816168.1
+        }
+      },
+      "pairs": {},
+      "measured": {
+        "commit": "5be5522e",
+        "dirty": false,
+        "date": "2026-12-05",
+        "flow": null,
+        "command": "bash scripts/validate-compositional.sh update-scorecard-spe5"
       }
     }
   }

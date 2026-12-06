@@ -24,6 +24,13 @@ set -euo pipefail
 #   update-scorecard
 #            As `reference`, but deliberately re-baselines the compositional cases in
 #            `opm/reference-decks/small-direct/scorecard.json`. Run it on a committed tree.
+#   spe5     SPE5 Case 1 to its published shut-in (#154), in RELEASE, ~20 min: checks the absolute
+#            acceptance bands declared in opm/compositional/trajectory_cases.json and the
+#            `spe5_shut_in` entry of the shared scorecard (#183). Not part of `records`, `all` or
+#            CI. Run it after any change that can move the compositional answer.
+#   update-scorecard-spe5
+#            As `spe5`, but re-baselines the `spe5_shut_in` scorecard entry. Committed tree only.
+#            SPE5_GATE_OUT=<dir> keeps the replay, record and comparison for either mode.
 #   refinement C12's timestep and grid refinement study, in RELEASE. Runs the deck's case at four
 #            sub-steps and on four grids against references re-solved on each grid. ~3 min, which
 #            is why the plan puts it behind an explicit runner rather than in the default gate.
@@ -145,6 +152,28 @@ run_fixture() {
     echo "gate ok: the committed fixture reproduces from the pinned OPM ${OPM_RELEASE} headers"
 }
 
+# A Python with numpy for the shared comparator, printed on stdout.
+compare_python() {
+    if python3 -c 'import numpy' 2>/dev/null; then
+        echo python3
+        return
+    fi
+    # CI's system Python has no numpy. Keep the fallback local to this gate rather than
+    # changing the runner image; the existing workflow already proves venv/pip work there.
+    local venv="${RESSIM_COMPARE_VENV:-${TMPDIR:-/tmp}/ressim-compare-venv}"
+    if [ ! -x "$venv/bin/python" ] || ! "$venv/bin/python" -c 'import numpy' 2>/dev/null; then
+        echo "== creating $venv with numpy" >&2
+        if command -v uv > /dev/null; then
+            uv venv "$venv" > /dev/null
+            uv pip install --python "$venv/bin/python" numpy > /dev/null
+        else
+            python3 -m venv "$venv"
+            "$venv/bin/pip" install --quiet numpy
+        fi
+    fi
+    echo "$venv/bin/python"
+}
+
 run_records() {
     # The same `<case>.<run>.json` record and scorecard the black-oil gate uses (#22, Part C).
     # The committed fixture is the oracle here, so this half needs neither flowexp_comp nor the
@@ -165,23 +194,8 @@ run_records() {
     fi
 
     echo "== records: ResSim trajectories against the committed fixtures and the shared scorecard =="
-    local python="python3"
-    if ! "$python" -c 'import numpy' 2>/dev/null; then
-        # CI's system Python has no numpy. Keep the fallback local to this gate rather than
-        # changing the runner image; the existing workflow already proves venv/pip work there.
-        local venv="${RESSIM_COMPARE_VENV:-${TMPDIR:-/tmp}/ressim-compare-venv}"
-        if [ ! -x "$venv/bin/python" ] || ! "$venv/bin/python" -c 'import numpy' 2>/dev/null; then
-            echo "== records: creating $venv with numpy"
-            if command -v uv > /dev/null; then
-                uv venv "$venv" > /dev/null
-                uv pip install --python "$venv/bin/python" numpy > /dev/null
-            else
-                python3 -m venv "$venv"
-                "$venv/bin/pip" install --quiet numpy
-            fi
-        fi
-        python="$venv/bin/python"
-    fi
+    local python
+    python="$(compare_python)"
     local status=0
     COMP_REFERENCE_OUT="$records_dir" cargo test --release --manifest-path "$manifest_path" --lib \
         comp_reference_run_records -- --ignored --nocapture 2>&1 | tee "$log_file" || status=$?
@@ -241,6 +255,55 @@ run_reference() {
     run_records "$mode"
 }
 
+# SPE5 Case 1 to its published shut-in against the matched-interval JutulDarcy fixture (#154,
+# #183): the replay, its export to the shared record format, the absolute acceptance bands in
+# opm/compositional/trajectory_cases.json and the `spe5_shut_in` entry of the shared scorecard.
+# ~20 min in release, which is why `records` (and so CI) does not run it.
+run_spe5() {
+    local mode="${1:---check}"
+    local provenance="bash scripts/validate-compositional.sh spe5"
+    if [ "$mode" = "--write-scorecard" ]; then
+        provenance="bash scripts/validate-compositional.sh update-scorecard-spe5"
+    fi
+    local work
+    if [ -n "${SPE5_GATE_OUT:-}" ]; then
+        work="$SPE5_GATE_OUT"
+        mkdir -p "$work"
+    else
+        work="$(mktemp -d)"
+        cleanup_dirs+=("$work")
+    fi
+    rm -f "$work/interval.json" "$work/spe5_shut_in.comp.json"
+
+    echo "== spe5: Case 1 to its shut-in (release, ~20 min) against the JutulDarcy fixture =="
+    local python
+    python="$(compare_python)"
+    local status=0
+    SPE5_SHUT_IN_OUT="$work/interval.json" cargo test --release --manifest-path "$manifest_path" \
+        --lib comp_spe5_case1_stops_at_the_published_shut_in -- --ignored --nocapture 2>&1 \
+        | tee "$log_file" || status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "FAIL: the SPE5 shut-in replay exited $status." >&2
+        exit "$status"
+    fi
+    local passed
+    passed="$(awk '/^test result:/ { gsub(/;/, ""); for (i = 2; i <= NF; i++) if ($i == "passed") p += $(i - 1) } END { print (p + 0) }' "$log_file")"
+    if [ "$passed" -lt 1 ] || [ ! -s "$work/interval.json" ]; then
+        echo "FAIL: the SPE5 shut-in replay did not run or wrote no record; the gate would be a no-op." >&2
+        exit 1
+    fi
+    python3 -I "$repo_root/tools/jutul/spe5_compare.py" --write-shut-in-record \
+        "$work/interval.json" "$work"
+    "$python" "$repo_root/tools/opm_flow/compare_small_direct.py" \
+        --ressim-dir "$work" \
+        --comp-reference-dir "$repo_root/opm/compositional" \
+        --case spe5_shut_in \
+        --json "$work/comparison.json" \
+        --scorecard "$repo_root/opm/reference-decks/small-direct/scorecard.json" \
+        "$mode" --provenance-command "$provenance"
+    echo "gate ok: SPE5 Case 1 is within its acceptance bands and the scorecard's"
+}
+
 # The refinement study. Release, because a debug build turns three minutes into forty.
 #
 # These tests are `#[ignore]`d, so `run_filter`'s "an ignored test cannot serve as a gate" rule
@@ -284,11 +347,13 @@ case "$mode" in
     wasm)    run_wasm ;;
     reference) run_reference ;;
     records) run_records ;;
+    spe5)    run_spe5 ;;
+    update-scorecard-spe5) run_spe5 --write-scorecard ;;
     update-scorecard) run_reference update-scorecard ;;
     refinement) run_refinement ;;
     all)     run_thermo; run_fixture; run_reference; run_wasm ;;
     *)
-        echo "usage: $0 {thermo|fixture|reference|records|update-scorecard|refinement|native|wasm|all}" >&2
+        echo "usage: $0 {thermo|fixture|reference|records|update-scorecard|spe5|update-scorecard-spe5|refinement|native|wasm|all}" >&2
         exit 2
         ;;
 esac

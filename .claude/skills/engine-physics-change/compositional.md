@@ -60,6 +60,8 @@ bash scripts/validate-compositional.sh records    # record comparison against co
 bash scripts/validate-compositional.sh native     # thermo + fixture + reference; needs OPM headers and flowexp_comp
 bash scripts/validate-compositional.sh all        # native + wasm compile check
 bash scripts/validate-compositional.sh refinement # C12 timestep and grid refinement, release, ~3 min
+bash scripts/validate-compositional.sh spe5       # SPE5 Case 1 to its shut-in vs JutulDarcy: acceptance
+                                                  # bands + the scorecard's spe5_shut_in entry, release, ~20 min
 ```
 
 The header of `scripts/validate-compositional.sh` describes every mode. Run `all` before touching
