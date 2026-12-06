@@ -1,0 +1,183 @@
+/**
+ * `scripts/dependency-major-moves.mjs` is how a dependency refresh says which majors moved, and
+ * "no output" is read as "no major moved". So the cases that matter are the silent ones: a
+ * caller that moves to a new major while other callers keep both majors installed, a `0.x` minor
+ * that semver treats as breaking, a direct dependency recorded under `importers:`, and a lockfile
+ * that cannot be read, which must fail rather than print nothing.
+ *
+ * Each case runs the real script on lockfile fragments written to a throwaway directory.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT = fileURLToPath(new URL('./dependency-major-moves.mjs', import.meta.url));
+
+let dir: string;
+
+beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'ressim-major-moves-'));
+});
+
+afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+});
+
+function run(kind: 'pnpm' | 'cargo', before: string, after: string) {
+    writeFileSync(path.join(dir, `old-${kind}`), before);
+    writeFileSync(path.join(dir, `new-${kind}`), after);
+    const r = spawnSync(process.execPath, [SCRIPT, `--${kind}`, `old-${kind}`, `new-${kind}`], {
+        cwd: dir,
+        encoding: 'utf8',
+    });
+    return { status: r.status, lines: r.stdout.split('\n').filter(Boolean), err: r.stderr };
+}
+
+/** A pnpm v9 lockfile from `name@version` packages and their `name: version` dependencies. */
+function pnpmLock(importer: Record<string, string>, snapshots: Record<string, Record<string, string>>) {
+    const lines = ["lockfileVersion: '9.0'", '', 'importers:', '', '  .:', '    dependencies:'];
+    for (const [name, version] of Object.entries(importer)) {
+        lines.push(`      ${name}:`, `        specifier: ${version}`, `        version: ${version}`);
+    }
+    lines.push('', 'packages:', '');
+    for (const key of Object.keys(snapshots)) lines.push(`  '${key.replace(/\(.*$/, '')}':`, '    resolution: {}', '');
+    lines.push('snapshots:', '');
+    for (const [key, deps] of Object.entries(snapshots)) {
+        const entries = Object.entries(deps);
+        lines.push(`  '${key}':${entries.length ? '' : ' {}'}`);
+        if (entries.length) lines.push('    dependencies:');
+        for (const [name, version] of entries) lines.push(`      '${name}': ${version}`);
+        lines.push('');
+    }
+    return lines.join('\n');
+}
+
+function cargoLock(packages: { name: string; version: string; deps?: string[] }[]) {
+    const lines = ['version = 4', ''];
+    for (const p of packages) {
+        lines.push('[[package]]', `name = "${p.name}"`, `version = "${p.version}"`);
+        if (p.deps?.length) {
+            lines.push('dependencies = [', ...p.deps.map((d) => ` "${d}",`), ']');
+        }
+        lines.push('');
+    }
+    return lines.join('\n');
+}
+
+describe('pnpm-lock.yaml', () => {
+    it('reports a caller that moves major while both majors stay installed', () => {
+        const before = pnpmLock({}, {
+            'a@1.0.0': { color: '1.4.0' },
+            'b@1.0.0': { color: '2.0.0' },
+            'color@1.4.0': {},
+            'color@2.0.0': {},
+        });
+        const after = pnpmLock({}, {
+            'a@1.1.0': { color: '2.0.0' },
+            'b@1.0.0': { color: '2.0.0' },
+            'd@1.0.0': { color: '1.4.0' },
+            'color@1.4.0': {},
+            'color@2.0.0': {},
+        });
+        const { status, lines } = run('pnpm', before, after);
+        expect(status).toBe(0);
+        expect(lines).toContain('new-pnpm: a@1 needs color 1 -> 2');
+        expect(lines.some((l) => /: color \S+ -> /.test(l))).toBe(false);
+    });
+
+    it('counts a 0.x minor and a 0.0.x patch as a major, and nothing else', () => {
+        const before = pnpmLock({}, {
+            'chart.js@4.6.1': { '@kurkle/color': '0.3.4' },
+            '@kurkle/color@0.3.4': {},
+            'tiny@0.0.3': {},
+            'minor@1.2.0': {},
+            'patch0@0.4.1': {},
+        });
+        const after = pnpmLock({}, {
+            'chart.js@4.6.2': { '@kurkle/color': '0.6.6' },
+            '@kurkle/color@0.6.6': {},
+            'tiny@0.0.4': {},
+            'minor@1.9.0': {},
+            'patch0@0.4.7': {},
+        });
+        const { lines } = run('pnpm', before, after);
+        expect(lines).toEqual([
+            'new-pnpm: @kurkle/color 0.3 -> 0.6',
+            'new-pnpm: tiny 0.0.3 -> 0.0.4',
+            'new-pnpm: chart.js@4 needs @kurkle/color 0.3 -> 0.6',
+        ]);
+    });
+
+    it('reads direct dependencies from importers, through peer suffixes and npm aliases', () => {
+        const before = pnpmLock({ vite: '7.1.0(@types/node@26.6.6)', shim: 'npm:real@1.0.0' }, {
+            'vite@7.1.0(@types/node@26.6.6)': {},
+            'real@1.0.0': {},
+        });
+        const after = pnpmLock({ vite: '8.4.1(@types/node@26.6.11)', shim: 'npm:real@2.0.0' }, {
+            'vite@8.4.1(@types/node@26.6.11)': {},
+            'real@1.0.0': {},
+            'real@2.0.0': {},
+        });
+        const { lines } = run('pnpm', before, after);
+        expect(lines).toContain('new-pnpm: importer . needs vite 7 -> 8');
+        expect(lines).toContain('new-pnpm: importer . needs shim 1 -> 2');
+    });
+
+    it('prints nothing when no major moved', () => {
+        const lock = pnpmLock({ svelte: '5.59.1' }, { 'svelte@5.59.1': { devalue: '5.9.4' }, 'devalue@5.9.4': {} });
+        const bumped = pnpmLock({ svelte: '5.60.2' }, { 'svelte@5.60.2': { devalue: '5.9.9' }, 'devalue@5.9.9': {} });
+        expect(run('pnpm', lock, bumped)).toEqual({ status: 0, lines: [], err: '' });
+    });
+});
+
+describe('Cargo.lock', () => {
+    it('reports a crate that moves major while both majors stay in the lockfile', () => {
+        const before = cargoLock([
+            { name: 'engine', version: '0.1.0', deps: ['rand 0.8.5', 'other'] },
+            { name: 'other', version: '1.0.0', deps: ['rand 0.9.1'] },
+            { name: 'rand', version: '0.8.5' },
+            { name: 'rand', version: '0.9.1' },
+        ]);
+        const after = cargoLock([
+            { name: 'engine', version: '0.1.0', deps: ['rand 0.9.2', 'other'] },
+            { name: 'other', version: '1.0.0', deps: ['rand 0.9.2'] },
+            { name: 'tool', version: '1.0.0', deps: ['rand 0.8.5'] },
+            { name: 'rand', version: '0.8.5' },
+            { name: 'rand', version: '0.9.2' },
+        ]);
+        const { status, lines } = run('cargo', before, after);
+        expect(status).toBe(0);
+        // rand keeps both majors installed, so only the caller's own line shows the move; the
+        // added crate is listed as added.
+        expect(lines).toEqual(['new-cargo: tool (none) -> 1', 'new-cargo: engine@0.1 needs rand 0.8 -> 0.9']);
+    });
+
+    it('resolves an unversioned dependency entry to the only version present', () => {
+        const before = cargoLock([{ name: 'app', version: '1.0.0', deps: ['faer'] }, { name: 'faer', version: '0.24.4' }]);
+        const after = cargoLock([{ name: 'app', version: '1.0.0', deps: ['faer'] }, { name: 'faer', version: '0.25.0' }]);
+        expect(run('cargo', before, after).lines).toEqual([
+            'new-cargo: faer 0.24 -> 0.25',
+            'new-cargo: app@1 needs faer 0.24 -> 0.25',
+        ]);
+    });
+});
+
+it('fails, printing nothing on stdout, when a lockfile cannot be read', () => {
+    const r = spawnSync(process.execPath, [SCRIPT, '--pnpm', path.join(dir, 'missing'), path.join(dir, 'missing')], {
+        encoding: 'utf8',
+    });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toBe('');
+});
+
+it('fails on a git ref that does not exist instead of reporting no moves', () => {
+    const r = spawnSync(process.execPath, [SCRIPT, '--base', 'refs/heads/no-such-branch-for-this-test'], {
+        encoding: 'utf8',
+        cwd: path.dirname(SCRIPT),
+    });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toBe('');
+});

@@ -122,26 +122,21 @@ exists, labelled `blocked` with the prerequisite named).
 - A patch or minor bump of a direct dependency can move a transitive one to a new major, so
   `pnpm outdated` never shows it. A transitive major in the shipped bundle needs its notes read
   like a direct one: `chart.js` 4.6.2 moved `@kurkle/color` from 0.3 to 0.6. List every major
-  move in the lockfile (a `0.x` version counts its minor) and name each one in the pull request.
-  "No majors moved" means this printed nothing:
+  move in both lockfiles and name each one in the pull request. A `0.x` version counts its
+  minor. "No majors moved" means this printed nothing:
 
   ```sh
   (
     set -euo pipefail
     base=$(bash scripts/canonical-repo.sh --remote)
     mb=$(git merge-base "$base/master" HEAD)
-    majors() {  # "<name> <major>" for each pnpm-lock.yaml package; a 0.x version counts its minor
-      awk '/^[^ ]/ { s = $0 } s == "packages:" && /^  [^ ]/ {
-        k = $1; gsub(/^'\''|'\''?:$/, "", k); i = index(substr(k, 2), "@") + 1
-        split(substr(k, i + 1), v, "."); print substr(k, 1, i - 1), (v[1] == "0" ? "0." v[2] : v[1]) }' | sort -u
-    }
-    old=$(git show "$mb:pnpm-lock.yaml" | majors)
-    new=$(majors < pnpm-lock.yaml)
-    diff <(printf '%s\n' "$old") <(printf '%s\n' "$new") || [ $? -eq 1 ]
+    node scripts/dependency-major-moves.mjs --base "$mb"
   )
   ```
 
-  For `Cargo.lock`, read the version lines of `git diff "$mb" -- Cargo.lock`.
+  It compares the majors each package is installed at and the major each dependent resolves
+  to. The second comparison catches a caller that moves to a new major while other callers
+  keep both majors installed, which leaves the package list unchanged.
 
 What may be said in public about an alert depends on whether the vulnerability is already
 public. `SECURITY.md` governs: nothing unpublished is disclosed before a fix.
