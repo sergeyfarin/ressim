@@ -6,8 +6,15 @@ name: Clean up PR caches
 # 10 GB cache quota, pushing out the default branch's caches, until GitHub
 # evicts them after 7 days without use. Delete them as soon as it closes,
 # merged or not.
+#
+# pull_request_target, not pull_request: a pull_request workflow does not run
+# while the pull request has a merge conflict, and a fork's pull request gets a
+# read-only token, so both would keep their caches. This job runs the base
+# branch's copy of the workflow, checks nothing out and runs no code from the
+# pull request; the only value it takes from the pull request, the head branch
+# name, reaches the script as an environment variable.
 on:
-  pull_request:
+  pull_request_target:
     types: [closed]
 
 permissions:
@@ -16,8 +23,6 @@ permissions:
 jobs:
   delete-caches:
     name: Delete the closed pull request's caches
-    # A fork's pull request gets a read-only token; its branch caches live in the fork.
-    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -28,10 +33,12 @@ jobs:
           PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
           BRANCH_REF: refs/heads/${{ github.event.pull_request.head.ref }}
           DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
+          # A fork's pull request saves its merge-ref caches here, but its branch caches live in the fork.
           refs=("$PR_REF")
           # Never touch the default branch's caches, even for a pull request opened from it.
-          if [ "$BRANCH_REF" != "$DEFAULT_REF" ]; then refs+=("$BRANCH_REF"); fi
+          if [ "$SAME_REPO" = true ] && [ "$BRANCH_REF" != "$DEFAULT_REF" ]; then refs+=("$BRANCH_REF"); fi
           for ref in "${refs[@]}"; do
             ids=$(gh cache list --ref "$ref" --limit 100 --json id --jq '.[].id')
             count=0
