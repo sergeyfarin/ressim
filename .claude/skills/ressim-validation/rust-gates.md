@@ -22,7 +22,8 @@ filter in the script.
 
 Every running test must be selected by some filter (#193). `validate-solver-coverage.sh
 coverage`, which `all` runs first, lists the engine tests (`cargo test -- --list`, minus
-`--list --ignored`), reads the filters from the bucket functions themselves plus the
+`--list --ignored` within each test target, so an ignored test cannot hide a running one of the
+same name in another target), reads the filters from the bucket functions themselves plus the
 `run_filter` lines of `validate-compositional.sh` and `benchmark_buckley`, and fails naming each
 running test that no filter matches by substring. A new test in a gated module needs nothing;
 a new module needs a filter, preferably for the whole module (`fim::newton::`, not one test name)

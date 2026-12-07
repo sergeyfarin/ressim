@@ -218,25 +218,37 @@ check_gate_coverage() {
         "$repo_root/scripts/validate-compositional.sh" >> "$filters_file"
     echo benchmark_buckley >> "$filters_file"
 
+    # Both listings walk the test targets (unit tests, each integration test, doc tests) in the
+    # same order, and each target ends with its `N tests, M benchmarks` line. Each name is keyed
+    # by its target's position, `<target>\t<name>`, so an ignored test in one target cannot
+    # hide a running test of the same name in another. A `<target>\t` line with no name marks
+    # each target. The two listings must agree on those markers, or the keys do not line up.
+    local keyed='/^[0-9]+ tests?, [0-9]+ benchmarks?$/ { print ++t "\t"; next }
+        sub(/: test$/, "") { print t + 1 "\t" $0 }'
     if ! cargo test --manifest-path "$manifest_path" -- --list 2>/dev/null |
-        sed -n 's/: test$//p' | LC_ALL=C sort -u > "$tests_file" ||
+        awk "$keyed" | LC_ALL=C sort -u > "$tests_file" ||
         ! cargo test --manifest-path "$manifest_path" -- --list --ignored 2>/dev/null |
-        sed -n 's/: test$//p' | LC_ALL=C sort -u > "$ignored_file"; then
+        awk "$keyed" | LC_ALL=C sort -u > "$ignored_file" ||
+        [ "$(grep -c $'\t$' "$tests_file")" -ne "$(grep -c $'\t$' "$ignored_file")" ]; then
         rm -f "$filters_file" "$tests_file" "$ignored_file"
         echo "FAIL: could not list the engine tests — the coverage check did not run." >&2
         exit 1
     fi
 
+    local running
+    running="$(LC_ALL=C comm -23 "$tests_file" "$ignored_file" | awk -F '\t' '$2 != "" { print $2 }')"
+    rm -f "$tests_file" "$ignored_file"
     local ungated
-    # `cargo test <filter>` selects by substring, so a test is gated when any filter is a
-    # substring of its path.
-    ungated="$(LC_ALL=C comm -23 "$tests_file" "$ignored_file" | awk '
+    # `cargo test <filter>` selects by substring in every target, so a test is gated when any
+    # filter is a substring of its path.
+    ungated="$(printf '%s\n' "$running" | awk '
         NR == FNR { if ($0 != "") filters[++n] = $0; next }
+        $0 == "" { next }
         { for (i = 1; i <= n; i++) if (index($0, filters[i])) next; print }
-    ' "$filters_file" -)"
+    ' "$filters_file" - | LC_ALL=C sort -u)"
     local total
-    total="$(LC_ALL=C comm -23 "$tests_file" "$ignored_file" | wc -l)"
-    rm -f "$filters_file" "$tests_file" "$ignored_file"
+    total="$(printf '%s\n' "$running" | grep -c .)" || total=0
+    rm -f "$filters_file"
 
     if [ "$total" -eq 0 ]; then
         echo "FAIL: listed no engine tests — the coverage check did not run." >&2
