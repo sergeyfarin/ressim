@@ -103,7 +103,7 @@ impl PySimulator {
     ) -> PyResult<()> {
         to_py(
             self.inner
-                .set_permeability_random_seeded(min_perm, max_perm, seed),
+                .apply_random_permeability(min_perm, max_perm, Some(seed)),
         )
     }
 
@@ -233,7 +233,10 @@ impl PySimulator {
     }
 
     fn set_permeability_random(&mut self, min_perm: f64, max_perm: f64) -> PyResult<()> {
-        to_py(self.inner.set_permeability_random(min_perm, max_perm))
+        to_py(
+            self.inner
+                .apply_random_permeability(min_perm, max_perm, None),
+        )
     }
 
     fn set_permeability_per_layer(

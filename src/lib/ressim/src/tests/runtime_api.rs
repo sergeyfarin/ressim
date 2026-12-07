@@ -546,6 +546,143 @@ fn api_contract_rejects_invalid_permeability_inputs() {
     );
 }
 
+/// The seeded field for a 3x2x2 grid, bounds 37.5..=812.25 mD, seed 20261207, recorded from the
+/// two `frontend.rs` setters at 67727c1b, before the policy moved to `api.rs` (#152). A change
+/// to the RNG, the draw order or the vertical scaling changes these bits, and with them every
+/// seeded scenario.
+const SEEDED_PERM_X_BITS: [u64; 12] = [
+    0x406abf4f60bbde1a,
+    0x40812d08dbd182d3,
+    0x406a999c5a06ffee,
+    0x4081dd7fd91aa3aa,
+    0x40678f75cb4e624b,
+    0x4083f2f461996f89,
+    0x40845d341957c07d,
+    0x407c5b09b71d02cc,
+    0x4087fe812b1c593a,
+    0x404c171f42b740f9,
+    0x40686daa059e078f,
+    0x4080787c8c0d416a,
+];
+const SEEDED_PERM_Y_BITS: [u64; 12] = [
+    0x407c54647d2a1537,
+    0x4080f7bf263307f9,
+    0x4081f550f36f0255,
+    0x407399d44713df7f,
+    0x40614c975a94ab3c,
+    0x40669e54452a0242,
+    0x406929013b133915,
+    0x4086ea7765d629d4,
+    0x40882aae196042ee,
+    0x4088fb9c06a157ce,
+    0x4083abf5968d033b,
+    0x4086319b78ac38a7,
+];
+const SEEDED_PERM_Z_BITS: [u64; 12] = [
+    0x40505bcc8c488fa0,
+    0x403a05ceae9f6a3e,
+    0x404b409c36176fd3,
+    0x405245747e3beb88,
+    0x402c02a56ffc9580,
+    0x403227477a6b7e67,
+    0x4051e5a7598d2508,
+    0x40527a7d6d1cc4bb,
+    0x4030e993a201d57f,
+    0x4051d169f77b57d2,
+    0x4049ddb9969e088d,
+    0x4023fbf94b7ab386,
+];
+
+fn perm_bits(values: &[f64]) -> Vec<u64> {
+    values.iter().map(|v| v.to_bits()).collect()
+}
+
+#[test]
+fn random_permeability_seeded_field_matches_pre_refactor_bits() {
+    let mut via_api = ReservoirSimulator::new(3, 2, 2, 0.2);
+    via_api
+        .apply_random_permeability(37.5, 812.25, Some(20261207))
+        .unwrap();
+    let mut via_setter = ReservoirSimulator::new(3, 2, 2, 0.2);
+    via_setter
+        .set_permeability_random_seeded(37.5, 812.25, 20261207)
+        .unwrap();
+
+    for sim in [&via_api, &via_setter] {
+        assert_eq!(perm_bits(&sim.perm_x), SEEDED_PERM_X_BITS);
+        assert_eq!(perm_bits(&sim.perm_y), SEEDED_PERM_Y_BITS);
+        assert_eq!(perm_bits(&sim.perm_z), SEEDED_PERM_Z_BITS);
+    }
+}
+
+#[test]
+fn random_permeability_unseeded_field_obeys_bounds_and_vertical_scaling() {
+    let (min_perm, max_perm) = (37.5, 812.25);
+    for unseeded in [
+        |sim: &mut ReservoirSimulator| sim.apply_random_permeability(37.5, 812.25, None),
+        |sim: &mut ReservoirSimulator| sim.set_permeability_random(37.5, 812.25),
+    ] {
+        let mut sim = ReservoirSimulator::new(10, 10, 5, 0.2);
+        unseeded(&mut sim).unwrap();
+        for i in 0..sim.perm_x.len() {
+            assert!(
+                (min_perm..=max_perm).contains(&sim.perm_x[i]),
+                "perm_x[{i}]"
+            );
+            assert!(
+                (min_perm..=max_perm).contains(&sim.perm_y[i]),
+                "perm_y[{i}]"
+            );
+            assert!(
+                (min_perm / 10.0..=max_perm / 10.0).contains(&sim.perm_z[i]),
+                "perm_z[{i}] = {}",
+                sim.perm_z[i]
+            );
+        }
+        // 1500 draws from a 775 mD-wide interval: a constant field means no sampling happened.
+        assert!(sim.perm_x.iter().any(|&k| k != sim.perm_x[0]));
+        assert!(sim.perm_z.iter().any(|&k| k != sim.perm_z[0]));
+
+        // Equal bounds pin the field exactly, scaling included.
+        let mut pinned = ReservoirSimulator::new(2, 2, 2, 0.2);
+        pinned
+            .apply_random_permeability(250.0, 250.0, None)
+            .unwrap();
+        assert!(
+            pinned
+                .perm_x
+                .iter()
+                .chain(&pinned.perm_y)
+                .all(|&k| k == 250.0)
+        );
+        assert!(pinned.perm_z.iter().all(|&k| k == 25.0));
+    }
+}
+
+#[test]
+fn random_permeability_rejects_bad_bounds_without_touching_the_field() {
+    for seed in [None, Some(7)] {
+        let mut sim = ReservoirSimulator::new(2, 2, 2, 0.2);
+        let before = (sim.perm_x.clone(), sim.perm_y.clone(), sim.perm_z.clone());
+        err_contains(
+            sim.apply_random_permeability(f64::NAN, 100.0, seed),
+            "finite",
+        );
+        err_contains(
+            sim.apply_random_permeability(0.0, 100.0, seed),
+            "must be positive",
+        );
+        err_contains(
+            sim.apply_random_permeability(200.0, 50.0, seed),
+            "cannot exceed max",
+        );
+        assert_eq!(
+            (sim.perm_x.clone(), sim.perm_y.clone(), sim.perm_z.clone()),
+            before
+        );
+    }
+}
+
 #[test]
 fn benchmark_like_substepping_completes_requested_dt() {
     let mut sim = ReservoirSimulator::new(24, 1, 1, 0.2);

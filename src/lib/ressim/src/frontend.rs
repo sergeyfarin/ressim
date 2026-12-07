@@ -1,8 +1,5 @@
 #[cfg(feature = "wasm")]
 use js_sys::{Float64Array, Object, Reflect};
-use rand::RngExt;
-use rand::SeedableRng;
-use rand::rngs::StdRng;
 #[cfg(feature = "wasm")]
 use wasm_bindgen::prelude::*;
 
@@ -960,33 +957,15 @@ impl ReservoirSimulator {
         Ok(())
     }
 
+    /// Random permeability field from the thread RNG. See
+    /// [`ReservoirSimulator::apply_random_permeability`].
     #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = setPermeabilityRandom))]
     pub fn set_permeability_random(&mut self, min_perm: f64, max_perm: f64) -> Result<(), String> {
-        if !min_perm.is_finite() || !max_perm.is_finite() {
-            return Err("Permeability bounds must be finite numbers".to_string());
-        }
-        if min_perm <= 0.0 || max_perm <= 0.0 {
-            return Err(format!(
-                "Permeability bounds must be positive, got min={}, max={}",
-                min_perm, max_perm
-            ));
-        }
-        if min_perm > max_perm {
-            return Err(format!(
-                "Invalid permeability bounds: min ({}) cannot exceed max ({})",
-                min_perm, max_perm
-            ));
-        }
-
-        let mut rng = rand::rng();
-        for i in 0..self.nx * self.ny * self.nz {
-            self.perm_x[i] = rng.random_range(min_perm..=max_perm);
-            self.perm_y[i] = rng.random_range(min_perm..=max_perm);
-            self.perm_z[i] = rng.random_range(min_perm..=max_perm) / 10.0;
-        }
-        Ok(())
+        self.apply_random_permeability(min_perm, max_perm, None)
     }
 
+    /// Reproducible random permeability field. See
+    /// [`ReservoirSimulator::apply_random_permeability`].
     #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = setPermeabilityRandomSeeded))]
     pub fn set_permeability_random_seeded(
         &mut self,
@@ -994,29 +973,7 @@ impl ReservoirSimulator {
         max_perm: f64,
         seed: u64,
     ) -> Result<(), String> {
-        if !min_perm.is_finite() || !max_perm.is_finite() {
-            return Err("Permeability bounds must be finite numbers".to_string());
-        }
-        if min_perm <= 0.0 || max_perm <= 0.0 {
-            return Err(format!(
-                "Permeability bounds must be positive, got min={}, max={}",
-                min_perm, max_perm
-            ));
-        }
-        if min_perm > max_perm {
-            return Err(format!(
-                "Invalid permeability bounds: min ({}) cannot exceed max ({})",
-                min_perm, max_perm
-            ));
-        }
-
-        let mut rng = StdRng::seed_from_u64(seed);
-        for i in 0..self.nx * self.ny * self.nz {
-            self.perm_x[i] = rng.random_range(min_perm..=max_perm);
-            self.perm_y[i] = rng.random_range(min_perm..=max_perm);
-            self.perm_z[i] = rng.random_range(min_perm..=max_perm) / 10.0;
-        }
-        Ok(())
+        self.apply_random_permeability(min_perm, max_perm, Some(seed))
     }
 
     #[cfg(feature = "wasm")]
