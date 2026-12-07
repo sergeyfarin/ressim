@@ -10,7 +10,8 @@ order (read the file when the exact order matters):
 1. `scripts/ci-install-wasm-tools.sh` (the WASM build tools, from a cache), `pnpm install`, and an
    explicit `scripts/build-wasm.sh`.
 2. `pnpm run lint`, `pnpm run check:cycles`, `pnpm run typecheck`.
-3. `validate-solver-coverage.sh all`, then the Buckley-Leverett benchmarks.
+3. `validate-solver-coverage.sh all` (its `coverage` check first: every running engine test is
+   selected by some gate filter, #193), then the Buckley-Leverett benchmarks.
 4. `validate-compositional.sh thermo`, `validate-native-binding.sh`,
    `benchmarks.sh check --tier fast` (benchmark records and the generated page).
 5. The OPM artifact pipeline and shared comparator pytest (`tools/opm_flow`, with NumPy), then the

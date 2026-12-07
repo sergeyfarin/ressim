@@ -92,9 +92,11 @@ only by a re-measurement on a committed tree (`AGENTS.md` → Evidence disciplin
 
 - **Rust tests no gate selects.** A test that matches no filter in
   `scripts/validate-solver-coverage.sh` or `scripts/validate-compositional.sh` runs nowhere,
-  because full `cargo test` is not a gate. List the test names
-  (`cargo test --manifest-path src/lib/ressim/Cargo.toml -- --list`) and compare them with the
-  filters. This is the omission class that hid two failures here (#13).
+  because full `cargo test` is not a gate. `bash scripts/validate-solver-coverage.sh coverage`
+  lists every running engine test that no filter selects (#193); it is also the first step of
+  `all`, so it is red on any branch that has one. This is the omission class that hid two
+  failures here (#13) and a third, in `fim::flux` (#193). A test added outside the
+  engine crate's `cargo test` listing still needs a look by hand.
 - `#[ignore]`d Rust tests and skipped vitest tests (`it.skip`, `test.skip`, `describe.skip`,
   `.todo`): is the stated reason still true, is the issue it cites still open? A slow release
   replay is ignored on purpose and stays ignored. File an issue when a test that should run now
