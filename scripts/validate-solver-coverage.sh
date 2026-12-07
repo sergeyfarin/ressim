@@ -211,8 +211,10 @@ check_gate_coverage() {
     tests_file="$(mktemp)"
     ignored_file="$(mktemp)"
     printf '%s\n' "${collected_filters[@]}" > "$filters_file"
-    # The `thermo` bucket of validate-compositional.sh: `run_filter <filter> <minimum>` lines.
-    awk '$1 == "run_filter" && $3 ~ /^[0-9]+$/ { print $2 }' \
+    # The `thermo` bucket of validate-compositional.sh, the one CI runs: its
+    # `run_filter <filter> <minimum>` lines.
+    awk '/^run_thermo\(\) \{/ { on = 1; next } on && /^}/ { on = 0 }
+         on && $1 == "run_filter" && $3 ~ /^[0-9]+$/ { print $2 }' \
         "$repo_root/scripts/validate-compositional.sh" >> "$filters_file"
     echo benchmark_buckley >> "$filters_file"
 
