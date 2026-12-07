@@ -3,6 +3,7 @@ import { buildCompositionalCase, peacemanWellIndex } from '../../compositional/c
 import type {
     CompositionalCaseConfig,
     CompositionalRelPermConfig,
+    CompositionalSeparatorSwitchConfig,
     CompositionalSgofRow,
     CompositionalSwofRow,
     CompositionalWellEvent,
@@ -18,13 +19,12 @@ import type {
  * (#97). The 4700 Mscf/d rate is the published rate; the frozen composition is an explicit
  * admission gap, not a property established by the black-oil deck's missing `WELLSTRE`.
  *
- * **The separator train is fixed at its initial high-pressure primary (815 psia).** #51 records
- * the published rule that the primary switches to 315 psia below 2500 psia reservoir pressure.
- * The engine can now switch on that rule (#96, a case-level `separator_switch`), but this payload
- * does not declare it yet (#186). The native replay (#157) keeps the
- * 7500 ft datum pressure above 2500 psia through the ten cycling years; it crosses between the
- * reports at 3743.8125 d and 3774.25 d, the third and fourth months of blowdown.
- * `docs/SPE3_VALIDATION.md` records the path.
+ * **The separator train switches on the published rule.** The case starts on the 815 psia
+ * primary; when the pore-volume-weighted pressure referred to the 7500 ft datum first falls below
+ * 2500 psia, the engine switches to the 315 psia primary for the rest of the run (Kenyon–Behie
+ * Table 3, #51; the engine's `separator_switch`, #96 and #186). The datum pressure stays above
+ * 2500 psia through the ten cycling years and crosses early in the blowdown;
+ * `docs/SPE3_VALIDATION.md` records the path and the switch time.
  *
  * **The published project solicited compositional simulations.** The OPM deck available locally
  * is a black-oil approximation with `VAPOIL`, not the benchmark itself; it is a grid, rock, well
@@ -35,7 +35,8 @@ import type {
  * **Deliberate differences from the OPM deck implementation, recorded rather than hidden.**
  * - Capillary pressure is zero; the deck's water–oil column is negligible and its gas–oil column
  *   is zero.
- * - Surface separation is the three-stage train in the pinned fluid, not the deck's PVT table.
+ * - Surface separation is the pinned fluid's three-stage train, switched on the published rule
+ *   above, not the deck's PVT table.
  * - The recycle composition is frozen; see #97 and `docs/SPE3_VALIDATION.md`.
  */
 
@@ -59,6 +60,33 @@ const INITIAL_PRESSURE_GRADIENT_BAR_PER_M = 0.030348685;
 /** 3550 psia at the 7500 ft datum, 185 ft below the top. */
 const INITIAL_PRESSURE_BAR =
     3550 * 0.0689476 - 185 * 0.3048 * INITIAL_PRESSURE_GRADIENT_BAR_PER_M;
+
+/** The separator rule's datum, 7500 ft, the same datum the initial condition is stated at. */
+const SEPARATOR_DATUM_DEPTH_M = 7500 * 0.3048;
+/** Kenyon–Behie Table 3: the primary separator switches below 2500 psia at the datum. */
+const SEPARATOR_SWITCH_DATUM_PRESSURE_BAR = 2500 * 0.0689476;
+/**
+ * The fluid module's exact psia-to-bar factor, so the switched train is the 315 psia train the
+ * pinned SPE3 fluid defines (`spe3_separator_stages(true)`) and the independent flash verifies.
+ */
+const SEPARATOR_PSIA_TO_BAR = 0.06894757293168;
+const fahrenheitToKelvin = (f: number): number => ((f + 459.67) * 5) / 9;
+
+/**
+ * 315 psia / 80 °F and 65 psia / 80 °F above the fluid's own 14.7 psia / 60 °F stock tank. Pressure
+ * is referred to the datum with the initial EOS gradient, the convention the #157 replay records.
+ */
+function separatorSwitch(): CompositionalSeparatorSwitchConfig {
+    return {
+        datum_depth_m: SEPARATOR_DATUM_DEPTH_M,
+        datum_gradient_bar_per_m: INITIAL_PRESSURE_GRADIENT_BAR_PER_M,
+        below_datum_pressure_bar: SEPARATOR_SWITCH_DATUM_PRESSURE_BAR,
+        stages: [
+            { pressure_bar: 315 * SEPARATOR_PSIA_TO_BAR, temperature_k: fahrenheitToKelvin(80) },
+            { pressure_bar: 65 * SEPARATOR_PSIA_TO_BAR, temperature_k: fahrenheitToKelvin(80) },
+        ],
+    };
+}
 
 /** The nine-component Juell–Whitson–Hoda original, in the pinned component order. */
 const INITIAL_COMPOSITION = [0.0121, 0.0194, 0.6599, 0.0869, 0.0591, 0.0967, 0.0472, 0.0153, 0.0034];
@@ -205,6 +233,7 @@ function buildCase(): CompositionalCaseConfig {
             },
         ],
         schedule: schedule(),
+        separatorSwitch: separatorSwitch(),
     });
 }
 
@@ -218,7 +247,7 @@ export const comp_spe3_gas_cycling: Scenario = {
         parameterSummary: 'SPE3 Case 1 (modified) · fixed recycle composition · 9×9×4 nine components · withheld',
     },
     description:
-        'Modified SPE3 Case 1: ten years of gas cycling in a four-layer retrograde-condensate reservoir, then five years of blowdown. The recycle composition is frozen; the published case recycles changing separator vapour (#97).',
+        'Modified SPE3 Case 1: ten years of gas cycling in a four-layer retrograde-condensate reservoir, then five years of blowdown. The primary separator drops from 815 to 315 psia when the 7500 ft datum pressure falls below 2500 psia. The recycle composition is frozen; the published case recycles changing separator vapour (#97).',
     analyticalMethodSummary:
         'Simulation-only — there is no closed-form solution for multicomponent retrograde condensation with cycling. The independent compositional JutulDarcy reference of this modified case — same grid, characterization and separator train, fixed recycle stream — is not committed yet; docs/SPE3_VALIDATION.md records the admission gap and the remaining validation work.',
     analyticalMethodReference:

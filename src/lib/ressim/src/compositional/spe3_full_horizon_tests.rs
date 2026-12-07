@@ -3,10 +3,11 @@
 //! `opm/compositional/spe3/case.json` is the **modified fixed-recycle** Case 1
 //! (`comp_spe3_gas_cycling.ts`): 6200 Mscf/d separator-gas production, 4700 Mscf/d recycle at the
 //! initial separator-gas composition for ten years, then shut-in for the five-year blowdown. The
-//! separator train stays at its 815 psia primary throughout. This replay fixes nothing; it records
-//! where the case gets to, what it costs, and how reservoir pressure behaves, so that #96 (the
-//! separator switch below 2500 psia at the datum) and #97 (produced-gas recycling) are decided on
-//! measured evidence. Results: `docs/SPE3_VALIDATION.md`, "Full-horizon replay (#157)".
+//! case declares the published separator switch (#96, #186): the 815 psia primary goes to 315 psia
+//! at the first accepted state whose 7500 ft datum pressure is below 2500 psia. This replay fixes
+//! nothing; it records where the case gets to, what it costs, how reservoir pressure behaves and
+//! when the engine switched the train, so that #97 (produced-gas recycling) is decided on measured
+//! evidence. Results: `docs/SPE3_VALIDATION.md`, "Full-horizon replay (#157)".
 //!
 //! The loop mirrors `CompositionalSession.run` in the worker: one report per scenario interval
 //! (the deck's calendar month, 30.4375 d, 180 reports), each interval advanced by
@@ -17,7 +18,9 @@
 //! - **Datum pressure**, the quantity Kenyon–Behie's separator rule names (Table 3: the primary
 //!   switches to 315 psia when reservoir pressure at 7500 ft falls below 2500 psia). Each cell's
 //!   pressure is referred to 7500 ft with the case's initial EOS gradient, and the referred values
-//!   are pore-volume weighted. The datum is 25 ft below the base of the reservoir (7315–7475 ft).
+//!   are pore-volume weighted. This is computed here from the payload, independently of the
+//!   engine's `separator_datum_pressure_bar`, so the step at which this replay first sees the datum
+//!   below 2500 psia must be the step at which the engine switched. The datum is 25 ft below the base of the reservoir (7315–7475 ft).
 //!   At t = 0 every referred value is exactly the 3550 psia datum pressure the case is initialised
 //!   to, which `comp_spe3_datum_pressure_is_the_initial_datum_pressure` pins.
 //! - **Average reservoir pressure**, for the published endpoint: the run ends at 15 years or
@@ -51,7 +54,8 @@ const INITIAL_DATUM_PRESSURE_BAR: f64 = 3550.0 * PSI_TO_BAR;
 const SEPARATOR_SWITCH_BAR: f64 = 2500.0 * PSI_TO_BAR;
 /// SPE 12278 pp. 983–984: the run ends at 1,000 psi average reservoir pressure if before 15 years.
 const ENDPOINT_AVERAGE_BAR: f64 = 1000.0 * PSI_TO_BAR;
-/// The crossing falls after report 123 and by report 124 (SPE3 validation, #164).
+/// The crossing falls after report 123 and by report 124 (SPE3 validation, #164; unchanged with the
+/// separator switch, because the switch only changes the train after the crossing step).
 const DATUM_CROSSING_WINDOW_DAYS: (f64, f64) = (123.0 * MONTH_DAYS, 124.0 * MONTH_DAYS);
 
 fn spe3_dir() -> PathBuf {
@@ -222,6 +226,7 @@ struct Outcome {
     reached_day: f64,
     worst_relative_balance: f64,
     datum_crossing_day: Option<f64>,
+    separator_switched_at_days: Option<f64>,
 }
 
 fn run(last_day: f64) -> Outcome {
@@ -393,6 +398,7 @@ fn run(last_day: f64) -> Outcome {
         "reached_day": reached_day,
         "failed": failure,
         "datum_below_2500_psia": datum_crossing,
+        "separator_switched_at_days": case.separator_switched_at_days(),
         "average_below_1000_psia": endpoint_crossing,
         "producer_first_bhp_limited_step": producer_left_rate,
         "injector_first_bhp_limited_step": injector_left_rate,
@@ -412,11 +418,14 @@ fn run(last_day: f64) -> Outcome {
     });
     println!(
         "SPE3 full horizon: reached {reached_day:.4} d; failure {failure:?}; datum < 2500 psia \
-         {datum_crossing:?}; average < 1000 psia {endpoint_crossing:?}; producer first at its BHP \
+         {datum_crossing:?}; separator switched at {:?} d; average < 1000 psia {endpoint_crossing:?}; producer first at its BHP \
          limit {producer_left_rate:?}; injector first at its BHP limit {injector_left_rate:?}; \
          worst balance \
          {worst_relative_balance:e}; {} steps, {} failed attempts, {} Newton; wall {wall_s:.0} s",
-        totals.steps, totals.failed_attempts, totals.newton
+        case.separator_switched_at_days(),
+        totals.steps,
+        totals.failed_attempts,
+        totals.newton
     );
     for (y, c) in years.iter().enumerate() {
         println!(
@@ -434,6 +443,7 @@ fn run(last_day: f64) -> Outcome {
         reached_day,
         worst_relative_balance,
         datum_crossing_day,
+        separator_switched_at_days: case.separator_switched_at_days(),
     }
 }
 
@@ -471,6 +481,8 @@ fn comp_spe3_datum_pressure_is_the_initial_datum_pressure() {
 /// (#164); before #163/#175 (`976e2afa`) the same failure came at 4109.0625 d, in the blowdown.
 /// The replay must reach 15 years or its explicit `SPE3_LAST_DAY` without a step failure, close
 /// component balance, and cross 2500 psia at the datum in the recorded window if it runs that far.
+/// The engine's separator switch must fire on exactly the accepted state at which this replay's own
+/// datum pressure first falls below 2500 psia, and not before.
 #[test]
 #[ignore = "SPE3 Case 1 (modified) over 15 years at monthly reports; minutes; run with --release"]
 fn comp_spe3_full_horizon_replay() {
@@ -508,6 +520,10 @@ fn comp_spe3_full_horizon_replay() {
             "datum pressure stayed above 2500 psia through {last_day} d, expected a crossing by {by_day} d"
         ),
     }
+    assert_eq!(
+        outcome.separator_switched_at_days, outcome.datum_crossing_day,
+        "the engine's separator switch and the replay's datum crossing disagree"
+    );
 }
 
 /// Require a successful step from a checkpoint that used to exhaust the retry ladder on #164.

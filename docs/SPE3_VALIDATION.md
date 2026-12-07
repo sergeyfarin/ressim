@@ -146,13 +146,15 @@ field by field. The independent Julia flash already covers both trains on their 
 
 **What it does not cover.**
 
-- The authored `comp_spe3_gas_cycling` payload does not use it yet, so the #157 replay below still
-  runs the fixed 815 psia train. Switching it changes the replay after the crossing and needs the
-  replay re-recorded ([#186](https://github.com/sergeyfarin/ressim/issues/186)).
+- It is not an independent check of the switch's effect on a full reservoir run. The authored
+  payload declares it (#186), and the [#157 replay](#with-the-separator-switch-186) shows the
+  engine switching on the step its own datum calculation crosses, but nothing outside the engine
+  has metered that run yet.
 - The switch is evaluated on accepted states, so with monthly reports it lands at the end of the
   accepted step that crosses, not at the exact crossing time. A run that needs the crossing
   resolved more finely has to take shorter steps there.
-- The snapshot does not report the active train; the case accessor and the checkpoint do.
+- The snapshot does not report the active train; the case accessor and the checkpoint do
+  ([#189](https://github.com/sergeyfarin/ressim/issues/189)).
 - One switch per case, case-wide. Per-well or per-group trains, and a switch back, are not
   modelled; SPE3 needs neither.
 
@@ -237,24 +239,31 @@ benchmark's fluid model. A published comparison should use the compositional par
 - **Initial gradient 0.030348685 bar/m**, from the pinned EOS density at the 3550 psia / 200 °F
   datum. The completion head offsets use the same gradient. A closed-well replay holds the initial
   pressure (Δp < 0.01 bar over one day) and water saturation (ΔSw < 1e-6).
-- **High-pressure train throughout.** #51 records the published rule that the primary switches to
-  315 psia when reservoir pressure at the 7500 ft datum falls below 2500 psia. The engine can now
-  make that switch ([Separator switch (#96)](#separator-switch-96)), but this payload does not
-  declare it yet (#186). The #157 replay measures where this payload crosses: between the reports at
-  3743.8125 d and 3774.25 d, the third and fourth months of blowdown.
+- **The published separator switch.** #51 records the rule: the primary switches from 815 to
+  315 psia when reservoir pressure at the 7500 ft datum falls below 2500 psia. The payload declares
+  it as a `separator_switch` ([Separator switch (#96)](#separator-switch-96), #186): datum 7500 ft,
+  the initial EOS gradient, 2500 psia, and 315 psia / 80 °F and 65 psia / 80 °F above the fluid's
+  own 14.7 psia / 60 °F stock tank. The stage pressures use the fluid module's exact psia factor, so
+  the switched train is `spe3_separator_stages(true)`, the one the independent flash verifies; the
+  limit uses the scenario's factor, the one its 3550 psia initial datum uses.
+  `comp_spe3_case_declares_the_published_separator_switch` checks both against the exported
+  `case.json`. On the #157 replay the switch fires at **3774.25 d** (report 124, the fourth month of
+  blowdown); see [With the separator switch (#186)](#with-the-separator-switch-186).
 - **Metadata agreement.** The generic `producerI/producerJ` are `(6, 6)`, matching the decoded
   completion cells, so spatial profiles sample the producer's actual location.
 
-The fixed-recycle replay completes the full horizon after #164. The reservoir case still needs
-produced-gas recycle (#97), the separator decision (#96), a JutulDarcy 3-D reference and its rows
-on the shared scorecard before it is offered.
+The fixed-recycle replay completes the full horizon with the separator switch. The reservoir case
+still needs produced-gas recycle (#97), a JutulDarcy 3-D reference and its rows on the shared
+scorecard before it is offered.
 
 ## Full-horizon replay (#157)
 
 `comp_spe3_full_horizon_replay` (`compositional/spe3_full_horizon_tests.rs`, `#[ignore]`) runs the
 authored payload from scratch at its monthly reports, the loop `CompositionalSession.run` uses:
 each 30.4375 d interval is advanced by `step(target - now)` until the report time. Every tolerance,
-solver option, the fixed 815 psia train and the frozen recycle composition are as authored. The
+solver option, the separator train and the frozen recycle composition are as authored. The records
+before [With the separator switch (#186)](#with-the-separator-switch-186) ran the payload's earlier
+fixed 815 psia train. The
 module documentation lists the record's fields and the `SPE3_*` environment variables.
 
 **Pressure conventions.** *Datum pressure* is the quantity the separator rule names: each cell's
@@ -443,7 +452,7 @@ SPE3_REPLAY_OUT=spe3-replay.json SPE3_SEED_OUT=spe3-later-seed.json \
   cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_ -- --ignored --nocapture
 ```
 
-In the fixed-recycle run, the injector shut in at year 10 as scheduled. Neither well reached its
+In the fixed-recycle, fixed-train run, the injector shut in at year 10 as scheduled. Neither well reached its
 BHP limit. Average reservoir pressure ended at **1140.6 psia**, so 15 years came before the
 1000 psia endpoint. The datum pressure was **2603.8 psia** at the end of cycling. Its 2500 psia
 crossing stayed in the historical monthly bracket: **2523.7 psia at 3743.8125 d** and
@@ -460,12 +469,83 @@ and report 124 (3774.25 d) is below 2500 psia. So #96's option 3 (keep the
 fixed train and restrict the case to the high-pressure window) is admissible for the fixed-recycle
 variant only if the case stops at report 123, 3743.8125 d, the last report verified above the
 switch pressure. That drops almost all of the five-year blowdown and the published endpoint.
-Running the blowdown needs option 1 or 2. Option 2 now exists in the engine ([Separator switch
-(#96)](#separator-switch-96)); the payload has to declare it.
+Running the blowdown needs option 1 or 2. Option 2 exists in the engine ([Separator switch
+(#96)](#separator-switch-96)), and the payload declares it (#186); the next section records the
+replay.
 
 This window was never a waiver for published Case 1: with produced-gas recycling (#97) the injected
 composition, and with it the pressure path, differ. The pressure trigger removes the need for one,
 because it switches wherever the path crosses.
+
+### With the separator switch (#186)
+
+The payload now declares the published switch. Recorded on `cb3d58f7`, release, one core, AMD
+EPYC 3251, with the frontend and compositional gates and the control replay below running on the
+box at the same time:
+
+```bash
+SPE3_REPLAY_OUT=spe3-replay.json SPE3_SEED_OUT=spe3-seed.json \
+  cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_full_horizon_replay -- --ignored --nocapture
+```
+
+The run reaches **5478.75 d** (all 180 reports) without a step failure: 184 accepted steps, 4
+failed attempts and 1,293 Newton iterations in accepted attempts. The worst relative component
+balance is `6.382615718551929e-11`. Wall time is 2,104 s against 1,644 s for the control below; the
+gap is mostly year 1 (792 s against 418 s), when the box was busiest, so read the Wall column as an
+order of magnitude. Neither well ran at its BHP limit on any accepted step.
+
+**The switch fired at 3774.25 d**, report 124, the fourth month of blowdown. The record's
+`separator_switched_at_days` is the engine's latch time. The replay's own datum pressure, computed
+from the payload and not from the engine, first falls below 2500 psia on the same accepted state
+(2497.34 psia; report 123 at 3743.8125 d was 2523.69 psia), and the regression now requires the
+two to be equal. Report 124 was one accepted step, so the switch lands on the report boundary, and
+that step's rates are still metered on the 815 psia train.
+
+| Year | Day | Datum, PV (psia) | Average, PV (psia) | Separator gas (Mscf/d) | Condensate (STB/d) | Injector BHP (psia) | Two-phase cells | Steps | Failed | Newton | Wall (s) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 365.25 | 3410.9 | 3396.8 | 6200 | 672 | 3425.5 | 299 | 12 | 0 | 65 | 792 |
+| 2 | 730.50 | 3302.3 | 3288.2 | 6200 | 616 | 3317.0 | 290 | 12 | 0 | 94 | 186 |
+| 3 | 1095.75 | 3201.2 | 3187.1 | 6200 | 567 | 3215.9 | 280 | 13 | 1 | 106 | 140 |
+| 4 | 1461.00 | 3105.9 | 3091.8 | 6200 | 517 | 3120.5 | 272 | 13 | 1 | 111 | 187 |
+| 5 | 1826.25 | 3015.1 | 3001.1 | 6200 | 458 | 3029.9 | 266 | 12 | 0 | 103 | 122 |
+| 6 | 2191.50 | 2928.1 | 2914.0 | 6200 | 399 | 2942.9 | 261 | 13 | 1 | 101 | 119 |
+| 7 | 2556.75 | 2843.9 | 2829.8 | 6200 | 343 | 2858.9 | 257 | 12 | 0 | 97 | 88 |
+| 8 | 2922.00 | 2762.1 | 2748.0 | 6200 | 291 | 2777.3 | 253 | 12 | 0 | 96 | 81 |
+| 9 | 3287.25 | 2682.2 | 2668.1 | 6200 | 248 | 2697.7 | 253 | 12 | 0 | 99 | 77 |
+| 10 | 3652.50 | 2603.8 | 2589.7 | 6200 | 216 | shut | 251 | 13 | 1 | 101 | 89 |
+| 11 | 4017.75 | 2292.2 | 2278.1 | 6200 | 174 | shut | 253 | 12 | 0 | 73 | 60 |
+| 12 | 4383.00 | 1998.2 | 1984.1 | 6200 | 140 | shut | 253 | 12 | 0 | 67 | 51 |
+| 13 | 4748.25 | 1714.5 | 1700.4 | 6200 | 114 | shut | 256 | 12 | 0 | 60 | 42 |
+| 14 | 5113.50 | 1435.2 | 1421.1 | 6200 | 95 | shut | 286 | 12 | 0 | 60 | 37 |
+| 15 | 5478.75 | 1155.4 | 1141.3 | 6200 | 82 | shut | 293 | 12 | 0 | 60 | 33 |
+
+Columns as in the tables above, at each year's last report, from the `cb3d58f7` record. Average
+reservoir pressure ends at **1141.3 psia**, so 15 years still come before the 1,000 psia endpoint.
+The producer holds its 6200 Mscf/d target throughout; its lowest BHP is 1093.5 psia, far from the
+500 psia limit. Cumulatives at 15 years: 33.97 Bscf of separator gas and 1.901 MMSTB of
+condensate produced, 17.17 Bscf injected, 319 STB of water produced.
+
+**What the switch changes.** A control replay on the same commit with the switch removed from
+`case.json` (schema `/2`, a scratch worktree, not committed) reproduces the `a5fdc646` fixed-train
+record exactly: 184 steps, 4 failed attempts, 1,294 Newton, worst balance
+`6.384051631036567e-11`, the crossing at 3774.25 d. The comparison artifact is the control's
+`SPE3_REPLAY_OUT` record, not its test result. The control reaches all 180 reports and writes the
+record, then **exits 101 by design**: the replay's last assertion requires the engine's switch
+time to equal the datum crossing, and with the switch removed the engine reports none
+(`left: None`, `right: Some(3774.25)`). Any other failure, such as a step failure or a reached day
+short of 5478.75 d, would be a real one. Against that control:
+
+- **Through report 124 the two runs are identical**: every recorded field except wall time agrees
+  to the last bit, as the latch requires. Report 125 is the first that differs.
+- **Condensate falls on the 315 psia train**: 197.0 against 199.9 STB/d at report 125 (−1.5 %),
+  growing to 81.7 against 85.6 STB/d at 15 years (−4.5 %). Cumulative condensate is 1.9015 against
+  1.9074 MMSTB (−0.31 %).
+- **Pressure moves very little**: the datum pressure at 15 years is 1155.40 against 1154.64 psia
+  (+0.76 psi, +0.05 bar), with the separator-gas target the same on both trains. Steps and failed attempts are unchanged; Newton iterations differ by one.
+
+These are the engine's own numbers on both trains. The separator flash on each train is verified
+against the independent Julia flash; the reservoir run with the switch has no independent
+reference yet (the 3-D JutulDarcy run #52 needs).
 
 ### Reproducers
 

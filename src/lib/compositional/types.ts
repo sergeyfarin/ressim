@@ -20,13 +20,22 @@ export const COMPOSITIONAL_CASE_SCHEMA = 'ressim-compositional-case/1';
  * ignoring its events and running a different physical case.
  */
 export const COMPOSITIONAL_SCHEDULE_CASE_SCHEMA = 'ressim-compositional-case/2';
+/**
+ * The case schema for a payload that carries a `separator_switch` (#96), with or without a
+ * schedule. Must match `api::SEPARATOR_SWITCH_CASE_SCHEMA`.
+ *
+ * The same guard as `/2`: a build without separator switches refuses the payload rather than
+ * metering the whole run through the fluid's initial train.
+ */
+export const COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA = 'ressim-compositional-case/3';
 /** The only checkpoint schema this build accepts. Must match `api::CHECKPOINT_SCHEMA`. */
 export const COMPOSITIONAL_CHECKPOINT_SCHEMA = 'ressim-compositional-checkpoint/1';
 
-/** The case schema discriminator: unscheduled `/1`, scheduled `/2`. */
+/** The case schema discriminator: unscheduled `/1`, scheduled `/2`, separator switch `/3`. */
 export type CompositionalCaseSchema =
   | typeof COMPOSITIONAL_CASE_SCHEMA
-  | typeof COMPOSITIONAL_SCHEDULE_CASE_SCHEMA;
+  | typeof COMPOSITIONAL_SCHEDULE_CASE_SCHEMA
+  | typeof COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA;
 
 /**
  * The fluid, chosen by name.
@@ -195,6 +204,40 @@ export type CompositionalWellConfig = CompositionalWellControl & {
   inject_water?: boolean;
 };
 
+/** One separator stage upstream of the stock tank. */
+export interface CompositionalSeparatorStageConfig {
+  pressure_bar: number;
+  temperature_k: number;
+}
+
+/**
+ * A one-way change of separator train when the datum pressure first falls below a limit (#96).
+ *
+ * Datum pressure is each cell's pressure referred to `datum_depth_m` with
+ * `datum_gradient_bar_per_m`, weighted by the static pore volumes, so the case needs a
+ * `grid.box_grid`. The engine checks the rule on every accepted state; the step that crosses keeps
+ * the train it ran with, and the switch is never undone. `docs/SPE3_VALIDATION.md` §"Separator
+ * switch (#96)" has the contract.
+ */
+export interface CompositionalSeparatorSwitchConfig {
+  /** Datum depth [m], positive downward, in the frame of `box_grid.top_depth_m`. */
+  datum_depth_m: number;
+  /** The gradient that refers each cell's pressure to the datum [bar/m]. */
+  datum_gradient_bar_per_m: number;
+  /** The train switches at the first accepted state whose datum pressure is below this [bar]. */
+  below_datum_pressure_bar: number;
+  /**
+   * The new train's stages above the stock tank, highest pressure first. The stock tank is the
+   * fluid's own surface conditions, which the engine appends.
+   */
+  stages: CompositionalSeparatorStageConfig[];
+}
+
+/** A checkpoint's record of a separator switch: still pending, or applied at a time. */
+export type CompositionalSeparatorSwitchRecord =
+  | { state: 'pending' }
+  | { state: 'switched'; at_days: number };
+
 /** A complete case, as it crosses the worker and WASM boundaries. */
 export interface CompositionalCaseConfig {
   schema: CompositionalCaseSchema;
@@ -219,6 +262,11 @@ export interface CompositionalCaseConfig {
   initial_pressure_gradient_bar_per_m?: number;
   /** The immiscible water phase. Absent means no water; present requires `stone-ii` relperm. */
   water?: CompositionalWaterConfig;
+  /**
+   * A one-way separator-train change on a datum-pressure limit (#96). Absent means the fluid's
+   * own train for the whole run. Present requires schema `/3`.
+   */
+  separator_switch?: CompositionalSeparatorSwitchConfig;
 }
 
 /** What validation found that is admissible but worth acting on. */
@@ -369,6 +417,11 @@ export interface CompositionalCheckpoint {
   cumulative_well_surface_volumes?: CompositionalWellSurfaceVolumes[];
   /** Gross separator production [m³], one per well. Absent means unreported. */
   cumulative_well_surface_production_volumes?: CompositionalWellSurfaceVolumes[];
+  /**
+   * Whether the case's separator switch has applied (#96). Present exactly when the config
+   * declares one; restore never infers it from the pressure.
+   */
+  separator_switch?: CompositionalSeparatorSwitchRecord;
 }
 
 /** Turn an engine rejection into something a person can act on, without implementation jargon. */

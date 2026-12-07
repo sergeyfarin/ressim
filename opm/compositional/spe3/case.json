@@ -1,5 +1,5 @@
 {
-  "schema": "ressim-compositional-case/2",
+  "schema": "ressim-compositional-case/3",
   "fluid": "pinned-spe3",
   "grid": {
     "cells": 324,
@@ -394,5 +394,20 @@
     "initial_saturation": 0.16
   },
   "gravity_enabled": true,
-  "initial_pressure_gradient_bar_per_m": 0.030348685
+  "initial_pressure_gradient_bar_per_m": 0.030348685,
+  "separator_switch": {
+    "datum_depth_m": 2286,
+    "datum_gradient_bar_per_m": 0.030348685,
+    "below_datum_pressure_bar": 172.369,
+    "stages": [
+      {
+        "pressure_bar": 21.7184854734792,
+        "temperature_k": 299.8166666666667
+      },
+      {
+        "pressure_bar": 4.4815922405592,
+        "temperature_k": 299.8166666666667
+      }
+    ]
+  }
 }
