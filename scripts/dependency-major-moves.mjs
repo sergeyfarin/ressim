@@ -271,9 +271,15 @@ function cargoGraph(text) {
             const major = resolved && majorOf(resolved);
             if (major) addTo(entry.deps, name, major);
             else unparsed.add(`${name}: ${resolved ?? '(no version)'}`);
+            // An entry that names no package in the lockfile (a missing version or a source no
+            // package has) keeps its edge under the id it asked for, so the `not compared`
+            // check below reports it instead of the edge vanishing.
             const candidates = byNameVersion.get(`${name} ${resolved}`) ?? [];
-            const target = candidates.find((c) => !source || c.source === source) ?? candidates[0];
-            if (target) entry.targets.push([name, idOf(target)]);
+            const target = candidates.find((c) => !source || c.source === source);
+            entry.targets.push([
+                name,
+                target ? idOf(target) : `${name}@${resolved ?? '(no version)'}${source ? ` (${source})` : ''}`,
+            ]);
         }
     }
     return { inventory, dependents, roots, unparsed };

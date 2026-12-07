@@ -397,6 +397,18 @@ describe('Cargo.lock', () => {
         expect(lines).toEqual(['new-cargo: lib 1 -> 2', 'new-cargo: app@0.1.0 needs lib 1 -> 2']);
     });
 
+    it('prints a dependency entry that names no package in the lockfile', () => {
+        const registry = 'registry+https://github.com/rust-lang/crates.io-index';
+        const lock = (dep: string) =>
+            cargoLock([{ name: 'app', version: '1.0.0', deps: [dep] }, { name: 'lib', version: '2.0.0' }]);
+        expect(run('cargo', lock('lib 2.0.0'), lock('lib 2.1.0')).lines).toEqual([
+            'new-cargo: not compared: no lockfile entry (new): app@1.0.0 > lib -> lib@2.1.0',
+        ]);
+        expect(run('cargo', lock('lib 2.0.0'), lock(`lib 2.0.0 (${registry})`)).lines).toEqual([
+            `new-cargo: not compared: no lockfile entry (new): app@1.0.0 > lib -> lib@2.0.0 (${registry})`,
+        ]);
+    });
+
     it('reports a workspace crate that switches to another installed version of a dependency', () => {
         const registry = 'registry+https://github.com/rust-lang/crates.io-index';
         const lock = (wrapper: string) =>
