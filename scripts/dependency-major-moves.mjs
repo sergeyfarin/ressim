@@ -6,20 +6,28 @@
  * `pnpm outdated` never shows (chart.js 4.6.2 moved @kurkle/color from 0.3 to 0.6). A `0.x`
  * version counts its minor and a `0.0.x` version its patch, as semver ranges do.
  *
- * Three kinds of line are printed:
- *   - `<lockfile>: <name> <old majors> -> <new majors>`: the set of majors installed changed. A
+ * Every line starts with the lockfile. The kinds:
+ *   - `<name> <old majors> -> <new majors>`: the majors a package is installed at changed. A
  *     package that was only added or removed shows here.
- *   - `<lockfile>: <dependent> needs <name> <old> -> <new>`: one dependent resolves a dependency
- *     to a different major. This catches a caller that moves from 1.x to 2.x while other callers
- *     keep both majors installed, which leaves the package set unchanged.
- *   - the same, ending `(ambiguous ...)`: several versions of a dependent on one major line were
- *     replaced at once and their dependency resolves to more than one major, so which version
- *     moved cannot be told. Check those by hand.
- * A dependent is matched by its exact lockfile identity first (pnpm snapshot key with its peer
- * suffix; Cargo name, version and source), so one version's move is never hidden by another
- * version's. A dependent whose exact identity changed (it was itself bumped) is matched by name
- * and major line. No output means no major moved. A lockfile that cannot be read is an error
- * (non-zero exit), never "no moves".
+ *   - `<dependent> needs <name> <old> -> <new>`: one dependent resolves a dependency to a
+ *     different major. This catches a caller that moves from 1.x to 2.x while other callers keep
+ *     both majors installed, which leaves the package list unchanged. A dependent is matched by
+ *     its exact identity first (pnpm snapshot key with its peer suffix; Cargo name, version and
+ *     source), so one version's move is never hidden by another's. One that was itself bumped is
+ *     matched by name and major line.
+ *   - `<root> reaches <dependent> needs <name> <old> -> <new>`: what one workspace root (a pnpm
+ *     importer, a Cargo crate without a source) can reach changed major. A root that moves from
+ *     wrapper 1.0 to 1.1, both already installed for other callers, gets whatever 1.1 depends on.
+ *   - `<dependent> switches <name> <old> -> <new>, so ...`: a dependent now resolves a name to a
+ *     different installed version that reaches different majors, though both versions stay
+ *     installed and reachable. Printed only for moves no line above reports.
+ *   - any of these ending `(ambiguous ...)`: several versions of one dependent line resolve a
+ *     dependency to more than one major on both sides, and the versions behind them changed, so
+ *     majors alone cannot say whether one moved. Check those by hand.
+ *
+ * No output means: every package is installed at the same majors, every dependent resolves each
+ * dependency to the same majors, and no root reaches or switches to anything at a different
+ * major. A lockfile that cannot be read is an error (non-zero exit), never "no moves".
  *
  * Run: node scripts/dependency-major-moves.mjs --base <git-ref>
  *      node scripts/dependency-major-moves.mjs --pnpm <old> <new> [--cargo <old> <new>]
@@ -56,6 +64,17 @@ function majorOfValue(value) {
     return majorOf(at > 0 ? v.slice(at + 1) : v);
 }
 
+/** The snapshot (or, for `link:`, the importer) a pnpm dependency value resolves to. */
+function pnpmTarget(name, value, importerPath) {
+    const v = unquote(value);
+    if (v.startsWith('link:')) {
+        return importerPath === null ? null : `importer ${path.posix.normalize(path.posix.join(importerPath, v.slice(5)))}`;
+    }
+    const bare = v.replace(/^npm:/, '');
+    // An alias (`real@1.2.3`) names its package; a peer suffix `(...@...)` does not count.
+    return bare.replace(/\(.*$/, '').lastIndexOf('@') > 0 ? bare : `${name}@${bare}`;
+}
+
 function addTo(map, key, value) {
     if (!map.has(key)) map.set(key, new Set());
     map.get(key).add(value);
@@ -66,20 +85,43 @@ function addTo(map, key, value) {
  * -> { group: "<name>@<major>", deps: dependency name -> majors it resolves to }).
  */
 function newDependent(dependents, id, group) {
-    const entry = { group, deps: new Map() };
+    const entry = { group, deps: new Map(), targets: [] };
     dependents.set(id, entry);
     return entry;
 }
 
-/** Reads a pnpm v9 lockfile: `packages:` for the inventory, `importers:` and `snapshots:` for dependents. */
+/**
+ * Reads a pnpm v9 lockfile: `packages:` for the inventory, `importers:` and `snapshots:` for
+ * dependents. pnpm 12 writes the package manager's own lockfile as an earlier YAML document in
+ * the same file; its ids are prefixed with its document number so its importer `.` is not merged
+ * with the project's.
+ */
 function pnpmGraph(text) {
     const inventory = new Map();
     const dependents = new Map();
+    const roots = [];
     let section = '';
     let current = null;
+    let importerPath = null;
     let pendingDep = null;
-    for (const line of text.split('\n')) {
+    let inDepGroup = false;
+    const lines = text.split('\n');
+    const lastDocument = lines.filter((l) => l === '---').length - 1;
+    let document = lines[0] === '---' ? -1 : 0;
+    let prefix = '';
+    const link = (name, value) => {
+        const target = pnpmTarget(name, value, importerPath);
+        if (target) current.targets.push([name, prefix + target]);
+    };
+    for (const line of lines) {
         if (!line.trim()) continue;
+        if (line === '---') {
+            document += 1;
+            prefix = document < lastDocument ? `[document ${document + 1}] ` : '';
+            section = '';
+            current = null;
+            continue;
+        }
         if (!line.startsWith(' ')) {
             section = line.trim();
             current = null;
@@ -96,13 +138,23 @@ function pnpmGraph(text) {
                 const major = k && majorOf(k.version);
                 if (major) addTo(inventory, k.name, major);
             } else if (section === 'snapshots:' && k) {
-                current = newDependent(dependents, key, `${k.name}@${majorOf(k.version) ?? k.version}`);
+                importerPath = null;
+                current = newDependent(dependents, prefix + key, `${k.name}@${majorOf(k.version) ?? k.version}`);
             } else if (section === 'importers:') {
-                current = newDependent(dependents, `importer ${key}`, `importer ${key}`);
+                importerPath = key;
+                current = newDependent(dependents, `${prefix}importer ${key}`, `${prefix}importer ${key}`);
+                roots.push(`${prefix}importer ${key}`);
             }
             continue;
         }
         if (!current) continue;
+        if (indent === 4) {
+            // Not `transitivePeerDependencies:` (a list of names) or `resolution:` and the like.
+            inDepGroup = /^(dependencies|devDependencies|optionalDependencies|packageManagerDependencies):$/.test(body);
+            pendingDep = null;
+            continue;
+        }
+        if (!inDepGroup) continue;
         if (indent === 6) {
             const colon = body.startsWith("'") ? body.indexOf("':") + 1 : body.indexOf(':');
             const name = unquote(body.slice(0, colon));
@@ -111,16 +163,18 @@ function pnpmGraph(text) {
             if (value) {
                 const major = majorOfValue(value);
                 if (major) addTo(current.deps, name, major);
+                link(name, value);
             } else if (section === 'importers:') {
                 pendingDep = name;
             }
         } else if (indent === 8 && pendingDep && body.startsWith('version:')) {
             const major = majorOfValue(body.slice('version:'.length));
             if (major) addTo(current.deps, pendingDep, major);
+            link(pendingDep, body.slice('version:'.length));
             pendingDep = null;
         }
     }
-    return { inventory, dependents };
+    return { inventory, dependents, roots };
 }
 
 /**
@@ -164,18 +218,33 @@ function cargoGraph(text) {
     for (const [name, list] of versions) {
         inventory.set(name, new Set(list.map(majorOf).filter(Boolean)));
     }
-    const dependents = new Map();
+    const idOf = (p) => `${p.name}@${p.version}${p.source ? ` (${p.source})` : ''}`;
+    const byNameVersion = new Map();
     for (const p of packages) {
-        const id = `${p.name}@${p.version}${p.source ? ` (${p.source})` : ''}`;
+        const key = `${p.name} ${p.version}`;
+        if (!byNameVersion.has(key)) byNameVersion.set(key, []);
+        byNameVersion.get(key).push(p);
+    }
+    const dependents = new Map();
+    const roots = [];
+    for (const p of packages) {
+        const id = idOf(p);
         const entry = newDependent(dependents, id, `${p.name}@${majorOf(p.version) ?? p.version}`);
+        if (!p.source) roots.push(id);
         for (const dep of p.deps) {
-            const [name, version] = dep.split(' ');
+            // "name", "name version" or "name version (source)"
+            const m = /^(\S+)(?: (\S+))?(?: \((.*)\))?$/.exec(dep);
+            if (!m) continue;
+            const [, name, version, source] = m;
             const resolved = version ?? (versions.get(name) ?? [])[0];
             const major = resolved && majorOf(resolved);
             if (major) addTo(entry.deps, name, major);
+            const candidates = byNameVersion.get(`${name} ${resolved}`) ?? [];
+            const target = candidates.find((c) => !source || c.source === source) ?? candidates[0];
+            if (target) entry.targets.push([name, idOf(target)]);
         }
     }
-    return { inventory, dependents };
+    return { inventory, dependents, roots };
 }
 
 const fmt = (set) => (set && set.size ? [...set].sort().join(',') : '(none)');
@@ -187,9 +256,44 @@ function unionDeps(entries) {
     return out;
 }
 
+/** Exact dependents a dependent resolves each name to. */
+function targetsByName(entry) {
+    const out = new Map();
+    for (const [name, t] of entry.targets) addTo(out, name, t);
+    return out;
+}
+
+/**
+ * Over every dependent one root can reach: `<dependent line> needs <name>` -> majors, and the
+ * same key -> the exact dependents behind it.
+ */
+function reach(graph, root) {
+    const out = new Map();
+    const via = new Map();
+    const seen = new Set([root]);
+    const stack = [root];
+    while (stack.length) {
+        const id = stack.pop();
+        const entry = graph.dependents.get(id);
+        if (!entry) continue;
+        for (const [dep, majors] of entry.deps) {
+            for (const m of majors) addTo(out, `${entry.group} needs ${dep}`, m);
+            addTo(via, `${entry.group} needs ${dep}`, id);
+        }
+        for (const [, t] of entry.targets) {
+            if (!seen.has(t)) {
+                seen.add(t);
+                stack.push(t);
+            }
+        }
+    }
+    return { majors: out, via };
+}
+
 /** Lines describing every major move between two graphs of the same lockfile. */
 function majorMoves(label, before, after) {
     const out = [];
+    const reported = new Set();
     const names = new Set([...before.inventory.keys(), ...after.inventory.keys()]);
     for (const name of [...names].sort()) {
         const a = before.inventory.get(name);
@@ -203,7 +307,10 @@ function majorMoves(label, before, after) {
         if (other) {
             for (const [dep, a] of entry.deps) {
                 const b = other.deps.get(dep);
-                if (b && fmt(a) !== fmt(b)) out.push(`${label}: ${id} needs ${dep} ${fmt(a)} -> ${fmt(b)}`);
+                if (b && fmt(a) !== fmt(b)) {
+                    out.push(`${label}: ${id} needs ${dep} ${fmt(a)} -> ${fmt(b)}`);
+                    reported.add(`${entry.group} needs ${dep}`);
+                }
             }
         } else {
             if (!groups.has(entry.group)) groups.set(entry.group, { old: [], new: [] });
@@ -228,11 +335,58 @@ function majorMoves(label, before, after) {
             if (!after) continue;
             if (fmt(before) !== fmt(after)) {
                 out.push(`${label}: ${group} needs ${dep} ${fmt(before)} -> ${fmt(after)}`);
+                reported.add(`${group} needs ${dep}`);
             } else if (ambiguous && before.size > 1) {
                 out.push(
                     `${label}: ${group} needs ${dep} ${fmt(before)} -> ${fmt(after)} ` +
                         `(ambiguous: ${old.length} versions replaced by ${added.length}; check by hand)`,
                 );
+            }
+        }
+    }
+    // What each workspace root reaches. Its own direct dependencies are compared above.
+    for (const root of [...before.roots].sort()) {
+        if (!after.roots.includes(root)) continue;
+        const a = reach(before, root);
+        const b = reach(after, root);
+        const own = `${before.dependents.get(root)?.group} needs `;
+        for (const key of [...a.majors.keys()].sort()) {
+            if (key.startsWith(own) || !b.majors.has(key)) continue;
+            const from = fmt(a.majors.get(key));
+            const to = fmt(b.majors.get(key));
+            if (from !== to) {
+                out.push(`${label}: ${root} reaches ${key} ${from} -> ${to}`);
+                reported.add(key);
+            } else if (a.majors.get(key).size > 1 && fmt(a.via.get(key)) !== fmt(b.via.get(key))) {
+                // Both majors before and after, through different versions: which one moved
+                // cannot be told from majors alone.
+                out.push(
+                    `${label}: ${root} reaches ${key} ${from} -> ${to} ` +
+                        `(ambiguous: other versions of the dependent; check by hand)`,
+                );
+                reported.add(key);
+            }
+        }
+    }
+    // A dependent on both sides that now resolves a name to a different existing version: what
+    // the old and the new version reach. This catches a root that swaps which installed version
+    // it uses while every version stays reachable. Keys reported above are not repeated.
+    for (const [id, entry] of [...before.dependents].sort(([x], [y]) => (x < y ? -1 : 1))) {
+        const other = after.dependents.get(id);
+        if (!other) continue;
+        const was = targetsByName(entry);
+        const now = targetsByName(other);
+        for (const [name, oldTargets] of [...was].sort(([x], [y]) => (x < y ? -1 : 1))) {
+            const newTargets = now.get(name);
+            if (!newTargets || oldTargets.size !== 1 || newTargets.size !== 1) continue;
+            const [from] = oldTargets;
+            const [to] = newTargets;
+            if (from === to) continue;
+            const a = reach(before, from).majors;
+            const b = reach(after, to).majors;
+            for (const key of [...a.keys()].sort()) {
+                if (reported.has(key) || !b.has(key) || fmt(a.get(key)) === fmt(b.get(key))) continue;
+                out.push(`${label}: ${id} switches ${name} ${from} -> ${to}, so ${key} ${fmt(a.get(key))} -> ${fmt(b.get(key))}`);
             }
         }
     }

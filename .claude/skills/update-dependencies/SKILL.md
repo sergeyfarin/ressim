@@ -134,11 +134,16 @@ exists, labelled `blocked` with the prerequisite named).
   )
   ```
 
-  It compares the majors each package is installed at and the major each dependent resolves
-  to. The second comparison catches a caller that moves to a new major while other callers
-  keep both majors installed, which leaves the package list unchanged. A line ending
-  `(ambiguous …)` means several versions of one dependent were replaced at once and the lockfile
-  cannot say which one moved. Check it by hand with `pnpm why -r <name>`.
+  Equal package lists do not mean nothing moved. A caller can move to a new major while others
+  keep both majors installed. A workspace root can also switch to another version that is
+  already installed and brings a different major. So the script compares four things: the
+  majors each package is installed at, the major each dependent resolves to, what each
+  workspace root reaches, and what a changed resolution reaches. Its header lists every kind of
+  line it prints.
+
+  The output is a first pass. It says what moved, not whether that matters: read the notes for
+  each move, as for a direct bump. A line ending `(ambiguous …)` is one the lockfile cannot
+  settle. Check it by hand with `pnpm why -r <name>` on both sides before calling it no move.
 
 What may be said in public about an alert depends on whether the vulnerability is already
 public. `SECURITY.md` governs: nothing unpublished is disclosed before a fix.

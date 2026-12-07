@@ -168,6 +168,88 @@ describe('pnpm-lock.yaml', () => {
             'new-pnpm: wrapper@1 needs color 1,2 -> 1,2 (ambiguous: 2 versions replaced by 2; check by hand)',
         ]);
     });
+
+    /** Root `.` depends on `wrapper` (and `w2`, an alias of wrapper); `tools` keeps every wrapper installed. */
+    function rootLock(rootDeps: Record<string, string>, toolsDeps: Record<string, string>) {
+        const importer = (deps: Record<string, string>) =>
+            Object.entries(deps).flatMap(([n, v]) => [`      ${n}:`, `        specifier: '*'`, `        version: ${v}`]);
+        return [
+            "lockfileVersion: '9.0'", '', 'importers:', '',
+            '  .:', '    dependencies:', ...importer(rootDeps), '',
+            '  tools:', '    dependencies:', ...importer(toolsDeps), '',
+            'packages:', '',
+            ...['wrapper@1.0.0', 'wrapper@1.1.0', 'wrapper@1.2.0', 'color@1.0.0', 'color@2.0.0'].flatMap((k) => [
+                `  ${k}:`, '    resolution: {}', '',
+            ]),
+            'snapshots:', '',
+            '  wrapper@1.0.0:', '    dependencies:', '      color: 1.0.0', '',
+            '  wrapper@1.1.0:', '    dependencies:', '      color: 2.0.0', '',
+            '  wrapper@1.2.0:', '    dependencies:', '      color: 2.0.0', '',
+            '  color@1.0.0: {}', '', '  color@2.0.0: {}', '',
+        ].join('\n');
+    }
+
+    it('reports a root that switches to another installed version of a dependency', () => {
+        // The root moves from wrapper 1.0 to 1.1, both kept installed by `tools`: every package
+        // entry is unchanged, but the root now reaches color 2.
+        const tools = { a: 'wrapper@1.0.0', b: 'wrapper@1.1.0' };
+        const { status, lines } = run('pnpm', rootLock({ wrapper: '1.0.0' }, tools), rootLock({ wrapper: '1.1.0' }, tools));
+        expect(status).toBe(0);
+        expect(lines).toEqual(['new-pnpm: importer . reaches wrapper@1 needs color 1 -> 2']);
+    });
+
+    it('reports a root that swaps which installed version each of its names resolves to', () => {
+        // The same versions stay reachable from the root, so only the switch itself shows it.
+        const tools = { a: 'wrapper@1.0.0', b: 'wrapper@1.1.0' };
+        const { lines } = run(
+            'pnpm',
+            rootLock({ wrapper: '1.0.0', w2: 'wrapper@1.1.0' }, tools),
+            rootLock({ wrapper: '1.1.0', w2: 'wrapper@1.0.0' }, tools),
+        );
+        expect(lines).toEqual([
+            'new-pnpm: importer . switches w2 wrapper@1.1.0 -> wrapper@1.0.0, so wrapper@1 needs color 2 -> 1',
+            'new-pnpm: importer . switches wrapper wrapper@1.0.0 -> wrapper@1.1.0, so wrapper@1 needs color 1 -> 2',
+        ]);
+    });
+
+    it('flags a reached dependent line whose versions changed while it spans two majors', () => {
+        const tools = { a: 'wrapper@1.0.0', b: 'wrapper@1.1.0', c: 'wrapper@1.2.0' };
+        const { lines } = run(
+            'pnpm',
+            rootLock({ wrapper: '1.0.0', w2: 'wrapper@1.1.0' }, tools),
+            rootLock({ wrapper: '1.0.0', w2: 'wrapper@1.2.0' }, tools),
+        );
+        expect(lines).toEqual([
+            'new-pnpm: importer . reaches wrapper@1 needs color 1,2 -> 1,2 (ambiguous: other versions of the dependent; check by hand)',
+        ]);
+    });
+
+    it('keeps the package manager document of a pnpm 12 lockfile apart from the project', () => {
+        const lock = (svelte: string, devalue: string) =>
+            [
+                '---', "lockfileVersion: '9.0'", '', 'importers:', '',
+                '  .:', '    packageManagerDependencies:', '      pnpm:', '        specifier: 12.26.0', '        version: 12.26.0', '',
+                'packages:', '', '  pnpm@12.26.0:', '    resolution: {}', '',
+                'snapshots:', '', '  pnpm@12.26.0: {}', '',
+                '---', "lockfileVersion: '9.0'", '', 'importers:', '',
+                '  .:', '    devDependencies:', '      svelte:', `        specifier: ${svelte}`,
+                `        version: ${svelte}(@typescript-eslint/types@8.74.0)`, '',
+                'packages:', '', `  svelte@${svelte}:`, '    resolution: {}', '', `  devalue@${devalue}:`, '    resolution: {}', '',
+                'snapshots:', '',
+                `  svelte@${svelte}(@typescript-eslint/types@8.74.0):`,
+                '    dependencies:', `      devalue: ${devalue}`,
+                '    transitivePeerDependencies:', '      - supports-color', '',
+                `  devalue@${devalue}: {}`, '',
+            ].join('\n');
+        const { lines } = run('pnpm', lock('5.59.1', '5.9.4'), lock('5.60.2', '6.0.4'));
+        // The peer suffix carries an `@` and must still name the svelte snapshot, or the root
+        // would not reach devalue.
+        expect(lines).toEqual([
+            'new-pnpm: devalue 5 -> 6',
+            'new-pnpm: svelte@5 needs devalue 5 -> 6',
+            'new-pnpm: importer . reaches svelte@5 needs devalue 5 -> 6',
+        ]);
+    });
 });
 
 describe('Cargo.lock', () => {
@@ -208,6 +290,31 @@ describe('Cargo.lock', () => {
         const { status, lines } = run('cargo', lock('1.0.0'), lock('2.0.0'));
         expect(status).toBe(0);
         expect(lines).toEqual(['new-cargo: lib 1 -> 2', 'new-cargo: app@0.1.0 needs lib 1 -> 2']);
+    });
+
+    it('reports a workspace crate that switches to another installed version of a dependency', () => {
+        const registry = 'registry+https://github.com/rust-lang/crates.io-index';
+        const lock = (wrapper: string) =>
+            cargoLock([{ name: 'app', version: '0.1.0', deps: [`wrapper ${wrapper}`] }]) +
+            [
+                ['t1', '1.0.0', ['wrapper 1.0.0']],
+                ['t2', '1.0.0', ['wrapper 1.1.0']],
+                ['wrapper', '1.0.0', ['color 1.0.0']],
+                ['wrapper', '1.1.0', ['color 2.0.0']],
+                ['color', '1.0.0', []],
+                ['color', '2.0.0', []],
+            ]
+                .map(([name, version, deps]) =>
+                    [
+                        '[[package]]', `name = "${name}"`, `version = "${version}"`, `source = "${registry}"`,
+                        ...((deps as string[]).length ? ['dependencies = [', ...(deps as string[]).map((d) => ` "${d}",`), ']'] : []),
+                        '',
+                    ].join('\n'),
+                )
+                .join('\n');
+        const { status, lines } = run('cargo', lock('1.0.0'), lock('1.1.0'));
+        expect(status).toBe(0);
+        expect(lines).toEqual(['new-cargo: app@0.1.0 reaches wrapper@1 needs color 1 -> 2']);
     });
 });
 
