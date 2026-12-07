@@ -146,11 +146,11 @@ and C13's product integration is complete (#29). Next:
   between 3743.8125 d and 3774.25 d. The payload now follows the published separator rule through
   blowdown ([#96](https://github.com/sergeyfarin/ressim/issues/96),
   [#186](https://github.com/sergeyfarin/ressim/issues/186)): the train switches at 3774.25 d and
-  the replay still completes 15 years. Published
-  Case 1 needs the same datum-pressure evidence from the produced-gas recycle path. SPE3 then needs
-  [#97 — Produced-gas recycling](https://github.com/sergeyfarin/ressim/issues/97), or an owner
-  decision to offer the labelled modified fixed-recycle case first. After that come its own 3-D
-  JutulDarcy reference, #155's budget and #156's parity.
+  the replay still completes 15 years. The injector now recycles the producer's separator gas
+  ([#97](https://github.com/sergeyfarin/ressim/issues/97)), so the payload is no longer the
+  modified fixed-recycle case; the replay still completes 15 years, and the crossing moves one
+  report later, to 3804.6875 d. SPE3 next needs its own 3-D JutulDarcy reference, #155's budget
+  and #156's parity.
 
 ## 4b. Agent interface (after §1)
 
