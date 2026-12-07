@@ -751,8 +751,9 @@ fn comp_api_a_hydrostatic_box_column_is_stationary() {
 /// an absent one must not be read as compositional.
 #[test]
 fn comp_api_a_foreign_schema_is_refused() {
-    // `/3` is the separator-switch schema (#96); `/4` is the next version nobody has written yet.
-    for schema in ["", "ressim-compositional-case/4", "black-oil"] {
+    // `/3` is the separator switch (#96) and `/4` gas recycling (#97); `/5` is the next version
+    // nobody has written yet.
+    for schema in ["", "ressim-compositional-case/5", "black-oil"] {
         let mut config = valid_config();
         config.schema = schema.to_string();
         match CompositionalCase::new(config) {
@@ -762,6 +763,7 @@ fn comp_api_a_foreign_schema_is_refused() {
                     expected.contains(CASE_SCHEMA)
                         && expected.contains(SCHEDULE_CASE_SCHEMA)
                         && expected.contains(SEPARATOR_SWITCH_CASE_SCHEMA)
+                        && expected.contains(GAS_RECYCLE_CASE_SCHEMA)
                 );
             }
             other => panic!(
