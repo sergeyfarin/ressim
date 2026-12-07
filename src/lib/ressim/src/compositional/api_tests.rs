@@ -57,6 +57,7 @@ fn valid_config() -> CaseConfig {
         schedule: Vec::new(),
         gravity_enabled: false,
         initial_pressure_gradient_bar_per_m: None,
+        separator_switch: None,
         water: None,
     }
 }
@@ -749,13 +750,18 @@ fn comp_api_a_hydrostatic_box_column_is_stationary() {
 /// an absent one must not be read as compositional.
 #[test]
 fn comp_api_a_foreign_schema_is_refused() {
-    for schema in ["", "ressim-compositional-case/3", "black-oil"] {
+    // `/3` is the separator-switch schema (#96); `/4` is the next version nobody has written yet.
+    for schema in ["", "ressim-compositional-case/4", "black-oil"] {
         let mut config = valid_config();
         config.schema = schema.to_string();
         match CompositionalCase::new(config) {
             Err(ConfigError::UnsupportedSchema { found, expected }) => {
                 assert_eq!(found, schema);
-                assert!(expected.contains(CASE_SCHEMA) && expected.contains(SCHEDULE_CASE_SCHEMA));
+                assert!(
+                    expected.contains(CASE_SCHEMA)
+                        && expected.contains(SCHEDULE_CASE_SCHEMA)
+                        && expected.contains(SEPARATOR_SWITCH_CASE_SCHEMA)
+                );
             }
             other => panic!(
                 "schema {schema:?} was not refused: {other:?}",

@@ -69,6 +69,7 @@ fn wag_case() -> CaseConfig {
         schedule: Vec::new(),
         gravity_enabled: false,
         initial_pressure_gradient_bar_per_m: None,
+        separator_switch: None,
         water: Some(WaterConfig {
             reference_pressure_bar: 200.0,
             formation_volume_factor: 1.02,
