@@ -194,11 +194,13 @@ impl ReservoirSimulator {
     /// and the vertical draw is divided by ten, so `perm_z` lies in `[min_perm, max_perm] / 10`.
     ///
     /// **What a seed reproduces.** `StdRng` is not portable by rand's own definition: a later
-    /// rand release may change its algorithm, so a seeded field is fixed only for the rand and
-    /// chacha20 versions in `Cargo.lock`. With those, the stream was checked to match bit for bit
-    /// on native x86_64 and wasm32 (#152). `random_permeability_seeded_field_matches_pre_refactor_bits`
-    /// pins it, so a dependency update that moves it fails that test rather than silently moving
-    /// every seeded scenario.
+    /// rand release may change its algorithm, so a seeded field is fixed at most for the rand and
+    /// chacha20 versions in `Cargo.lock`. What has been checked is one fixture, the 36 values of
+    /// `random_permeability_seeded_field_matches_pre_refactor_bits` (3x2x2 cells, bounds
+    /// 37.5..=812.25 mD, seed 20261207): with rand 0.10.4 / chacha20 0.10.2 it matched bit for bit
+    /// on native x86_64 and, in standalone probes of the same loop, on wasm32-wasip1 and
+    /// wasm32-unknown-unknown under Node (#152). That test detects a change to those 36 values,
+    /// on the target it runs on (native); it is not a proof that every seed agrees across targets.
     ///
     /// This used to be two wasm-exported setters in `frontend.rs`, each with its own copy of the
     /// validation and the sampling loop. The policy is the engine's, so it lives here and both
