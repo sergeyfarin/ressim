@@ -189,10 +189,16 @@ impl ReservoirSimulator {
 
     /// Fill the permeability field with independent uniform draws in `[min_perm, max_perm]` mD.
     ///
-    /// `seed` selects the stream: `Some` draws from `StdRng::seed_from_u64(seed)`, so a seeded
-    /// field is the same on every target and every run; `None` draws from the thread RNG and is
-    /// not reproducible. Each cell takes three draws in the order x, y, z, and the vertical draw
-    /// is divided by ten, so `perm_z` lies in `[min_perm, max_perm] / 10`.
+    /// `seed` selects the stream: `Some` draws from `StdRng::seed_from_u64(seed)`, `None` from the
+    /// thread RNG, which is not reproducible. Each cell takes three draws in the order x, y, z,
+    /// and the vertical draw is divided by ten, so `perm_z` lies in `[min_perm, max_perm] / 10`.
+    ///
+    /// **What a seed reproduces.** `StdRng` is not portable by rand's own definition: a later
+    /// rand release may change its algorithm, so a seeded field is fixed only for the rand and
+    /// chacha20 versions in `Cargo.lock`. With those, the stream was checked to match bit for bit
+    /// on native x86_64 and wasm32 (#152). `random_permeability_seeded_field_matches_pre_refactor_bits`
+    /// pins it, so a dependency update that moves it fails that test rather than silently moving
+    /// every seeded scenario.
     ///
     /// This used to be two wasm-exported setters in `frontend.rs`, each with its own copy of the
     /// validation and the sampling loop. The policy is the engine's, so it lives here and both
