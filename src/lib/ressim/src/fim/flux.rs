@@ -406,6 +406,24 @@ mod tests {
         }
     }
 
+    /// The middle of the two-phase relperm-table segment that contains `target`.
+    ///
+    /// The two-phase FIM path interpolates Corey through `fim_corey_table_points`
+    /// equally spaced knots (#59), so `dk/dSw` jumps at every knot. A central
+    /// difference that straddles a knot averages the two segment slopes while AD
+    /// takes one, and the gate then fails on the fixture, not on the flux (#193:
+    /// `Sw = 0.15` is knot 16 of the 257-knot default). Snapping to a segment
+    /// midpoint keeps the probe inside one segment whatever the knot count.
+    fn mid_segment_sw(sim: &ReservoirSimulator, target: f64) -> f64 {
+        let points = sim.fim_corey_table_points;
+        if points < 2 {
+            return target;
+        }
+        let lo = sim.scal.s_wc;
+        let step = (1.0 - sim.scal.s_or - lo) / ((points - 1) as f64);
+        lo + (((target - lo) / step).floor() + 0.5) * step
+    }
+
     /// AD-vs-numerical gate for the TWO-PHASE flux path (`three_phase_mode =
     /// false`) -- every prior flux gate used a three-phase fixture; this is
     /// the untested branch relevant to `water-pressure`-style scenarios.
@@ -416,8 +434,11 @@ mod tests {
         let geom_t = 3.5_f64;
         let dt_days = 0.4_f64;
 
-        let i = input(310.0, 0.15, 0.0, HydrocarbonState::Saturated, 0.0);
-        let j = input(290.0, 0.12, 0.0, HydrocarbonState::Saturated, 0.0);
+        // Off the relperm-table knots; see `mid_segment_sw`.
+        let sw_i = mid_segment_sw(&sim, 0.15);
+        let sw_j = mid_segment_sw(&sim, 0.12);
+        let i = input(310.0, sw_i, 0.0, HydrocarbonState::Saturated, 0.0);
+        let j = input(290.0, sw_j, 0.0, HydrocarbonState::Saturated, 0.0);
 
         let (bii, bij, bji, bjj) = face_flux_jacobian_blocks(&sim, geom_t, dt_days, &i, &j);
         let mut analytic = vec![vec![0.0; 6]; 6];

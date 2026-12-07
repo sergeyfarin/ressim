@@ -53,6 +53,8 @@ working tree holds changes that are not yours, stop and ask. `<type>` is the com
   check), not "runs without crashing".
 - A new Rust test must be selected by a filter in `scripts/validate-solver-coverage.sh` or
   `scripts/validate-compositional.sh`, or it runs in no gate.
+  `bash scripts/validate-solver-coverage.sh coverage` (also the first step of `all`) fails when it
+  is not.
 
 ## 4. Look around — required, not optional
 

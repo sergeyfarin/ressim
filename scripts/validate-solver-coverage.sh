@@ -28,9 +28,20 @@ fi
 # silent-omission failure this check exists to prevent. Release-only replays in
 # this repository are `#[ignore]`d, so that is a reachable state, not a
 # hypothetical one.
+#
+# `check_gate_coverage` calls the bucket functions with `collecting=1` to read their filters
+# instead of running them, so the list it checks is the one the buckets actually run.
+collecting=0
+collected_filters=()
+
 run_test() {
     local filter="$1"
     local status=0
+
+    if [ "$collecting" -eq 1 ]; then
+        collected_filters+=("$filter")
+        return 0
+    fi
 
     cargo test --manifest-path "$manifest_path" "$filter" -- --nocapture 2>&1 | tee "$log_file" || status=$?
     if [ "$status" -ne 0 ]; then
@@ -95,6 +106,19 @@ run_shared() {
     # The setter and public-step API contracts, including the random-permeability fixture (#152).
     # Matched by none of the names above until then, apart from seven listed individually (~0.3 s).
     run_test tests::runtime_api::
+    # #193: shared-physics and API modules that no name above selected, so a test added to any
+    # of them is gated without being listed. One of the 272 tests that ran in no gate was failing
+    # (see `fim::flux::` below). `ad::tests::` also matches `fim::assembly_ad::tests::` and
+    # `fim::wells_ad::tests::`, which the FIM bucket selects too; the repeat costs ~0.1 s.
+    # All of these together run in well under a second.
+    run_test ad::tests::
+    run_test pvt::tests::
+    run_test relperm::
+    run_test mobility::
+    run_test tests::pvt_properties::
+    run_test tests::three_phase::
+    run_test tests::well_controls::
+    run_test tests::geometry_api::
 }
 
 run_fim() {
@@ -123,13 +147,18 @@ run_fim() {
     # `FIM-REPAIR-F7`: `fim::flow_resv::` was likewise ungated, which is how a stale 1x1x1
     # fixture sat failing in it. Same omission class as #13.
     run_test fim::flow_resv::
-    # `FIM-REPAIR-F5`: the lifecycle/rollback/conservation contracts, runnable as one named
-    # group. Covers acceptance-residual identity, rejected-attempt rollback and closed-system
-    # component conservation.
-    run_test fim_repair_
+    # `FIM-REPAIR-F5`: the lifecycle/rollback/conservation contracts — acceptance-residual
+    # identity, rejected-attempt rollback and closed-system component conservation. Still
+    # runnable by hand as the `fim_repair_` group; the gate selects the module instead (#193), so
+    # a lifecycle test without the prefix is gated too. The one `fim_repair_` test outside it,
+    # in `fim::newton::tests`, is selected by `fim::newton::` below.
+    run_test fim::tests::repair_lifecycle::
     run_test dep_pss_fim_closed_system_depletion_invariants_hold
     run_test dep_pss_fim_single_cell_local_newton_leaves_small_absolute_oil_residual
     run_test dep_pss_fim_single_cell_depletion_is_timestep_stable
+    # #193: the rest of the module, so a depletion test added later is gated without being
+    # listed. Repeats the three above (~2 s); the slow ones in it are `#[ignore]`d.
+    run_test fim::tests::depletion::
     # FIM-DIRECT-001 / FIM-BUBBLE-001 regressions. Their unit contracts live in `fim::properties`
     # and `fim::flash`, which, like the modules above, were in no bucket; the system tests share a
     # `does_not_fragment` suffix so a new one joins this gate by name.
@@ -137,6 +166,21 @@ run_fim() {
     run_test fim::flash::
     run_test does_not_fragment
     run_test physics_depletion_grid_convergence_fim
+    # #193: FIM unit-test modules that no filter above selected — 251 tests between them, in
+    # well under a second. `fim::flux::tests::flux_gate_two_phase_with_capillary` sat failing in
+    # them, unseen, because its fixture landed on a relperm-table knot. Same omission class as
+    # #13 and #40.
+    run_test fim::newton::
+    run_test fim::timestep::
+    run_test fim::assembly::
+    run_test fim::state::
+    run_test fim::wells_inner::
+    run_test fim::flux::
+    run_test fim::scaling::
+    run_test fim::layout::
+    run_test fim::numjac::
+    run_test fim::trace_sink::
+    run_test simulator_defaults_to_flexible_gmres_for_input_dependent_cpr
 }
 
 run_impes() {
@@ -150,7 +194,87 @@ run_impes() {
     run_test impes::tests::timestep::
 }
 
+# #193: every engine test that runs must be selected by some gate, or it can sit failing unseen
+# (#13, #40, and #193's 272 tests, one of them red). The gates are this script's buckets, the
+# compositional `thermo` bucket and the Buckley-Leverett step, which `pr-tests.yml` runs on every
+# pull request. `#[ignore]`d tests are the release gate's and are not checked here.
+check_gate_coverage() {
+    collecting=1
+    collected_filters=()
+    run_shared
+    run_fim
+    run_impes
+    collecting=0
+
+    local filters_file tests_file ignored_file
+    filters_file="$(mktemp)"
+    tests_file="$(mktemp)"
+    ignored_file="$(mktemp)"
+    printf '%s\n' "${collected_filters[@]}" > "$filters_file"
+    # The `thermo` bucket of validate-compositional.sh, the one CI runs: its
+    # `run_filter <filter> <minimum>` lines.
+    awk '/^run_thermo\(\) \{/ { on = 1; next } on && /^}/ { on = 0 }
+         on && $1 == "run_filter" && $3 ~ /^[0-9]+$/ { print $2 }' \
+        "$repo_root/scripts/validate-compositional.sh" >> "$filters_file"
+    echo benchmark_buckley >> "$filters_file"
+
+    # Both listings walk the test targets (unit tests, each integration test, doc tests) in the
+    # same order, and each target ends with its `N tests, M benchmarks` line. Each name is keyed
+    # by its target's position, `<target>\t<name>`, so an ignored test in one target cannot
+    # hide a running test of the same name in another. A `<target>\t` line with no name marks
+    # each target. The two listings must agree on those markers, or the keys do not line up.
+    local keyed='/^[0-9]+ tests?, [0-9]+ benchmarks?$/ { print ++t "\t"; next }
+        sub(/: test$/, "") { print t + 1 "\t" $0 }'
+    if ! cargo test --manifest-path "$manifest_path" -- --list 2>/dev/null |
+        awk "$keyed" | LC_ALL=C sort -u > "$tests_file" ||
+        ! cargo test --manifest-path "$manifest_path" -- --list --ignored 2>/dev/null |
+        awk "$keyed" | LC_ALL=C sort -u > "$ignored_file" ||
+        [ "$(grep -c $'\t$' "$tests_file")" -ne "$(grep -c $'\t$' "$ignored_file")" ]; then
+        rm -f "$filters_file" "$tests_file" "$ignored_file"
+        echo "FAIL: could not list the engine tests — the coverage check did not run." >&2
+        exit 1
+    fi
+
+    local running
+    # Still `<target>\t<name>`, so the same name in two targets stays two tests through the
+    # count and the report.
+    running="$(LC_ALL=C comm -23 "$tests_file" "$ignored_file" | awk -F '\t' '$2 != ""')"
+    rm -f "$tests_file" "$ignored_file"
+    local ungated
+    # `cargo test <filter>` selects by substring in every target, so a test is gated when any
+    # filter is a substring of its path. A name that is ungated in more than one target is
+    # reported once per target, numbered in `cargo test -- --list` order.
+    ungated="$(printf '%s\n' "$running" | awk -F '\t' '
+        NR == FNR { if ($0 != "") filters[++n] = $0; next }
+        $2 == "" { next }
+        { for (i = 1; i <= n; i++) if (index($2, filters[i])) next; target[++m] = $1; name[m] = $2; seen[$2]++ }
+        END {
+            for (k = 1; k <= m; k++)
+                print name[k] (seen[name[k]] > 1 ? " (test target " target[k] " of the listing)" : "")
+        }
+    ' "$filters_file" - | LC_ALL=C sort)"
+    local total
+    total="$(printf '%s\n' "$running" | grep -c .)" || total=0
+    rm -f "$filters_file"
+
+    if [ "$total" -eq 0 ]; then
+        echo "FAIL: listed no engine tests — the coverage check did not run." >&2
+        exit 1
+    fi
+    if [ -n "$ungated" ]; then
+        echo "FAIL: $(printf '%s\n' "$ungated" | wc -l) running engine test(s) match no gate filter:" >&2
+        printf '%s\n' "$ungated" | sed 's/^/  /' >&2
+        echo "      Add a filter for the module to a bucket here (black-oil) or to" >&2
+        echo "      validate-compositional.sh (compositional), or \`#[ignore]\` a release-only replay." >&2
+        exit 1
+    fi
+    echo "gate ok: all $total running engine tests are selected by a gate filter"
+}
+
 case "$bucket" in
+    coverage)
+        check_gate_coverage
+        ;;
     shared)
         run_shared
         ;;
@@ -161,12 +285,13 @@ case "$bucket" in
         run_impes
         ;;
     all)
+        check_gate_coverage
         run_shared
         run_fim
         run_impes
         ;;
     *)
-        echo "Usage: $0 {shared|fim|impes|all}" >&2
+        echo "Usage: $0 {shared|fim|impes|all|coverage}" >&2
         exit 2
         ;;
 esac
