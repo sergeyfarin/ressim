@@ -58,6 +58,7 @@ fn valid_config() -> CaseConfig {
         gravity_enabled: false,
         initial_pressure_gradient_bar_per_m: None,
         separator_switch: None,
+        gas_recycle: Vec::new(),
         water: None,
     }
 }

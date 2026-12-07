@@ -43,6 +43,7 @@ use super::wells::{
 use crate::fluid::flash::{PhaseState, flash};
 use crate::fluid::pinned;
 use crate::fluid::specification::{FluidSpecification, SurfaceConditions};
+use crate::fluid::transport::surface_separation;
 use crate::fluid::units::bar_to_pa;
 use crate::relperm::{SgofRow, SwofRow};
 
@@ -64,6 +65,20 @@ pub const SCHEDULE_CASE_SCHEMA: &str = "ressim-compositional-case/2";
 /// switches would ignore the field and meter the whole run through the initial train, a different
 /// produced-gas volume with no error. `/3` may also carry a schedule.
 pub const SEPARATOR_SWITCH_CASE_SCHEMA: &str = "ressim-compositional-case/3";
+/// The schema for a case that recycles produced gas ([`GasRecycleConfig`], #97).
+///
+/// The same guard again: a build without recycling would ignore `gas_recycle` and inject the
+/// seed composition for the whole run, a different case with no error. `/4` may also carry a
+/// schedule and a separator switch.
+pub const GAS_RECYCLE_CASE_SCHEMA: &str = "ressim-compositional-case/4";
+/// Every case schema this build reads, oldest first. Each adds one field an older build would
+/// silently ignore, and a case must use a schema at least as new as the newest field it carries.
+const CASE_SCHEMAS: [&str; 4] = [
+    CASE_SCHEMA,
+    SCHEDULE_CASE_SCHEMA,
+    SEPARATOR_SWITCH_CASE_SCHEMA,
+    GAS_RECYCLE_CASE_SCHEMA,
+];
 /// The only checkpoint envelope this build accepts.
 ///
 /// Additive optional fields do not bump this: serde defaults a missing field and ignores an
@@ -528,6 +543,37 @@ pub struct CaseConfig {
     /// [`SEPARATOR_SWITCH_CASE_SCHEMA`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub separator_switch: Option<SeparatorSwitchConfig>,
+    /// Injectors whose hydrocarbon stream follows a producer's separator gas (#97). Empty means
+    /// every injected stream is the one the wells and schedule prescribe. Requires
+    /// [`GAS_RECYCLE_CASE_SCHEMA`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gas_recycle: Vec<GasRecycleConfig>,
+}
+
+/// An injector re-injects a producer's separator gas (#97).
+///
+/// This is SPE3 Case 1's recycle (Kenyon–Behie): the injected gas is the combined separator
+/// vapour of the producing well, whose composition changes as the reservoir depletes. Only the
+/// **composition** follows the producer. The injector's control, including a surface gas rate, is
+/// whatever the well and schedule declare; nothing equates injection to production.
+///
+/// **When it updates.** After every accepted step, the injector's stream becomes the separator
+/// vapour of the source's accepted component stream for that step, separated on the train that
+/// step ran with, and normalised to mole fractions. The next step injects it. The composition
+/// therefore lags production by one accepted step; it is not an implicit unknown of the solve.
+/// Until the source has produced separator gas, the injector's own `injection_composition` is
+/// injected, so the injector must declare one: it is the recycle's seed. A step on which the
+/// source produces no separator gas (shut in, injecting, or crossflowing) keeps the last stream.
+///
+/// **Ending it.** A schedule event that changes the injector's `injection` ends the recycle for
+/// the rest of the run; the event's stream applies from then on. A control-only event, including
+/// a shut-in, does not.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GasRecycleConfig {
+    /// The injecting well, by id.
+    pub injector: String,
+    /// The producing well whose separator gas it injects, by id.
+    pub source: String,
 }
 
 /// One separator stage upstream of the stock tank.
@@ -607,31 +653,27 @@ impl CaseConfig {
     /// checked first, because every other message would be noise if the payload is from a
     /// different version.
     pub fn validate(&self) -> Result<CaseAdvisories, ConfigError> {
-        if ![
-            CASE_SCHEMA,
-            SCHEDULE_CASE_SCHEMA,
-            SEPARATOR_SWITCH_CASE_SCHEMA,
-        ]
-        .contains(&self.schema.as_str())
-        {
+        let Some(version) = CASE_SCHEMAS
+            .iter()
+            .position(|schema| *schema == self.schema)
+        else {
             return Err(ConfigError::UnsupportedSchema {
                 found: self.schema.clone(),
-                expected: format!(
-                    "{CASE_SCHEMA}, {SCHEDULE_CASE_SCHEMA} or {SEPARATOR_SWITCH_CASE_SCHEMA}"
-                ),
+                expected: CASE_SCHEMAS.join(", "),
             });
-        }
-        if !self.schedule.is_empty() && self.schema == CASE_SCHEMA {
-            return Err(ConfigError::UnsupportedSchema {
-                found: format!("{} (with a schedule)", self.schema),
-                expected: format!("{SCHEDULE_CASE_SCHEMA} or {SEPARATOR_SWITCH_CASE_SCHEMA}"),
-            });
-        }
-        if self.separator_switch.is_some() && self.schema != SEPARATOR_SWITCH_CASE_SCHEMA {
-            return Err(ConfigError::UnsupportedSchema {
-                found: format!("{} (with a separator switch)", self.schema),
-                expected: SEPARATOR_SWITCH_CASE_SCHEMA.to_string(),
-            });
+        };
+        // Each field needs a schema an older build would refuse, so it cannot silently drop it.
+        for (present, what, needs) in [
+            (!self.schedule.is_empty(), "a schedule", 1),
+            (self.separator_switch.is_some(), "a separator switch", 2),
+            (!self.gas_recycle.is_empty(), "gas recycling", 3),
+        ] {
+            if present && version < needs {
+                return Err(ConfigError::UnsupportedSchema {
+                    found: format!("{} (with {what})", self.schema),
+                    expected: CASE_SCHEMAS[needs..].join(" or "),
+                });
+            }
         }
 
         let n = self.fluid.component_count();
@@ -901,10 +943,57 @@ impl CaseConfig {
         if let Some(switch) = &self.separator_switch {
             self.validate_separator_switch(switch)?;
         }
+        self.validate_gas_recycle()?;
 
         Ok(CaseAdvisories {
             relperm_is_verification_only: matches!(self.relperm, RelPermConfig::Linear),
         })
+    }
+
+    fn validate_gas_recycle(&self) -> Result<(), ConfigError> {
+        if self.gas_recycle.is_empty() {
+            return Ok(());
+        }
+        let reject = |field: String, reason: &str| ConfigError::Rejected {
+            field,
+            reason: reason.to_string(),
+        };
+        if self.fluid.build()?.surface().is_none() {
+            return Err(reject(
+                "gas_recycle".to_string(),
+                "the fluid declares no surface conditions, so it has no separator gas to recycle",
+            ));
+        }
+        let well = |id: &str| self.wells.iter().find(|well| well.id == id);
+        for (index, recycle) in self.gas_recycle.iter().enumerate() {
+            let field = |name: &str| format!("gas_recycle[{index}].{name}");
+            let Some(injector) = well(&recycle.injector) else {
+                return Err(reject(field("injector"), "names no well in this case"));
+            };
+            if well(&recycle.source).is_none() {
+                return Err(reject(field("source"), "names no well in this case"));
+            }
+            if recycle.source == recycle.injector {
+                return Err(reject(field("source"), "a well cannot recycle its own gas"));
+            }
+            if injector.injection_composition.is_none() {
+                return Err(reject(
+                    field("injector"),
+                    "the injector must declare an injection_composition: it is injected until \
+                     the source has produced separator gas",
+                ));
+            }
+            if self.gas_recycle[..index]
+                .iter()
+                .any(|earlier| earlier.injector == recycle.injector)
+            {
+                return Err(reject(
+                    field("injector"),
+                    "already recycles another source's gas",
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn validate_separator_switch(&self, switch: &SeparatorSwitchConfig) -> Result<(), ConfigError> {
@@ -1111,6 +1200,18 @@ pub struct CompositionalCase {
     /// The declared separator switch and whether it has applied (#96). `spec` is always the train
     /// in force; this keeps both trains so a restore can put either back.
     separator_switch: Option<SeparatorSwitchState>,
+    /// Per well, the produced-gas recycle it is running (#97), or `None`. An event that changes
+    /// the well's injection ends it.
+    gas_recycle: Vec<Option<GasRecycleState>>,
+}
+
+/// The runtime half of a [`GasRecycleConfig`], held by the injector.
+struct GasRecycleState {
+    /// The source well's index.
+    source: usize,
+    /// The separator-gas composition being injected, once the source has produced any. `None`
+    /// while the injector's seed composition is in force.
+    composition: Option<Vec<f64>>,
 }
 
 /// The runtime half of a [`SeparatorSwitchConfig`].
@@ -1294,6 +1395,21 @@ impl CompositionalCase {
             reason: format!("{e:?}"),
         })?;
 
+        let gas_recycle = config
+            .wells
+            .iter()
+            .map(|well| {
+                config
+                    .gas_recycle
+                    .iter()
+                    .find(|recycle| recycle.injector == well.id)
+                    .and_then(|recycle| config.wells.iter().position(|w| w.id == recycle.source))
+                    .map(|source| GasRecycleState {
+                        source,
+                        composition: None,
+                    })
+            })
+            .collect();
         let mut case = Self {
             spec,
             layout,
@@ -1307,6 +1423,7 @@ impl CompositionalCase {
             schedule_position: 0,
             schedule_boundary_pending: false,
             separator_switch,
+            gas_recycle,
             config,
         };
         case.run
@@ -1384,6 +1501,88 @@ impl CompositionalCase {
         self.separator_switch.as_ref()?.switched_at_days
     }
 
+    /// The separator-gas composition a recycling injector is injecting (#97), or `None` while its
+    /// seed `injection_composition` is in force, and for a well that does not recycle.
+    pub fn recycled_gas_composition(&self, well: usize) -> Option<&[f64]> {
+        self.gas_recycle.get(well)?.as_ref()?.composition.as_deref()
+    }
+
+    /// Put back each recycling injector's stream from a checkpoint's record, after the schedule has
+    /// been replayed to the checkpoint's clock (which ends any recycle an event replaced).
+    fn restore_gas_recycle(
+        &mut self,
+        record: Option<&[Option<Vec<f64>>]>,
+    ) -> Result<(), ConfigError> {
+        let field = || "checkpoint.gas_recycle".to_string();
+        let record = match (record, self.config.gas_recycle.is_empty()) {
+            (None, true) => return Ok(()),
+            (Some(_), true) => {
+                return Err(ConfigError::Rejected {
+                    field: field(),
+                    reason: "the checkpoint's case declares no gas recycling".to_string(),
+                });
+            }
+            (None, false) => {
+                return Err(ConfigError::Rejected {
+                    field: field(),
+                    reason: "the case recycles gas, so the checkpoint must carry the recycled \
+                             compositions"
+                        .to_string(),
+                });
+            }
+            (Some(record), false) => record,
+        };
+        if record.len() != self.wells.len() {
+            return Err(ConfigError::Rejected {
+                field: field(),
+                reason: format!(
+                    "carries {} entries for {} wells",
+                    record.len(),
+                    self.wells.len()
+                ),
+            });
+        }
+        let n = self.spec.component_count();
+        for (index, entry) in record.iter().enumerate() {
+            let Some(composition) = entry else {
+                continue;
+            };
+            let entry_field = format!("checkpoint.gas_recycle[{index}]");
+            let Some(recycle) = self.gas_recycle[index].as_mut() else {
+                return Err(ConfigError::Rejected {
+                    field: entry_field,
+                    reason: "the well is not recycling gas at the checkpoint's clock".to_string(),
+                });
+            };
+            check_composition(&entry_field, composition, n)?;
+            recycle.composition = Some(composition.clone());
+            self.wells[index].injection = Some(InjectedFluid::Hydrocarbon(composition.clone()));
+        }
+        Ok(())
+    }
+
+    /// Set each recycling injector's stream to its source's separator gas from the step just
+    /// accepted, on the train that step ran with. A source that produced no separator gas leaves
+    /// the stream as it was.
+    fn update_recycled_gas(&mut self) {
+        let n = self.spec.component_count();
+        for index in 0..self.gas_recycle.len() {
+            let Some(source) = self.gas_recycle[index].as_ref().map(|r| r.source) else {
+                continue;
+            };
+            let Some(rate) = self.run.accepted_well_rates().get(source) else {
+                continue;
+            };
+            let Some(composition) = separator_gas_composition(&self.spec, &rate[..n]) else {
+                continue;
+            };
+            self.wells[index].injection = Some(InjectedFluid::Hydrocarbon(composition.clone()));
+            if let Some(recycle) = self.gas_recycle[index].as_mut() {
+                recycle.composition = Some(composition);
+            }
+        }
+    }
+
     /// Apply the separator switch if the accepted state is below its datum pressure. A latch: once
     /// switched, nothing here switches back.
     fn check_separator_switch(&mut self) {
@@ -1413,6 +1612,11 @@ impl CompositionalCase {
                 break;
             }
             apply_well_event(&mut self.wells, event);
+            if event.change.injection.is_some()
+                && let Some(index) = self.wells.iter().position(|well| well.id == event.well)
+            {
+                self.gas_recycle[index] = None;
+            }
             self.schedule_position += 1;
             applied = true;
         }
@@ -1492,6 +1696,8 @@ impl CompositionalCase {
             {
                 self.apply_schedule_through(self.run.time_days());
             }
+            // Before the switch check: the step's gas left through the train it ran with.
+            self.update_recycled_gas();
             self.check_separator_switch();
         }
         StepOutcome {
@@ -1790,6 +1996,12 @@ impl CompositionalCase {
                     None => SeparatorSwitchRecord::Pending,
                 }
             }),
+            gas_recycle: (!self.config.gas_recycle.is_empty()).then(|| {
+                self.gas_recycle
+                    .iter()
+                    .map(|recycle| recycle.as_ref().and_then(|r| r.composition.clone()))
+                    .collect()
+            }),
         }
     }
 
@@ -1980,6 +2192,7 @@ impl CompositionalCase {
                 ),
             });
         }
+        case.restore_gas_recycle(checkpoint.gas_recycle.as_deref())?;
         if !checkpoint.well_bhp_bar.is_empty() {
             if checkpoint.well_bhp_bar.len() != case.config.wells.len() {
                 return Err(ConfigError::Rejected {
@@ -2008,6 +2221,31 @@ impl CompositionalCase {
         }
         Ok(case)
     }
+}
+
+/// The normalised separator-gas composition of a well's accepted stream, or `None` when the well
+/// produced no separator gas.
+///
+/// `rate` is the well's hydrocarbon component rates, positive into the reservoir. A stream that
+/// injects any component (an injecting or crossflowing well) has no produced gas to recycle, and
+/// neither does a stream the separator cannot split.
+fn separator_gas_composition(spec: &FluidSpecification, rate: &[f64]) -> Option<Vec<f64>> {
+    if rate.iter().any(|r| !(r.is_finite() && *r <= 0.0)) {
+        return None;
+    }
+    let produced: Vec<f64> = rate.iter().map(|r| -r).collect();
+    let stream = surface_separation(spec, &produced).ok()?;
+    let vapour: f64 = stream.vapour_component_moles.iter().sum();
+    if !(vapour.is_finite() && vapour > 0.0) {
+        return None;
+    }
+    Some(
+        stream
+            .vapour_component_moles
+            .iter()
+            .map(|moles| moles / vapour)
+            .collect(),
+    )
 }
 
 fn total_completions(config: &CaseConfig) -> usize {
@@ -2214,6 +2452,12 @@ pub struct Checkpoint {
     /// and a missing record cannot be told from "not switched", so it is never inferred.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub separator_switch: Option<SeparatorSwitchRecord>,
+    /// Per well, the separator-gas composition a recycling injector is injecting (#97); `null`
+    /// for a well that does not recycle, whose recycle an event ended, or whose seed is still in
+    /// force. Present exactly when the case declares `gas_recycle`. The composition comes from a
+    /// past producer stream that the state cannot reproduce, so it is never inferred.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gas_recycle: Option<Vec<Option<Vec<f64>>>>,
 }
 
 /// A checkpoint's record of a [`SeparatorSwitchConfig`]: still pending, or applied at a time.

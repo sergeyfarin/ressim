@@ -10,14 +10,15 @@ import type {
 } from '../../compositional/types';
 
 /**
- * SPE3 Case 1 — **modified: fixed recycle composition**.
+ * SPE3 Case 1.
  *
  * Kenyon & Behie (1987) cycle separator gas through a 9×9×4, four-layer reservoir for ten years,
- * then blow it down for five. The published problem recycles the combined separator vapour, whose
- * composition changes as the reservoir produces. This payload holds the injected stream at the
- * initial separator-gas composition because the engine has no produced-gas composition feedback
- * (#97). The 4700 Mscf/d rate is the published rate; the frozen composition is an explicit
- * admission gap, not a property established by the black-oil deck's missing `WELLSTRE`.
+ * then blow it down for five. **The injector recycles the producer's separator gas** (#97, the
+ * engine's `gas_recycle`): after every accepted step its stream becomes the combined separator
+ * vapour the producer made over that step, so the injected composition follows the reservoir as
+ * it depletes, one step behind. The 4700 Mscf/d rate is the published rate; only the composition
+ * follows the producer. Until the producer's first step the injector injects its declared seed,
+ * the initial fluid's separator gas.
  *
  * **The separator train switches on the published rule.** The case starts on the 815 psia
  * primary; when the pore-volume-weighted pressure referred to the 7500 ft datum first falls below
@@ -37,7 +38,8 @@ import type {
  *   is zero.
  * - Surface separation is the pinned fluid's three-stage train, switched on the published rule
  *   above, not the deck's PVT table.
- * - The recycle composition is frozen; see #97 and `docs/SPE3_VALIDATION.md`.
+ * - The recycled composition lags production by one accepted step rather than being solved
+ *   implicitly; see `docs/SPE3_VALIDATION.md`.
  */
 
 /** 293.3 ft in metres. */
@@ -221,10 +223,8 @@ function buildCase(): CompositionalCaseConfig {
                 target_m3_per_day: INJECTOR_GAS_RATE_M3_PER_DAY,
                 phase: 'vapour',
                 bhp_limit_bar: INJECTOR_BHP_LIMIT_BAR,
-                // The recycle stream is frozen at the initial separator-gas composition. The
-                // published case recycles the changing combined separator vapour; that feedback
-                // is not implemented, so this payload is the explicit modified case tracked by
-                // #97. The composition is the stock-tank gas of the pinned fluid at the
+                // The recycle's seed, injected until the producer's first accepted step: the
+                // combined separator gas of the pinned initial fluid at the
                 // 815 psia / 80 °F primary, normalised, not a value inferred from the deck.
                 injection_composition: [
                     0.013228073195, 0.02122247367, 0.721862750614, 0.09465804254,
@@ -234,24 +234,25 @@ function buildCase(): CompositionalCaseConfig {
         ],
         schedule: schedule(),
         separatorSwitch: separatorSwitch(),
+        gasRecycle: [{ injector: 'INJ', source: 'PROD' }],
     });
 }
 
 export const comp_spe3_gas_cycling: Scenario = {
     key: 'comp_spe3_gas_cycling',
-    label: 'SPE3 Gas Cycling Benchmark (modified fixed recycle)',
+    label: 'SPE3 Gas Cycling Benchmark',
     catalog: {
         group: 'published-benchmark-decks',
         role: 'benchmark',
         caseMode: '3p',
-        parameterSummary: 'SPE3 Case 1 (modified) · fixed recycle composition · 9×9×4 nine components · withheld',
+        parameterSummary: 'SPE3 Case 1 · produced-gas recycle · 9×9×4 nine components · withheld',
     },
     description:
-        'Modified SPE3 Case 1: ten years of gas cycling in a four-layer retrograde-condensate reservoir, then five years of blowdown. The primary separator drops from 815 to 315 psia when the 7500 ft datum pressure falls below 2500 psia. The recycle composition is frozen; the published case recycles changing separator vapour (#97).',
+        'SPE3 Case 1: ten years of gas cycling in a four-layer retrograde-condensate reservoir, then five years of blowdown. The primary separator drops from 815 to 315 psia when the 7500 ft datum pressure falls below 2500 psia. The injector recycles the producer\'s separator gas, so its composition follows the reservoir.',
     analyticalMethodSummary:
-        'Simulation-only — there is no closed-form solution for multicomponent retrograde condensation with cycling. The independent compositional JutulDarcy reference of this modified case — same grid, characterization and separator train, fixed recycle stream — is not committed yet; docs/SPE3_VALIDATION.md records the admission gap and the remaining validation work.',
+        'Simulation-only — there is no closed-form solution for multicomponent retrograde condensation with cycling. The independent compositional JutulDarcy reference of this case — same grid, characterization, separator train and produced-gas recycle — is not committed yet; docs/SPE3_VALIDATION.md records the admission gap and the remaining validation work.',
     analyticalMethodReference:
-        'Kenyon, D.E. & Behie, G.A. (1987) “Third SPE Comparative Solution Project: Gas Cycling of Retrograde Condensate Reservoirs”, JPT 39(8), 981–997. Characterization: Juell, Whitson & Hoda (2009), SPE 121252, Tables 3–5. Deck: OPM/opm-tests spe3/SPE3CASE1.DATA, Open Database License. This is a modified case: the recycle composition is fixed (#97). Validation: docs/SPE3_VALIDATION.md.',
+        'Kenyon, D.E. & Behie, G.A. (1987) “Third SPE Comparative Solution Project: Gas Cycling of Retrograde Condensate Reservoirs”, JPT 39(8), 981–997. Characterization: Juell, Whitson & Hoda (2009), SPE 121252, Tables 3–5. Deck: OPM/opm-tests spe3/SPE3CASE1.DATA, Open Database License. Produced-gas recycle: #97. Validation: docs/SPE3_VALIDATION.md.',
     chartLayoutKey: 'compositional',
     capabilities: {
         analyticalMethod: 'none',

@@ -6,6 +6,7 @@
 use super::api::{CaseConfig, CompositionalCase, WellControlConfig};
 use crate::fluid::flash::{PhaseState, flash};
 use crate::fluid::pinned;
+use crate::fluid::transport::surface_separation;
 use std::path::PathBuf;
 
 fn case_path() -> PathBuf {
@@ -77,7 +78,7 @@ fn comp_spe3_case_payload_is_admissible() {
 fn comp_spe3_case_declares_the_published_separator_switch() {
     const PSIA_TO_BAR: f64 = 0.0689476;
     let config = case_config();
-    assert_eq!(config.schema, super::api::SEPARATOR_SWITCH_CASE_SCHEMA);
+    assert_eq!(config.schema, super::api::GAS_RECYCLE_CASE_SCHEMA);
     let switch = config
         .separator_switch
         .clone()
@@ -119,6 +120,40 @@ fn comp_spe3_case_declares_the_published_separator_switch() {
     assert_eq!(case.separator_switched_at_days(), None);
 }
 
+/// #97: the injector recycles the producer's separator gas, from a seed that is the initial
+/// fluid's separator gas on the high-pressure train. The seed is transcribed to 12 significant
+/// figures, so it must agree with the fluid module's own separation to that precision.
+#[test]
+fn comp_spe3_case_recycles_the_producers_separator_gas() {
+    let config = case_config();
+    assert_eq!(config.gas_recycle.len(), 1);
+    assert_eq!(config.gas_recycle[0].injector, "INJ");
+    assert_eq!(config.gas_recycle[0].source, "PROD");
+    let seed = config
+        .wells
+        .iter()
+        .find(|well| well.id == "INJ")
+        .and_then(|well| well.injection_composition.clone())
+        .expect("the injector declares the recycle's seed");
+    let spec = pinned::spe3().expect("SPE3 specification");
+    let gas = surface_separation(&spec, &config.initial_composition)
+        .expect("separate the initial fluid")
+        .vapour_component_moles;
+    let total: f64 = gas.iter().sum();
+    for (c, (declared, separated)) in seed.iter().zip(gas.iter().map(|g| g / total)).enumerate() {
+        assert!(
+            (declared - separated).abs() <= 1e-11 + 1e-9 * separated,
+            "component {c}: seed {declared}, initial separator gas {separated}"
+        );
+    }
+    let case = CompositionalCase::new(config).expect("the SPE3 payload is admissible");
+    assert_eq!(
+        case.recycled_gas_composition(1),
+        None,
+        "the seed is in force at t = 0"
+    );
+}
+
 #[test]
 fn comp_spe3_initial_gradient_is_the_pinned_fluids_hydrostatic_gradient() {
     let config = case_config();
@@ -138,6 +173,8 @@ fn comp_spe3_initial_gradient_is_the_pinned_fluids_hydrostatic_gradient() {
 fn comp_spe3_closed_wells_hold_the_initial_gravity_equilibrium() {
     let mut config = case_config();
     config.schedule.clear();
+    // Shut wells recycle nothing, and the injector loses the seed a recycle needs.
+    config.gas_recycle.clear();
     for well in &mut config.wells {
         well.control = WellControlConfig::ShutIn;
         well.injection_composition = None;

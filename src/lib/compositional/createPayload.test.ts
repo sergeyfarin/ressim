@@ -11,6 +11,7 @@ import {
   COMPOSITIONAL_CASE_SCHEMA,
   COMPOSITIONAL_SCHEDULE_CASE_SCHEMA,
   COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA,
+  COMPOSITIONAL_GAS_RECYCLE_CASE_SCHEMA,
   describeCompositionalError,
 } from './types';
 import type { CompositionalSeparatorSwitchConfig } from './types';
@@ -108,9 +109,10 @@ describe('assertCompositionalPayload', () => {
     ).toBeNull();
     const message = assertCompositionalPayload({
       fluidModel: 'compositional',
-      compositional: { ...switched, schema: 'ressim-compositional-case/4' },
+      compositional: { ...switched, schema: 'ressim-compositional-case/99' },
     });
     expect(message).toContain(COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA);
+    expect(message).toContain(COMPOSITIONAL_GAS_RECYCLE_CASE_SCHEMA);
   });
 });
 
@@ -351,5 +353,49 @@ describe('describeCompositionalError', () => {
     }
     expect(messages[1]).toContain('grid.porosity');
     expect(messages[2]).toContain('3 components');
+  });
+});
+
+describe('produced-gas recycling (#97)', () => {
+  const producer = {
+    id: 'PROD',
+    completions: [{ cell: 4, well_index: 4.58 }],
+    control: 'bhp' as const,
+    target_bar: 50,
+  };
+  const recycling = (): CompositionalCaseInput => ({
+    ...input(),
+    wells: [...input().wells, producer],
+    gasRecycle: [{ injector: 'INJ', source: 'PROD' }],
+  });
+
+  it('stamps /4 and carries the recycle, whatever else the case declares', () => {
+    const plain = buildCompositionalCase(recycling());
+    expect(plain.schema).toBe(COMPOSITIONAL_GAS_RECYCLE_CASE_SCHEMA);
+    expect(plain.gas_recycle).toEqual([{ injector: 'INJ', source: 'PROD' }]);
+    const everything = buildCompositionalCase({
+      ...recycling(),
+      separatorSwitch: separatorSwitch(),
+      schedule: [{ time_days: 1, well: 'INJ', control: { control: 'shut-in' } }],
+    });
+    expect(everything.schema).toBe(COMPOSITIONAL_GAS_RECYCLE_CASE_SCHEMA);
+    expect(
+      assertCompositionalPayload({ fluidModel: 'compositional', compositional: everything }),
+    ).toBeNull();
+  });
+
+  it('emits no recycle, and keeps the older schema, for an empty or absent list', () => {
+    for (const gasRecycle of [undefined, []]) {
+      const config = buildCompositionalCase({ ...recycling(), gasRecycle });
+      expect(config.schema).toBe(COMPOSITIONAL_CASE_SCHEMA);
+      expect('gas_recycle' in config).toBe(false);
+    }
+  });
+
+  it('copies the recycle entries rather than aliasing the caller', () => {
+    const source = recycling();
+    const config = buildCompositionalCase(source);
+    source.gasRecycle![0].source = 'OTHER';
+    expect(config.gas_recycle?.[0].source).toBe('PROD');
   });
 });

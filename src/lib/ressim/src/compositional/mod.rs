@@ -52,6 +52,8 @@ mod cost_tests;
 #[cfg(test)]
 mod flux_tests;
 #[cfg(test)]
+mod gas_recycle_tests;
+#[cfg(test)]
 mod gravity_tests;
 #[cfg(test)]
 mod layout_tests;

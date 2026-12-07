@@ -159,6 +159,10 @@ pub struct CompositionalRun {
     /// Each well's control in the last accepted solve. Reporting only, like
     /// [`Self::well_bhp_bar`]; empty until a step with wells is accepted, and after a restore.
     accepted_well_controls: Vec<AcceptedWellControl>,
+    /// Each well's component molar rates in the last accepted solve [mol/day], water last,
+    /// positive into the reservoir. Empty until a step with wells is accepted, and after a
+    /// restore.
+    accepted_well_rates: Vec<Vec<f64>>,
 }
 
 /// One well's control in an accepted solve: whether it ran at its BHP limit, and the BHP it ran
@@ -190,7 +194,15 @@ impl CompositionalRun {
             cumulative_well_surface_production_volumes: None,
             well_bhp_bar: Vec::new(),
             accepted_well_controls: Vec::new(),
+            accepted_well_rates: Vec::new(),
         }
+    }
+
+    /// Each well's component molar rates in the last accepted solve [mol/day], water last,
+    /// positive into the reservoir: the stream the cumulative ledgers integrated. Empty before the
+    /// first accepted step with wells, and after a restore.
+    pub fn accepted_well_rates(&self) -> &[Vec<f64>] {
+        &self.accepted_well_rates
     }
 
     pub fn state(&self) -> &CompositionalState {
@@ -510,6 +522,7 @@ impl CompositionalRun {
                             self.cumulative_well_surface_production_volumes = None;
                         }
                     }
+                    self.accepted_well_rates = accepted_well_rates;
                     // Keyed on the state version, so the old entries are already unreachable;
                     // dropping them is housekeeping, not correctness.
                     self.cache.clear();
