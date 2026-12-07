@@ -123,7 +123,7 @@ exists, labelled `blocked` with the prerequisite named).
   `pnpm outdated` never shows it. A transitive major in the shipped bundle needs its notes read
   like a direct one: `chart.js` 4.6.2 moved `@kurkle/color` from 0.3 to 0.6. List every major
   move in both lockfiles and name each one in the pull request. A `0.x` version counts its
-  minor. "No majors moved" means this printed nothing:
+  minor. Run:
 
   ```sh
   (
@@ -134,16 +134,20 @@ exists, labelled `blocked` with the prerequisite named).
   )
   ```
 
-  Equal package lists do not mean nothing moved. A caller can move to a new major while others
-  keep both majors installed. A workspace root can also switch to another version that is
-  already installed and brings a different major. So the script compares four things: the
-  majors each package is installed at, the major each dependent resolves to, what each
-  workspace root reaches, and what a changed resolution reaches. Its header lists every kind of
-  line it prints.
+  Equal package lists do not mean nothing moved: a caller can move to a new major while others
+  keep both installed, or a root can switch to an installed version that brings another major.
+  The script's header lists each kind of line it prints. The last check compares every
+  dependency path from every root to each package installed at several majors. So no output
+  means exactly this: every package is installed at the same majors as before, and every such
+  path ends at the same major.
 
-  The output is a first pass. It says what moved, not whether that matters: read the notes for
-  each move, as for a direct bump. A line ending `(ambiguous …)` is one the lockfile cannot
-  settle. Check it by hand with `pnpm why -r <name>` on both sides before calling it no move.
+  - Treat the output as a first pass. It says what moved, not whether the move matters; read the
+    notes for each move as you would for a direct bump. Paste the output in the pull request.
+  - A `check by hand` line, or one ending `(ambiguous …)`, is a question for you. Answer it with
+    `pnpm why -r <name>` or `cargo tree -i <name>` on both sides before calling it no move.
+  - The result is only as good as the script's reading of the lockfile. A reviewer still skims
+    the changed resolutions in the lockfile diff, even when the output is empty, and a lockfile
+    format the script misreads is a bug in the script.
 
 What may be said in public about an alert depends on whether the vulnerability is already
 public. `SECURITY.md` governs: nothing unpublished is disclosed before a fix.

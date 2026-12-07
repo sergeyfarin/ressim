@@ -24,10 +24,18 @@
  *   - any of these ending `(ambiguous ...)`: several versions of one dependent line resolve a
  *     dependency to more than one major on both sides, and the versions behind them changed, so
  *     majors alone cannot say whether one moved. Check those by hand.
+ *   - `path <root> > a > b > <name> <old> -> <new>`: the complete check, for a package installed
+ *     at the same several majors on both sides and not named above. Every name path from every
+ *     root to it is compared with the major it ends at; `(none)` means the path is new or gone.
+ *   - `check by hand: ...`: the path comparison would take too long; compare by hand.
  *
- * No output means: every package is installed at the same majors, every dependent resolves each
- * dependency to the same majors, and no root reaches or switches to anything at a different
- * major. A lockfile that cannot be read is an error (non-zero exit), never "no moves".
+ * The lines above `path` explain most moves briefly, but they compare sets and a symmetric
+ * change can fool them. The path comparison closes that gap, so no output means: every package
+ * is installed at the same majors on both sides, and every package installed at several majors
+ * is reached through the same name paths, each ending at the same major. A package installed at
+ * one and the same major cannot have moved for anyone. Names are those a dependent imports, so
+ * an alias is its own path. A lockfile that cannot be read is an error (non-zero exit), never
+ * "no moves".
  *
  * Run: node scripts/dependency-major-moves.mjs --base <git-ref>
  *      node scripts/dependency-major-moves.mjs --pnpm <old> <new> [--cargo <old> <new>]
@@ -264,12 +272,13 @@ function targetsByName(entry) {
 }
 
 /**
- * Over every dependent one root can reach: `<dependent line> needs <name>` -> majors, and the
- * same key -> the exact dependents behind it.
+ * Over every dependent one root can reach: `<dependent line> needs <name>` -> majors, the same
+ * key -> the exact dependents behind it, and each package name below the root -> its majors.
  */
 function reach(graph, root) {
     const out = new Map();
     const via = new Map();
+    const names = new Map();
     const seen = new Set([root]);
     const stack = [root];
     while (stack.length) {
@@ -277,7 +286,10 @@ function reach(graph, root) {
         const entry = graph.dependents.get(id);
         if (!entry) continue;
         for (const [dep, majors] of entry.deps) {
-            for (const m of majors) addTo(out, `${entry.group} needs ${dep}`, m);
+            for (const m of majors) {
+                addTo(out, `${entry.group} needs ${dep}`, m);
+                addTo(names, dep, m);
+            }
             addTo(via, `${entry.group} needs ${dep}`, id);
         }
         for (const [, t] of entry.targets) {
@@ -287,18 +299,58 @@ function reach(graph, root) {
             }
         }
     }
-    return { majors: out, via };
+    return { majors: out, via, names };
+}
+
+/**
+ * Steps after which path enumeration gives up and asks for a hand check. This repository's
+ * lockfiles take about 2,300 (pnpm) and 5,000 (Cargo). DEPENDENCY_PATH_STEP_LIMIT overrides it
+ * for tests.
+ */
+const PATH_STEP_LIMIT = Number(process.env.DEPENDENCY_PATH_STEP_LIMIT) || 5_000_000;
+
+/**
+ * Every name path from every root to a package in `wanted` (`importer . > a > b > X`) -> the
+ * majors it ends at. A path never revisits a package version. Null when the walk exceeds
+ * PATH_STEP_LIMIT steps.
+ */
+function namePaths(graph, wanted) {
+    const out = new Map();
+    let steps = 0;
+    const walk = (id, chain, onPath) => {
+        const entry = graph.dependents.get(id);
+        if (!entry) return true;
+        for (const [name, target] of entry.targets) {
+            if (onPath.has(target)) continue;
+            if (++steps > PATH_STEP_LIMIT) return false;
+            const next = `${chain} > ${name}`;
+            const reached = graph.dependents.get(target);
+            if (wanted.has(name) && reached) addTo(out, next, reached.group.slice(reached.group.lastIndexOf('@') + 1));
+            onPath.add(target);
+            const ok = walk(target, next, onPath);
+            onPath.delete(target);
+            if (!ok) return false;
+        }
+        return true;
+    };
+    for (const root of graph.roots) if (!walk(root, root, new Set([root]))) return null;
+    return out;
 }
 
 /** Lines describing every major move between two graphs of the same lockfile. */
 function majorMoves(label, before, after) {
     const out = [];
     const reported = new Set();
+    const reportedNames = new Set();
+    const report = (line, depName) => {
+        out.push(`${label}: ${line}`);
+        reportedNames.add(depName);
+    };
     const names = new Set([...before.inventory.keys(), ...after.inventory.keys()]);
     for (const name of [...names].sort()) {
         const a = before.inventory.get(name);
         const b = after.inventory.get(name);
-        if (fmt(a) !== fmt(b)) out.push(`${label}: ${name} ${fmt(a)} -> ${fmt(b)}`);
+        if (fmt(a) !== fmt(b)) report(`${name} ${fmt(a)} -> ${fmt(b)}`, name);
     }
     // Same exact dependent on both sides: compare it with itself.
     const groups = new Map();
@@ -308,7 +360,7 @@ function majorMoves(label, before, after) {
             for (const [dep, a] of entry.deps) {
                 const b = other.deps.get(dep);
                 if (b && fmt(a) !== fmt(b)) {
-                    out.push(`${label}: ${id} needs ${dep} ${fmt(a)} -> ${fmt(b)}`);
+                    report(`${id} needs ${dep} ${fmt(a)} -> ${fmt(b)}`, dep);
                     reported.add(`${entry.group} needs ${dep}`);
                 }
             }
@@ -334,12 +386,13 @@ function majorMoves(label, before, after) {
             const after = b.get(dep);
             if (!after) continue;
             if (fmt(before) !== fmt(after)) {
-                out.push(`${label}: ${group} needs ${dep} ${fmt(before)} -> ${fmt(after)}`);
+                report(`${group} needs ${dep} ${fmt(before)} -> ${fmt(after)}`, dep);
                 reported.add(`${group} needs ${dep}`);
             } else if (ambiguous && before.size > 1) {
-                out.push(
-                    `${label}: ${group} needs ${dep} ${fmt(before)} -> ${fmt(after)} ` +
+                report(
+                    `${group} needs ${dep} ${fmt(before)} -> ${fmt(after)} ` +
                         `(ambiguous: ${old.length} versions replaced by ${added.length}; check by hand)`,
+                    dep,
                 );
             }
         }
@@ -354,18 +407,24 @@ function majorMoves(label, before, after) {
             if (key.startsWith(own) || !b.majors.has(key)) continue;
             const from = fmt(a.majors.get(key));
             const to = fmt(b.majors.get(key));
+            const dep = key.slice(key.indexOf(' needs ') + 7);
             if (from !== to) {
-                out.push(`${label}: ${root} reaches ${key} ${from} -> ${to}`);
+                report(`${root} reaches ${key} ${from} -> ${to}`, dep);
                 reported.add(key);
             } else if (a.majors.get(key).size > 1 && fmt(a.via.get(key)) !== fmt(b.via.get(key))) {
                 // Both majors before and after, through different versions: which one moved
                 // cannot be told from majors alone.
-                out.push(
-                    `${label}: ${root} reaches ${key} ${from} -> ${to} ` +
-                        `(ambiguous: other versions of the dependent; check by hand)`,
-                );
+                report(`${root} reaches ${key} ${from} -> ${to} (ambiguous: other versions of the dependent; check by hand)`, dep);
                 reported.add(key);
             }
+        }
+        // By package name, whatever path reaches it: a root whose new path to color runs through
+        // an adapter has no dependent line in common with the old path.
+        for (const name of [...a.names.keys()].sort()) {
+            if (reportedNames.has(name) || !b.names.has(name)) continue;
+            const from = fmt(a.names.get(name));
+            const to = fmt(b.names.get(name));
+            if (from !== to) report(`${root} reaches ${name} ${from} -> ${to}`, name);
         }
     }
     // A dependent on both sides that now resolves a name to a different existing version: what
@@ -382,11 +441,47 @@ function majorMoves(label, before, after) {
             const [from] = oldTargets;
             const [to] = newTargets;
             if (from === to) continue;
-            const a = reach(before, from).majors;
-            const b = reach(after, to).majors;
+            // Peer suffixes are part of the identity but unreadable in a report line.
+            const shown = `${from.replace(/\(.*$/, '')} -> ${to.replace(/\(.*$/, '')}`;
+            const reachedBefore = reach(before, from);
+            const reachedAfter = reach(after, to);
+            const a = reachedBefore.majors;
+            const b = reachedAfter.majors;
             for (const key of [...a.keys()].sort()) {
                 if (reported.has(key) || !b.has(key) || fmt(a.get(key)) === fmt(b.get(key))) continue;
-                out.push(`${label}: ${id} switches ${name} ${from} -> ${to}, so ${key} ${fmt(a.get(key))} -> ${fmt(b.get(key))}`);
+                const dep = key.slice(key.indexOf(' needs ') + 7);
+                report(`${id} switches ${name} ${shown}, so ${key} ${fmt(a.get(key))} -> ${fmt(b.get(key))}`, dep);
+            }
+            for (const dep of [...reachedBefore.names.keys()].sort()) {
+                if (reportedNames.has(dep) || !reachedAfter.names.has(dep)) continue;
+                const was = fmt(reachedBefore.names.get(dep));
+                const now = fmt(reachedAfter.names.get(dep));
+                if (was !== now) report(`${id} switches ${name} ${shown}, so it reaches ${dep} ${was} -> ${now}`, dep);
+            }
+        }
+    }
+    // The complete check. A package installed at one and the same major on both sides cannot
+    // have moved for anyone, and one whose installed majors changed is printed above. For a
+    // package installed at the same several majors on both sides, compare every name path from
+    // every root to it (`importer . > a > b > X`) and the major that path ends at. Set
+    // comparisons above can be fooled by symmetric changes; this one cannot.
+    const multi = [...names].filter((n) => {
+        const m = before.inventory.get(n);
+        return !reportedNames.has(n) && m && m.size > 1 && fmt(m) === fmt(after.inventory.get(n));
+    });
+    if (multi.length) {
+        const a = namePaths(before, new Set(multi));
+        const b = namePaths(after, new Set(multi));
+        if (a === null || b === null) {
+            out.push(
+                `${label}: check by hand: too many dependency paths to compare (over ${PATH_STEP_LIMIT} steps); ` +
+                    `compare \`pnpm why -r\` or \`cargo tree -i\` on both sides for ${multi.sort().join(', ')}`,
+            );
+        } else {
+            for (const chain of [...new Set([...a.keys(), ...b.keys()])].sort()) {
+                const from = fmt(a.get(chain));
+                const to = fmt(b.get(chain));
+                if (from !== to) out.push(`${label}: path ${chain} ${from} -> ${to}`);
             }
         }
     }

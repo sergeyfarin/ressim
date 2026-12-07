@@ -224,6 +224,84 @@ describe('pnpm-lock.yaml', () => {
         ]);
     });
 
+    /** A pnpm v9 lockfile from importers and snapshots, each `{ name: version }`; every snapshot is installed. */
+    function lockYaml(importers: Record<string, Record<string, string>>, snapshots: Record<string, Record<string, string>>) {
+        const lines = ["lockfileVersion: '9.0'", '', 'importers:', ''];
+        for (const [path, deps] of Object.entries(importers)) {
+            lines.push(`  ${path}:`, '    dependencies:');
+            for (const [n, v] of Object.entries(deps)) lines.push(`      ${n}:`, `        specifier: '*'`, `        version: ${v}`);
+            lines.push('');
+        }
+        lines.push('packages:', '');
+        for (const key of Object.keys(snapshots)) lines.push(`  ${key}:`, '    resolution: {}', '');
+        lines.push('snapshots:', '');
+        for (const [key, deps] of Object.entries(snapshots)) {
+            const entries = Object.entries(deps);
+            lines.push(`  ${key}:${entries.length ? '' : ' {}'}`);
+            if (entries.length) lines.push('    dependencies:', ...entries.map(([n, v]) => `      ${n}: ${v}`));
+            lines.push('');
+        }
+        return lines.join('\n');
+    }
+
+    it('reports a root whose switch reaches the other major through a different package', () => {
+        // wrapper 1.0 uses color 1 directly; 1.1 reaches color 2 through an adapter. No color
+        // edge is shared between the two, and every snapshot stays installed for `tools`.
+        const snapshots = {
+            'wrapper@1.0.0': { color: '1.0.0' },
+            'wrapper@1.1.0': { adapter: '1.0.0' },
+            'adapter@1.0.0': { color: '2.0.0' },
+            'color@1.0.0': {},
+            'color@2.0.0': {},
+        };
+        const tools = { a: 'wrapper@1.0.0', b: 'wrapper@1.1.0' };
+        const { lines } = run(
+            'pnpm',
+            lockYaml({ '.': { wrapper: '1.0.0' }, tools }, snapshots),
+            lockYaml({ '.': { wrapper: '1.1.0' }, tools }, snapshots),
+        );
+        expect(lines).toEqual(['new-pnpm: importer . reaches color 1 -> 2']);
+    });
+
+    /** p 1.0 reaches x 1 through `a` and x 2 through `c > a`; p 1.1 swaps them. Every set stays equal. */
+    function swapLock(p: string) {
+        return lockYaml(
+            { '.': { p }, tools: { p0: 'p@1.0.0', p1: 'p@1.1.0' } },
+            {
+                'p@1.0.0': { a: '1.0.0', c: '1.0.0' },
+                'p@1.1.0': { a: '1.1.0', c: '1.1.0' },
+                'c@1.0.0': { a: '1.1.0' },
+                'c@1.1.0': { a: '1.0.0' },
+                'a@1.0.0': { x: '1.0.0' },
+                'a@1.1.0': { x: '2.0.0' },
+                'x@1.0.0': {},
+                'x@2.0.0': {},
+            },
+        );
+    }
+
+    it('compares every path to a package installed at several majors, which no set comparison can fool', () => {
+        expect(run('pnpm', swapLock('1.0.0'), swapLock('1.1.0')).lines).toEqual([
+            'new-pnpm: path importer . > p > a > x 1 -> 2',
+            'new-pnpm: path importer . > p > c > a > x 2 -> 1',
+        ]);
+    });
+
+    it('asks for a hand check, never prints nothing, when the path comparison is too large', () => {
+        writeFileSync(path.join(dir, 'old-pnpm'), swapLock('1.0.0'));
+        writeFileSync(path.join(dir, 'new-pnpm'), swapLock('1.1.0'));
+        const r = spawnSync(process.execPath, [SCRIPT, '--pnpm', 'old-pnpm', 'new-pnpm'], {
+            cwd: dir,
+            encoding: 'utf8',
+            env: { ...process.env, DEPENDENCY_PATH_STEP_LIMIT: '3' },
+        });
+        expect(r.status).toBe(0);
+        expect(r.stdout.trim()).toBe(
+            'new-pnpm: check by hand: too many dependency paths to compare (over 3 steps); ' +
+                'compare `pnpm why -r` or `cargo tree -i` on both sides for x',
+        );
+    });
+
     it('keeps the package manager document of a pnpm 12 lockfile apart from the project', () => {
         const lock = (svelte: string, devalue: string) =>
             [
