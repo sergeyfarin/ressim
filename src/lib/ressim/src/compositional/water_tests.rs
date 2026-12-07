@@ -1066,6 +1066,7 @@ fn water_case(initial_sw: f64) -> CaseConfig {
         gravity_enabled: false,
         initial_pressure_gradient_bar_per_m: None,
         separator_switch: None,
+        gas_recycle: Vec::new(),
         water: Some(WaterConfig {
             reference_pressure_bar: 200.0,
             formation_volume_factor: 1.02,

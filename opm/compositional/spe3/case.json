@@ -1,5 +1,5 @@
 {
-  "schema": "ressim-compositional-case/3",
+  "schema": "ressim-compositional-case/4",
   "fluid": "pinned-spe3",
   "grid": {
     "cells": 324,
@@ -409,5 +409,11 @@
         "temperature_k": 299.8166666666667
       }
     ]
-  }
+  },
+  "gas_recycle": [
+    {
+      "injector": "INJ",
+      "source": "PROD"
+    }
+  ]
 }

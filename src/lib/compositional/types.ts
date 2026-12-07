@@ -28,14 +28,23 @@ export const COMPOSITIONAL_SCHEDULE_CASE_SCHEMA = 'ressim-compositional-case/2';
  * metering the whole run through the fluid's initial train.
  */
 export const COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA = 'ressim-compositional-case/3';
+/**
+ * The case schema for a payload that recycles produced gas (`gas_recycle`, #97), with or without
+ * a schedule or a separator switch. Must match `api::GAS_RECYCLE_CASE_SCHEMA`.
+ */
+export const COMPOSITIONAL_GAS_RECYCLE_CASE_SCHEMA = 'ressim-compositional-case/4';
 /** The only checkpoint schema this build accepts. Must match `api::CHECKPOINT_SCHEMA`. */
 export const COMPOSITIONAL_CHECKPOINT_SCHEMA = 'ressim-compositional-checkpoint/1';
 
-/** The case schema discriminator: unscheduled `/1`, scheduled `/2`, separator switch `/3`. */
+/**
+ * The case schema discriminator: unscheduled `/1`, scheduled `/2`, separator switch `/3`, gas
+ * recycle `/4`.
+ */
 export type CompositionalCaseSchema =
   | typeof COMPOSITIONAL_CASE_SCHEMA
   | typeof COMPOSITIONAL_SCHEDULE_CASE_SCHEMA
-  | typeof COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA;
+  | typeof COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA
+  | typeof COMPOSITIONAL_GAS_RECYCLE_CASE_SCHEMA;
 
 /**
  * The fluid, chosen by name.
@@ -233,6 +242,22 @@ export interface CompositionalSeparatorSwitchConfig {
   stages: CompositionalSeparatorStageConfig[];
 }
 
+/**
+ * An injector re-injects a producer's separator gas (#97).
+ *
+ * Only the composition follows the producer: after every accepted step the injector's stream
+ * becomes the source's separator vapour for that step, so it lags production by one step. Until
+ * the source has produced gas, the injector's own `injection_composition` (required) is injected.
+ * An event that changes the injector's `injection` ends the recycle. `docs/SPE3_VALIDATION.md`
+ * §"Produced-gas recycle (#97)" has the contract.
+ */
+export interface CompositionalGasRecycleConfig {
+  /** The injecting well's id. */
+  injector: string;
+  /** The producing well whose separator gas it injects. */
+  source: string;
+}
+
 /** A checkpoint's record of a separator switch: still pending, or applied at a time. */
 export type CompositionalSeparatorSwitchRecord =
   | { state: 'pending' }
@@ -267,6 +292,8 @@ export interface CompositionalCaseConfig {
    * own train for the whole run. Present requires schema `/3`.
    */
   separator_switch?: CompositionalSeparatorSwitchConfig;
+  /** Produced-gas recycles (#97). Absent means none. Present requires schema `/4`. */
+  gas_recycle?: CompositionalGasRecycleConfig[];
 }
 
 /** What validation found that is admissible but worth acting on. */
@@ -422,6 +449,16 @@ export interface CompositionalCheckpoint {
    * declares one; restore never infers it from the pressure.
    */
   separator_switch?: CompositionalSeparatorSwitchRecord;
+  /**
+   * Per well, the separator-gas composition a recycling injector is injecting (#97). An entry is
+   * empty while the seed is in force or for a well that does not recycle. Present exactly when the
+   * config declares `gas_recycle`.
+   *
+   * An empty entry is `undefined` in a checkpoint taken straight from WASM (serde-wasm-bindgen
+   * writes `None` that way) and `null` after a JSON round trip. Restore accepts both, so test an
+   * entry with `== null`, never `=== null`.
+   */
+  gas_recycle?: (number[] | null | undefined)[];
 }
 
 /** Turn an engine rejection into something a person can act on, without implementation jargon. */

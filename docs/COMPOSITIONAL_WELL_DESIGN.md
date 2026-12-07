@@ -341,7 +341,13 @@ rather than two.
   `/2` as an unsupported schema instead of deserializing the payload, ignoring its events and
   running a different physical case. The checkpoint envelope stays `/1`, but its embedded `config`
   carries `/2`, so an older build rejects a scheduled checkpoint through that config. A case with
-  a `separator_switch` (#96, `docs/SPE3_VALIDATION.md`) uses `/3` under the same guard.
+  a `separator_switch` (#96, `docs/SPE3_VALIDATION.md`) uses `/3` under the same guard, and one
+  with `gas_recycle` (#97) uses `/4`.
+- **A recycled stream is still a prescribed stream.** `gas_recycle` (#97) changes an injector's
+  composition between accepted steps, never inside one, so the connection law above sees an
+  ordinary `z_inj` for the whole step. An event that sets the injector's `injection` ends the
+  recycle; a control-only event does not (`docs/SPE3_VALIDATION.md`, "Produced-gas recycle
+  (#97)").
 - **`t = 0` is the initial condition.** Events at zero are applied when the case is built, so the
   base control need not be repeated as a first no-op event.
 - **Shut-in is a control.** `{"control":"shut-in"}` zeroes the source, keeps the completions, and

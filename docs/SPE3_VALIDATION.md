@@ -210,28 +210,77 @@ bash scripts/validate-compositional.sh native
 The normal `thermo` gate includes every `comp_spe3_*` test. Julia is an offline fixture producer,
 not a browser dependency. The public scenario picker remains governed by #52's admission gates.
 
-## Reservoir scenario (#52) — modified case
+## Reservoir scenario (#52)
 
-`src/lib/catalog/scenarios/comp_spe3_gas_cycling.ts` builds a **modified** SPE3 Case 1 payload: the
-published nine-component characterization, the deck's four-layer grid and two-completion wells,
-6200 Mscf/d separator-gas production, 4700 Mscf/d recycle for ten years, then shut-in for the
-five-year blowdown. It is exported as `opm/compositional/spe3/case.json` and is **withheld from the
-picker**, because the recycle is not yet the published one, the independent 3-D JutulDarcy reference
-and its scorecard row are not committed. The fixed-recycle replay and its separator regressions
-are recorded under "Full-horizon replay (#157)" below.
+`src/lib/catalog/scenarios/comp_spe3_gas_cycling.ts` builds the SPE3 Case 1 payload: the published
+nine-component characterization, the deck's four-layer grid and two-completion wells, 6200 Mscf/d
+separator-gas production, 4700 Mscf/d of the producer's own separator gas recycled for ten years,
+then shut-in for the five-year blowdown. It is exported as `opm/compositional/spe3/case.json` and
+is **withheld from the picker**, because the independent 3-D JutulDarcy reference and its scorecard
+row are not committed. The replay and its separator regressions are recorded under "Full-horizon
+replay (#157)" below. Until #97 the payload was a **modified** case that froze the recycle at the
+initial separator-gas composition; the records before
+[With produced-gas recycle (#97)](#with-produced-gas-recycle-97) ran that case.
 
-### Explicit admission gap: frozen recycle composition
+### Produced-gas recycle (#97)
 
 The published problem recycles the **combined separator vapour**, whose composition changes as the
-reservoir produces. The engine can prescribe an injected composition but has no produced-gas
-composition feedback, so this payload holds the recycle stream at the initial separator-gas
-composition for ten years. That is a modified case, not unmodified SPE3 Case 1. The fixed 4700
-Mscf/d rate in #51 does not establish a fixed composition, and the black-oil OPM deck's absence of
-`WELLSTRE` cannot establish an EOS stream composition. Tracked as
-[#97](https://github.com/sergeyfarin/ressim/issues/97).
+reservoir produces. A case declares it in `CaseConfig::gas_recycle`, never on the fluid:
 
-The published project solicited compositional simulations. The OPM deck available locally is a
-black-oil approximation with `VAPOIL`; it supplies the grid, rock, wells and schedule, not the
+```json
+"gas_recycle": [{ "injector": "INJ", "source": "PROD" }]
+```
+
+- **What follows the producer.** Only the composition. The injector's control, here the published
+  4700 Mscf/d surface gas rate, is whatever the well and schedule declare; nothing equates
+  injection to production minus sales.
+- **When.** After every accepted step, the injector's stream becomes the source's separator vapour
+  for that step: the accepted component stream the ledger integrated, separated with
+  `surface_separation` on the train that step ran with (so a separator switch applies to the gas
+  of the steps after it, not the one that crossed), all stages' gas combined, normalised. The next
+  step injects it. **The composition lags production by one accepted step**; it is not an
+  unknown of the implicit solve. A monthly report is usually one step here, so the lag is about a
+  month. Coupling it implicitly would add the producer's stream derivatives to the injector's rows;
+  it is not done. **What the lag does to pressure and condensate is unmeasured.** On the replay
+  below the recycled composition moves by at most 2.2e-4 in any mole fraction from one monthly
+  report to the next (median 3.4e-5). That measures how much the feed varies, not the error the
+  lag makes. #195 measures that error against a lag-free reference at the same steps and under
+  timestep refinement before SPE3 is admitted to the picker (#52).
+- **Seed.** Until the source has produced gas, the injector's own `injection_composition` is
+  injected, so a recycling injector must declare one. The SPE3 seed is the initial fluid's
+  separator gas on the 815 psia train, to 1e-9
+  (`comp_spe3_case_recycles_the_producers_separator_gas`); it is the payload's former frozen
+  stream.
+- **No gas.** A step on which the source produced no separator gas (shut in, injecting, or
+  crossflowing so that some component enters the reservoir), or whose stream the separator cannot
+  split, keeps the last stream. The surface ledger reports a separator failure on its own: it
+  drops the surface rates rather than reporting zero.
+- **Ending it.** An event that sets the injector's `injection` ends the recycle for the rest of the
+  run. A control-only event, a shut-in included, does not, so SPE3's injector keeps its recycle
+  through the year-10 shut-in, where it injects nothing.
+- **Restart.** The recycled composition comes from a past producer stream the state cannot
+  reproduce, so a checkpoint of a recycling case always carries `gas_recycle`: one entry per well,
+  the composition being injected or `null` (no recycle, recycle ended, or seed still in force).
+  Restore never infers it, and refuses a missing record, a record for a case without recycling, a
+  wrong length, an entry on a well that is not recycling at the checkpoint's clock, and a
+  composition of the wrong width or not summing to one.
+- **Schema.** `ressim-compositional-case/4`, so an older build refuses the case rather than injecting
+  the seed for ten years.
+
+`comp_spe3_gas_recycle_*` (`compositional/gas_recycle_tests.rs`) run the SPE3 fluid on a 2 x 1 x 2
+box with a 60 000 m³/d gas producer, a 45 000 m³/d recycling gas injector in the opposite corner,
+and a separator switch 2 bar below the initial datum, which fires on the third of six one-day
+steps. The oracle is the ledger: each step's injected component moles, normalised, equal the
+producer's previous step separated independently on the train in force (to ≤ 3.6e-15), which
+differs from the other train by 1.9e-4; the first step injects the seed. The component ledger
+closes, a restore through serde continues bit for bit, an event replaces the stream and ends the
+recycle while a shut-in and reopening do not, every malformed checkpoint record is refused, and
+the payload is refused field by field. On this box the producer's first separator gas differs from
+the seed by 1.4e-8.
+
+The remaining differences from published Case 1 are the model choices below and the one-step
+lag, whose effect is unmeasured (#195). The published project solicited compositional simulations. The OPM deck available locally is
+a black-oil approximation with `VAPOIL`; it supplies the grid, rock, wells and schedule, not the
 benchmark's fluid model. A published comparison should use the compositional participants' curves.
 
 ### Other recorded model choices
@@ -252,18 +301,18 @@ benchmark's fluid model. A published comparison should use the compositional par
 - **Metadata agreement.** The generic `producerI/producerJ` are `(6, 6)`, matching the decoded
   completion cells, so spatial profiles sample the producer's actual location.
 
-The fixed-recycle replay completes the full horizon with the separator switch. The reservoir case
-still needs produced-gas recycle (#97), a JutulDarcy 3-D reference and its rows on the shared
-scorecard before it is offered.
+The reservoir case still needs a JutulDarcy 3-D reference and its rows on the shared scorecard
+before it is offered.
 
 ## Full-horizon replay (#157)
 
 `comp_spe3_full_horizon_replay` (`compositional/spe3_full_horizon_tests.rs`, `#[ignore]`) runs the
 authored payload from scratch at its monthly reports, the loop `CompositionalSession.run` uses:
 each 30.4375 d interval is advanced by `step(target - now)` until the report time. Every tolerance,
-solver option, the separator train and the frozen recycle composition are as authored. The records
-before [With the separator switch (#186)](#with-the-separator-switch-186) ran the payload's earlier
-fixed 815 psia train. The
+solver option, the separator train and the recycle are as authored. The records before
+[With the separator switch (#186)](#with-the-separator-switch-186) ran the payload's earlier
+fixed 815 psia train, and those before [With produced-gas recycle (#97)](#with-produced-gas-recycle-97)
+its frozen recycle composition. The
 module documentation lists the record's fields and the `SPE3_*` environment variables.
 
 **Pressure conventions.** *Datum pressure* is the quantity the separator rule names: each cell's
@@ -546,6 +595,70 @@ short of 5478.75 d, would be a real one. Against that control:
 These are the engine's own numbers on both trains. The separator flash on each train is verified
 against the independent Julia flash; the reservoir run with the switch has no independent
 reference yet (the 3-D JutulDarcy run #52 needs).
+
+### With produced-gas recycle (#97)
+
+The payload now recycles the producer's separator gas. Recorded on `9e05ecb0`, release, one core,
+AMD EPYC 3251, with the same command as above. A first run on `458fa62a`, whose engine and payload
+are the same, gave the identical record; its only failure was the crossing-window assertion, which
+then still expected report 124 and is now (124, 125] (see below).
+
+The run reaches **5478.75 d** (all 180 reports) without a step failure: 200 accepted steps, 21
+failed attempts and 1,494 Newton iterations in accepted attempts. The worst relative component
+balance is `2.5734606857662022e-11`. Wall time is 2,061 s with nothing else running (2,105 s for the first
+run, alongside the frontend and compositional gates). Neither well ran at its BHP limit on
+any accepted step. **The separator switch fired at 3804.6875 d** (report 125, 2476.27 psia), on
+the same accepted state as the replay's own datum crossing; report 124 at 3774.25 d is 2502.49
+psia.
+
+| Year | Day | Datum, PV (psia) | Average, PV (psia) | Separator gas (Mscf/d) | Condensate (STB/d) | Injector BHP (psia) | Two-phase cells | Steps | Failed | Newton | Wall (s) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 365.25 | 3410.9 | 3396.9 | 6200 | 672 | 3425.5 | 299 | 12 | 0 | 65 | 378 |
+| 2 | 730.50 | 3302.6 | 3288.5 | 6200 | 616 | 3317.2 | 290 | 12 | 0 | 95 | 132 |
+| 3 | 1095.75 | 3202.0 | 3187.9 | 6200 | 567 | 3216.6 | 280 | 12 | 0 | 128 | 129 |
+| 4 | 1461.00 | 3107.4 | 3093.3 | 6200 | 517 | 3122.0 | 274 | 13 | 1 | 94 | 161 |
+| 5 | 1826.25 | 3017.5 | 3003.4 | 6200 | 459 | 3032.1 | 266 | 16 | 4 | 120 | 232 |
+| 6 | 2191.50 | 2931.1 | 2917.0 | 6200 | 399 | 2945.9 | 262 | 16 | 5 | 134 | 227 |
+| 7 | 2556.75 | 2847.6 | 2833.5 | 6200 | 343 | 2862.5 | 257 | 12 | 0 | 111 | 97 |
+| 8 | 2922.00 | 2766.4 | 2752.3 | 6200 | 291 | 2781.5 | 255 | 15 | 3 | 146 | 167 |
+| 9 | 3287.25 | 2687.0 | 2672.9 | 6200 | 248 | 2702.4 | 253 | 16 | 4 | 119 | 150 |
+| 10 | 3652.50 | 2609.1 | 2595.0 | 6200 | 216 | shut | 253 | 16 | 4 | 150 | 162 |
+| 11 | 4017.75 | 2296.9 | 2282.8 | 6200 | 173 | shut | 253 | 12 | 0 | 77 | 61 |
+| 12 | 4383.00 | 2002.4 | 1988.3 | 6200 | 139 | shut | 253 | 12 | 0 | 68 | 51 |
+| 13 | 4748.25 | 1717.9 | 1703.8 | 6200 | 113 | shut | 256 | 12 | 0 | 65 | 45 |
+| 14 | 5113.50 | 1437.9 | 1423.8 | 6200 | 94 | shut | 286 | 12 | 0 | 62 | 37 |
+| 15 | 5478.75 | 1157.3 | 1143.3 | 6200 | 81 | shut | 293 | 12 | 0 | 60 | 32 |
+
+Columns as in the tables above, from the `9e05ecb0` record. Average reservoir pressure ends at
+**1143.3 psia**, so 15 years still come before the 1,000 psia endpoint. The producer holds its
+6200 Mscf/d target throughout; its lowest BHP is 1095.5 psia. Cumulatives at 15 years: 33.97 Bscf
+of separator gas and 1.902 MMSTB of condensate produced, 17.17 Bscf injected, 317 STB of water
+produced.
+
+**What the recycle changes**, against the frozen-recycle record on `cb3d58f7` (same separator
+switch, same engine apart from #97):
+
+- **The first report is identical**, because the first step injects the seed. From report 2 the
+  injector injects the producer's gas. On report 1 that gas differs from the seed by at most
+  8.5e-12 in any mole fraction, which confirms the seed is the initial separator gas.
+- **The recycled gas leans out in heavies as condensate drops out.** Its methane fraction rises from
+  0.72186 (the seed) to 0.72239 at year 1, 0.72700 at year 5 and 0.72813 at year 10, and its C7+
+  fraction falls from 1.73e-3 to 1.31e-3. At year 10 the largest difference from the seed in any
+  mole fraction is 6.3e-3.
+- **The reservoir holds slightly more pressure**: the datum ends cycling at 2609.1 against
+  2603.8 psia (+5.3 psi). **The 2500 psia crossing moves one report later**, from report 124
+  (3774.25 d) to report 125 (3804.6875 d), and the replay's crossing window moves with it, from
+  (123, 124] to (124, 125] months. At 15 years the datum is 1157.3 against 1155.4 psia.
+- **Condensate barely moves**: within 0.5 STB/d at every year-end shown during cycling. Cumulative
+  condensate is 1.9020 against 1.9015 MMSTB (+0.03 %). Separator gas is on target in both runs.
+- **The solve costs more during cycling**: 200 steps, 21 failed attempts and 1,494 Newton
+  iterations against 184, 4 and 1,293. All 21 failed attempts are in years 4–10, while the
+  injector is open (1, 4, 5, 0, 3, 4 and 4 a year); the blowdown years have none in either run. Each costs a step cut, not the run, and they are not classified yet
+  ([#191](https://github.com/sergeyfarin/ressim/issues/191)).
+
+The recycle has no independent reference yet: the 3-D JutulDarcy run #52 needs would have to
+recycle the same way. The ledger oracle in `comp_spe3_gas_recycle_*` checks the mechanism on a
+small box, not this run's answer.
 
 ### Reproducers
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA } from '../../compositional/types';
+import { COMPOSITIONAL_GAS_RECYCLE_CASE_SCHEMA } from '../../compositional/types';
 import type { CompositionalCaseConfig } from '../../compositional/types';
 import { getScenario, listScenarios } from '../scenarios';
 import { compositionalWellState } from '../../compositional/runRecord';
@@ -21,17 +21,20 @@ describe('comp_spe3_gas_cycling', () => {
         expect(committedCase).toEqual(base);
     });
 
-    it('labels the frozen recycle stream as a modified case with its own admission gap', () => {
-        expect(comp_spe3_gas_cycling.label).toMatch(/modified/i);
-        expect(comp_spe3_gas_cycling.description).toMatch(/frozen|fixed/i);
-        expect(comp_spe3_gas_cycling.description).toMatch(/#97/);
+    it('recycles the producer\'s separator gas into the injector, and says so', () => {
+        expect(base.gas_recycle).toEqual([{ injector: 'INJ', source: 'PROD' }]);
+        expect(comp_spe3_gas_cycling.label).not.toMatch(/modified|fixed/i);
+        expect(comp_spe3_gas_cycling.description).not.toMatch(/modified/i);
+        expect(comp_spe3_gas_cycling.catalog.parameterSummary).not.toMatch(/modified|fixed recycle/i);
+        expect(comp_spe3_gas_cycling.description).toMatch(/recycles the producer's separator gas/);
+        expect(comp_spe3_gas_cycling.description).not.toMatch(/frozen/i);
         expect(comp_spe3_gas_cycling.analyticalMethodReference).toMatch(/#97/);
     });
 
-    it('runs the nine-component SPE3 characterization on a scheduled, separator-switched case', () => {
+    it('runs the nine-component SPE3 characterization on a scheduled, switched, recycling case', () => {
         expect(comp_spe3_gas_cycling.params.fluidModel).toBe('compositional');
-        // A schedule alone would be /2; the separator switch needs /3 (#96, #186).
-        expect(base.schema).toBe(COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA);
+        // A schedule alone would be /2 and the separator switch /3; gas recycling needs /4 (#97).
+        expect(base.schema).toBe(COMPOSITIONAL_GAS_RECYCLE_CASE_SCHEMA);
         expect(base.fluid).toBe('pinned-spe3');
         expect(base.initial_composition).toHaveLength(9);
         expect(base.initial_composition.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 12);
@@ -85,7 +88,7 @@ describe('comp_spe3_gas_cycling', () => {
         ]);
     });
 
-    it('injects the initial separator gas, normalised to a composition', () => {
+    it('seeds the recycle with the initial separator gas, normalised to a composition', () => {
         const injector = base.wells.find((well) => well.id === 'INJ');
         expect(injector?.injection_composition).toHaveLength(9);
         expect(injector?.injection_composition?.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 12);

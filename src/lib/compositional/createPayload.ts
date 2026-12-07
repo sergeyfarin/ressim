@@ -12,10 +12,12 @@ import {
   COMPOSITIONAL_CASE_SCHEMA,
   COMPOSITIONAL_SCHEDULE_CASE_SCHEMA,
   COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA,
+  COMPOSITIONAL_GAS_RECYCLE_CASE_SCHEMA,
   type CompositionalBoxGridConfig,
   type CompositionalCaseSchema,
   type CompositionalCaseConfig,
   type CompositionalFluidChoice,
+  type CompositionalGasRecycleConfig,
   type CompositionalInjectionConfig,
   type CompositionalRelPermConfig,
   type CompositionalSeparatorSwitchConfig,
@@ -29,6 +31,7 @@ const SUPPORTED_CASE_SCHEMAS: readonly CompositionalCaseSchema[] = [
   COMPOSITIONAL_CASE_SCHEMA,
   COMPOSITIONAL_SCHEDULE_CASE_SCHEMA,
   COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA,
+  COMPOSITIONAL_GAS_RECYCLE_CASE_SCHEMA,
 ];
 
 /** Which engine a payload is asking for. */
@@ -94,9 +97,13 @@ export function assertCompositionalPayload(payload: unknown): string | null {
 
 /**
  * The oldest schema that can carry what this case declares, so an older build still reads every
- * case it can run: `/3` for a separator switch, `/2` for a schedule, `/1` otherwise.
+ * case it can run: `/4` for gas recycling, `/3` for a separator switch, `/2` for a schedule, `/1`
+ * otherwise.
  */
 function caseSchemaFor(input: CompositionalCaseInput): CompositionalCaseSchema {
+  if (input.gasRecycle?.length) {
+    return COMPOSITIONAL_GAS_RECYCLE_CASE_SCHEMA;
+  }
   if (input.separatorSwitch) {
     return COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA;
   }
@@ -130,6 +137,8 @@ export interface CompositionalCaseInput {
   initialPressureGradientBarPerM?: number;
   /** A one-way separator-train change on a datum-pressure limit (#96). Needs `boxGrid`. */
   separatorSwitch?: CompositionalSeparatorSwitchConfig;
+  /** Injectors that re-inject a producer's separator gas (#97). Each needs a seed composition. */
+  gasRecycle?: CompositionalGasRecycleConfig[];
 }
 
 /** Copy an injected stream without sharing arrays with the caller's params object. */
@@ -215,6 +224,9 @@ export function buildCompositionalCase(input: CompositionalCaseInput): Compositi
             stages: input.separatorSwitch.stages.map((stage) => ({ ...stage })),
           },
         }
+      : {}),
+    ...(input.gasRecycle?.length
+      ? { gas_recycle: input.gasRecycle.map((recycle) => ({ ...recycle })) }
       : {}),
   };
 }

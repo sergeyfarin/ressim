@@ -1,13 +1,14 @@
 //! #157: the authored SPE3 payload run from scratch over its full 15-year horizon.
 //!
-//! `opm/compositional/spe3/case.json` is the **modified fixed-recycle** Case 1
-//! (`comp_spe3_gas_cycling.ts`): 6200 Mscf/d separator-gas production, 4700 Mscf/d recycle at the
-//! initial separator-gas composition for ten years, then shut-in for the five-year blowdown. The
-//! case declares the published separator switch (#96, #186): the 815 psia primary goes to 315 psia
-//! at the first accepted state whose 7500 ft datum pressure is below 2500 psia. This replay fixes
-//! nothing; it records where the case gets to, what it costs, how reservoir pressure behaves and
-//! when the engine switched the train, so that #97 (produced-gas recycling) is decided on measured
-//! evidence. Results: `docs/SPE3_VALIDATION.md`, "Full-horizon replay (#157)".
+//! `opm/compositional/spe3/case.json` is Case 1 (`comp_spe3_gas_cycling.ts`): 6200 Mscf/d
+//! separator-gas production and 4700 Mscf/d of recycle for ten years, then shut-in for the
+//! five-year blowdown. The injector recycles the producer's separator gas (#97): after every
+//! accepted step its stream becomes the gas the producer made over that step, so the record also
+//! carries the injected composition at each report. The case declares the published separator
+//! switch (#96, #186): the 815 psia primary goes to 315 psia at the first accepted state whose
+//! 7500 ft datum pressure is below 2500 psia. This replay fixes nothing; it records where the case
+//! gets to, what it costs, how reservoir pressure behaves, when the engine switched the train and
+//! what the injector recycled. Results: `docs/SPE3_VALIDATION.md`, "Full-horizon replay (#157)".
 //!
 //! The loop mirrors `CompositionalSession.run` in the worker: one report per scenario interval
 //! (the deck's calendar month, 30.4375 d, 180 reports), each interval advanced by
@@ -54,9 +55,12 @@ const INITIAL_DATUM_PRESSURE_BAR: f64 = 3550.0 * PSI_TO_BAR;
 const SEPARATOR_SWITCH_BAR: f64 = 2500.0 * PSI_TO_BAR;
 /// SPE 12278 pp. 983–984: the run ends at 1,000 psi average reservoir pressure if before 15 years.
 const ENDPOINT_AVERAGE_BAR: f64 = 1000.0 * PSI_TO_BAR;
-/// The crossing falls after report 123 and by report 124 (SPE3 validation, #164; unchanged with the
-/// separator switch, because the switch only changes the train after the crossing step).
-const DATUM_CROSSING_WINDOW_DAYS: (f64, f64) = (123.0 * MONTH_DAYS, 124.0 * MONTH_DAYS);
+/// The crossing falls after report 124 and by report 125. With the frozen recycle it fell after
+/// report 123 and by 124 (#164, #186); recycling the producer's gas (#97) leaves the datum 5.3 psi
+/// higher at the end of cycling (2609.1 against 2603.8 psia), and report 124 is now 2502.5 psia,
+/// above the limit, so the crossing moves one report later (`docs/SPE3_VALIDATION.md`, "With
+/// produced-gas recycle (#97)"). The window is still one monthly report wide.
+const DATUM_CROSSING_WINDOW_DAYS: (f64, f64) = (124.0 * MONTH_DAYS, 125.0 * MONTH_DAYS);
 
 fn spe3_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../opm/compositional/spe3")
@@ -353,6 +357,8 @@ fn run(last_day: f64) -> Outcome {
             "producer_bhp_bar": snapshot.well_bhp_bar.first(),
             "injector_gas_m3_day": inj_gas,
             "injector_bhp_bar": snapshot.well_bhp_bar.get(1),
+            // The recycled gas the injector will inject next; `null` while its seed is in force.
+            "injector_recycled_composition": case.recycled_gas_composition(1),
             "producer_bhp_limited_steps": limited[0],
             "injector_bhp_limited_steps": limited[1],
             "two_phase_cells": two_phase,
@@ -484,7 +490,7 @@ fn comp_spe3_datum_pressure_is_the_initial_datum_pressure() {
 /// The engine's separator switch must fire on exactly the accepted state at which this replay's own
 /// datum pressure first falls below 2500 psia, and not before.
 #[test]
-#[ignore = "SPE3 Case 1 (modified) over 15 years at monthly reports; minutes; run with --release"]
+#[ignore = "SPE3 Case 1 over 15 years at monthly reports; minutes; run with --release"]
 fn comp_spe3_full_horizon_replay() {
     let last_day = std::env::var("SPE3_LAST_DAY").map_or(HORIZON_DAYS, |v| {
         v.parse()
