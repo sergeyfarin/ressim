@@ -136,7 +136,9 @@ exists, labelled `blocked` with the prerequisite named).
 
   It compares the majors each package is installed at and the major each dependent resolves
   to. The second comparison catches a caller that moves to a new major while other callers
-  keep both majors installed, which leaves the package list unchanged.
+  keep both majors installed, which leaves the package list unchanged. A line ending
+  `(ambiguous …)` means several versions of one dependent were replaced at once and the lockfile
+  cannot say which one moved. Check it by hand with `pnpm why -r <name>`.
 
 What may be said in public about an alert depends on whether the vulnerability is already
 public. `SECURITY.md` governs: nothing unpublished is disclosed before a fix.

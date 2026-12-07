@@ -131,6 +131,43 @@ describe('pnpm-lock.yaml', () => {
         const bumped = pnpmLock({ svelte: '5.60.2' }, { 'svelte@5.60.2': { devalue: '5.9.9' }, 'devalue@5.9.9': {} });
         expect(run('pnpm', lock, bumped)).toEqual({ status: 0, lines: [], err: '' });
     });
+
+    it('keeps each snapshot of a dependent separate when several share a major line', () => {
+        // wrapper 1.0 moves from color 1 to 2; 1.1 and 1.2 keep 2 and 1, so the union over the
+        // three versions is {1,2} on both sides.
+        const lock = (color: string) =>
+            pnpmLock({}, {
+                'wrapper@1.0.0': { color },
+                'wrapper@1.1.0': { color: '2.0.0' },
+                'wrapper@1.2.0': { color: '1.0.0' },
+                'color@1.0.0': {},
+                'color@2.0.0': {},
+            });
+        expect(run('pnpm', lock('1.0.0'), lock('2.0.0')).lines).toEqual([
+            'new-pnpm: wrapper@1.0.0 needs color 1 -> 2',
+        ]);
+    });
+
+    it('flags an ambiguous replacement instead of printing nothing', () => {
+        // Two versions of wrapper on one major line are both replaced, and color resolves to
+        // both majors on each side: which version moved cannot be told from the lockfile.
+        const before = pnpmLock({}, {
+            'wrapper@1.0.0': { color: '1.0.0' },
+            'wrapper@1.1.0': { color: '2.0.0' },
+            'color@1.0.0': {},
+            'color@2.0.0': {},
+        });
+        const after = pnpmLock({}, {
+            'wrapper@1.0.1': { color: '2.0.0' },
+            'wrapper@1.1.1': { color: '1.0.0' },
+            'color@1.0.0': {},
+            'color@2.0.0': {},
+        });
+        const { lines } = run('pnpm', before, after);
+        expect(lines).toEqual([
+            'new-pnpm: wrapper@1 needs color 1,2 -> 1,2 (ambiguous: 2 versions replaced by 2; check by hand)',
+        ]);
+    });
 });
 
 describe('Cargo.lock', () => {
@@ -152,7 +189,7 @@ describe('Cargo.lock', () => {
         expect(status).toBe(0);
         // rand keeps both majors installed, so only the caller's own line shows the move; the
         // added crate is listed as added.
-        expect(lines).toEqual(['new-cargo: tool (none) -> 1', 'new-cargo: engine@0.1 needs rand 0.8 -> 0.9']);
+        expect(lines).toEqual(['new-cargo: tool (none) -> 1', 'new-cargo: engine@0.1.0 needs rand 0.8 -> 0.9']);
     });
 
     it('resolves an unversioned dependency entry to the only version present', () => {
@@ -160,8 +197,17 @@ describe('Cargo.lock', () => {
         const after = cargoLock([{ name: 'app', version: '1.0.0', deps: ['faer'] }, { name: 'faer', version: '0.25.0' }]);
         expect(run('cargo', before, after).lines).toEqual([
             'new-cargo: faer 0.24 -> 0.25',
-            'new-cargo: app@1 needs faer 0.24 -> 0.25',
+            'new-cargo: app@1.0.0 needs faer 0.24 -> 0.25',
         ]);
+    });
+
+    it('does not let a trailing [[patch.unused]] table overwrite the last package', () => {
+        const lock = (lib: string) =>
+            cargoLock([{ name: 'app', version: '0.1.0', deps: ['lib'] }, { name: 'lib', version: lib }]) +
+            '\n[[patch.unused]]\nname = "other"\nversion = "3.0.0"\n';
+        const { status, lines } = run('cargo', lock('1.0.0'), lock('2.0.0'));
+        expect(status).toBe(0);
+        expect(lines).toEqual(['new-cargo: lib 1 -> 2', 'new-cargo: app@0.1.0 needs lib 1 -> 2']);
     });
 });
 
