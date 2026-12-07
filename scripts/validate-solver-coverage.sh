@@ -236,16 +236,23 @@ check_gate_coverage() {
     fi
 
     local running
-    running="$(LC_ALL=C comm -23 "$tests_file" "$ignored_file" | awk -F '\t' '$2 != "" { print $2 }')"
+    # Still `<target>\t<name>`, so the same name in two targets stays two tests through the
+    # count and the report.
+    running="$(LC_ALL=C comm -23 "$tests_file" "$ignored_file" | awk -F '\t' '$2 != ""')"
     rm -f "$tests_file" "$ignored_file"
     local ungated
     # `cargo test <filter>` selects by substring in every target, so a test is gated when any
-    # filter is a substring of its path.
-    ungated="$(printf '%s\n' "$running" | awk '
+    # filter is a substring of its path. A name that is ungated in more than one target is
+    # reported once per target, numbered in `cargo test -- --list` order.
+    ungated="$(printf '%s\n' "$running" | awk -F '\t' '
         NR == FNR { if ($0 != "") filters[++n] = $0; next }
-        $0 == "" { next }
-        { for (i = 1; i <= n; i++) if (index($0, filters[i])) next; print }
-    ' "$filters_file" - | LC_ALL=C sort -u)"
+        $2 == "" { next }
+        { for (i = 1; i <= n; i++) if (index($2, filters[i])) next; target[++m] = $1; name[m] = $2; seen[$2]++ }
+        END {
+            for (k = 1; k <= m; k++)
+                print name[k] (seen[name[k]] > 1 ? " (test target " target[k] " of the listing)" : "")
+        }
+    ' "$filters_file" - | LC_ALL=C sort)"
     local total
     total="$(printf '%s\n' "$running" | grep -c .)" || total=0
     rm -f "$filters_file"
