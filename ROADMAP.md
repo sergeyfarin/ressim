@@ -143,9 +143,10 @@ and C13's product integration is complete (#29). Next:
   [#175](https://github.com/sergeyfarin/ressim/issues/175)), and the separator stability fix
   ([#164](https://github.com/sergeyfarin/ressim/issues/164)). The fixed-recycle replay completes
   15 years (5478.75 d). Datum pressure stays above 2500 psia through cycling and crosses it
-  between 3743.8125 d and 3774.25 d. A fixed high-pressure train can therefore serve a restricted
-  case through day 3743.8125. Following the published separator rule through blowdown needs
-  [#96 — Switchable separator train](https://github.com/sergeyfarin/ressim/issues/96). Published
+  between 3743.8125 d and 3774.25 d. The payload now follows the published separator rule through
+  blowdown ([#96](https://github.com/sergeyfarin/ressim/issues/96),
+  [#186](https://github.com/sergeyfarin/ressim/issues/186)): the train switches at 3774.25 d and
+  the replay still completes 15 years. Published
   Case 1 needs the same datum-pressure evidence from the produced-gas recycle path. SPE3 then needs
   [#97 — Produced-gas recycling](https://github.com/sergeyfarin/ressim/issues/97), or an owner
   decision to offer the labelled modified fixed-recycle case first. After that come its own 3-D
