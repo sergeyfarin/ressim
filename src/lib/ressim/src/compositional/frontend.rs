@@ -42,7 +42,8 @@ fn parse<T: serde::de::DeserializeOwned>(value: JsValue, what: &str) -> Result<T
 
 #[wasm_bindgen]
 impl CompositionalSimulator {
-    /// Build a case from a `ressim-compositional-case/1` payload.
+    /// Build a case from a `ressim-compositional-case/1`, `/2` (schedule) or `/3` (separator switch)
+    /// payload.
     ///
     /// Everything unsupported is refused here, before anything is allocated, and the rejection
     /// names the field.
