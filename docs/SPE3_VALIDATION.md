@@ -240,9 +240,12 @@ reservoir produces. A case declares it in `CaseConfig::gas_recycle`, never on th
   of the steps after it, not the one that crossed), all stages' gas combined, normalised. The next
   step injects it. **The composition lags production by one accepted step**; it is not an
   unknown of the implicit solve. A monthly report is usually one step here, so the lag is about a
-  month. Coupling it implicitly would add the producer's stream derivatives to the injector's rows,
-  for a composition that changes by at most 2.2e-4 in any mole fraction from one monthly report to
-  the next over the ten cycling years (median 3.4e-5, on the replay below); it is not done.
+  month. Coupling it implicitly would add the producer's stream derivatives to the injector's rows;
+  it is not done. **What the lag does to pressure and condensate is unmeasured.** On the replay
+  below the recycled composition moves by at most 2.2e-4 in any mole fraction from one monthly
+  report to the next (median 3.4e-5). That measures how much the feed varies, not the error the
+  lag makes. #195 measures that error against a lag-free reference at the same steps and under
+  timestep refinement before SPE3 is admitted to the picker (#52).
 - **Seed.** Until the source has produced gas, the injector's own `injection_composition` is
   injected, so a recycling injector must declare one. The SPE3 seed is the initial fluid's
   separator gas on the 815 psia train, to 1e-9
@@ -276,7 +279,7 @@ the payload is refused field by field. On this box the producer's first separato
 the seed by 1.4e-8.
 
 The remaining differences from published Case 1 are the model choices below and the one-step
-lag. The published project solicited compositional simulations. The OPM deck available locally is
+lag, whose effect is unmeasured (#195). The published project solicited compositional simulations. The OPM deck available locally is
 a black-oil approximation with `VAPOIL`; it supplies the grid, rock, wells and schedule, not the
 benchmark's fluid model. A published comparison should use the compositional participants' curves.
 
