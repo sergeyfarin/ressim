@@ -528,10 +528,15 @@ condensate produced, 17.17 Bscf injected, 319 STB of water produced.
 **What the switch changes.** A control replay on the same commit with the switch removed from
 `case.json` (schema `/2`, a scratch worktree, not committed) reproduces the `a5fdc646` fixed-train
 record exactly: 184 steps, 4 failed attempts, 1,294 Newton, worst balance
-`6.384051631036567e-11`, the crossing at 3774.25 d. Against that control:
+`6.384051631036567e-11`, the crossing at 3774.25 d. The comparison artifact is the control's
+`SPE3_REPLAY_OUT` record, not its test result. The control reaches all 180 reports and writes the
+record, then **exits 101 by design**: the replay's last assertion requires the engine's switch
+time to equal the datum crossing, and with the switch removed the engine reports none
+(`left: None`, `right: Some(3774.25)`). Any other failure, such as a step failure or a reached day
+short of 5478.75 d, would be a real one. Against that control:
 
-- **Through report 124 the two runs are identical**: every report's datum pressure agrees to the
-  last bit, as the latch requires.
+- **Through report 124 the two runs are identical**: every recorded field except wall time agrees
+  to the last bit, as the latch requires. Report 125 is the first that differs.
 - **Condensate falls on the 315 psia train**: 197.0 against 199.9 STB/d at report 125 (−1.5 %),
   growing to 81.7 against 85.6 STB/d at 15 years (−4.5 %). Cumulative condensate is 1.9015 against
   1.9074 MMSTB (−0.31 %).
