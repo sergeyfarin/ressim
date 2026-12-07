@@ -19,6 +19,8 @@
 //! Design: `docs/ENGINE_PAYLOAD_BOUNDARY_DESIGN_2026-09-21.md`, Phase 1. `compositional/api.rs`
 //! is the same pattern for the compositional model, and is where this one's shape comes from.
 
+use rand::rngs::StdRng;
+use rand::{Rng, RngExt, SeedableRng};
 use serde::{Deserialize, Serialize};
 
 use crate::pvt;
@@ -183,6 +185,68 @@ impl ReservoirSimulator {
             .ok_or("Three-phase relperm props must be configured before SWOF/SGOF tables")?;
         scal.tables = Some(tables);
         Ok(())
+    }
+
+    /// Fill the permeability field with independent uniform draws in `[min_perm, max_perm]` mD.
+    ///
+    /// `seed` selects the stream: `Some` draws from `StdRng::seed_from_u64(seed)`, `None` from the
+    /// thread RNG, which is not reproducible. Each cell takes three draws in the order x, y, z,
+    /// and the vertical draw is divided by ten, so `perm_z` lies in `[min_perm, max_perm] / 10`.
+    ///
+    /// **What a seed reproduces.** `StdRng` is not portable by rand's own definition: a later
+    /// rand release may change its algorithm, so a seeded field is fixed at most for the rand and
+    /// chacha20 versions in `Cargo.lock`. What has been checked is one fixture, the 36 values of
+    /// `random_permeability_seeded_field_matches_pre_refactor_bits` (3x2x2 cells, bounds
+    /// 37.5..=812.25 mD, seed 20261207): with rand 0.10.4 / chacha20 0.10.2 it matched bit for bit
+    /// on native x86_64 and, in standalone probes of the same loop, on wasm32-wasip1 and
+    /// wasm32-unknown-unknown under Node (#152). That test detects a change to those 36 values,
+    /// on the target it runs on (native); it is not a proof that every seed agrees across targets.
+    ///
+    /// This used to be two wasm-exported setters in `frontend.rs`, each with its own copy of the
+    /// validation and the sampling loop. The policy is the engine's, so it lives here and both
+    /// bindings forward to it (#152). The draw order is part of the contract: changing it changes
+    /// every seeded scenario's field.
+    pub fn apply_random_permeability(
+        &mut self,
+        min_perm: f64,
+        max_perm: f64,
+        seed: Option<u64>,
+    ) -> Result<(), String> {
+        if !min_perm.is_finite() || !max_perm.is_finite() {
+            return Err("Permeability bounds must be finite numbers".to_string());
+        }
+        if min_perm <= 0.0 || max_perm <= 0.0 {
+            return Err(format!(
+                "Permeability bounds must be positive, got min={}, max={}",
+                min_perm, max_perm
+            ));
+        }
+        if min_perm > max_perm {
+            return Err(format!(
+                "Invalid permeability bounds: min ({}) cannot exceed max ({})",
+                min_perm, max_perm
+            ));
+        }
+        match seed {
+            Some(seed) => {
+                self.fill_random_permeability(&mut StdRng::seed_from_u64(seed), min_perm, max_perm)
+            }
+            None => self.fill_random_permeability(&mut rand::rng(), min_perm, max_perm),
+        }
+        Ok(())
+    }
+
+    fn fill_random_permeability<R: Rng + ?Sized>(
+        &mut self,
+        rng: &mut R,
+        min_perm: f64,
+        max_perm: f64,
+    ) {
+        for i in 0..self.nx * self.ny * self.nz {
+            self.perm_x[i] = rng.random_range(min_perm..=max_perm);
+            self.perm_y[i] = rng.random_range(min_perm..=max_perm);
+            self.perm_z[i] = rng.random_range(min_perm..=max_perm) / 10.0;
+        }
     }
 
     /// Set or clear the sweep configuration. `None` clears it.

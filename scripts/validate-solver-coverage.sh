@@ -92,6 +92,9 @@ run_shared() {
     # #40: the whole physics module, so a test added there is gated without being listed. Five
     # of its tests sat failing on master for want of exactly this line (~9 s debug).
     run_test tests::physics::
+    # The setter and public-step API contracts, including the random-permeability fixture (#152).
+    # Matched by none of the names above until then, apart from seven listed individually (~0.3 s).
+    run_test tests::runtime_api::
 }
 
 run_fim() {
