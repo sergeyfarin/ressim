@@ -450,11 +450,15 @@ export interface CompositionalCheckpoint {
    */
   separator_switch?: CompositionalSeparatorSwitchRecord;
   /**
-   * Per well, the separator-gas composition a recycling injector is injecting (#97), `null` while
-   * its seed is in force or for a well that does not recycle. Present exactly when the config
-   * declares `gas_recycle`.
+   * Per well, the separator-gas composition a recycling injector is injecting (#97). An entry is
+   * empty while the seed is in force or for a well that does not recycle. Present exactly when the
+   * config declares `gas_recycle`.
+   *
+   * An empty entry is `undefined` in a checkpoint taken straight from WASM (serde-wasm-bindgen
+   * writes `None` that way) and `null` after a JSON round trip. Restore accepts both, so test an
+   * entry with `== null`, never `=== null`.
    */
-  gas_recycle?: (number[] | null)[];
+  gas_recycle?: (number[] | null | undefined)[];
 }
 
 /** Turn an engine rejection into something a person can act on, without implementation jargon. */
