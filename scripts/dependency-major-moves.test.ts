@@ -123,7 +123,7 @@ describe('pnpm-lock.yaml', () => {
         });
         const { lines } = run('pnpm', before, after);
         expect(lines).toContain('new-pnpm: importer . needs vite 7 -> 8');
-        expect(lines).toContain('new-pnpm: importer . needs shim 1 -> 2');
+        expect(lines).toContain('new-pnpm: importer . needs real 1 -> 2');
     });
 
     it('prints nothing when no major moved', () => {
@@ -263,8 +263,12 @@ describe('pnpm-lock.yaml', () => {
         expect(lines).toEqual(['new-pnpm: importer . reaches color 1 -> 2']);
     });
 
-    /** p 1.0 reaches x 1 through `a` and x 2 through `c > a`; p 1.1 swaps them. Every set stays equal. */
-    function swapLock(p: string) {
+    /**
+     * p 1.0 reaches x 1 through `a` and x 2 through `c > a`; p 1.1 swaps them. Every set stays
+     * equal. With `alias`, `a` imports x under the npm alias `xa`.
+     */
+    function swapLock(p: string, alias = false) {
+        const x = (version: string): Record<string, string> => (alias ? { xa: `x@${version}` } : { x: version });
         return lockYaml(
             { '.': { p }, tools: { p0: 'p@1.0.0', p1: 'p@1.1.0' } },
             {
@@ -272,8 +276,8 @@ describe('pnpm-lock.yaml', () => {
                 'p@1.1.0': { a: '1.1.0', c: '1.1.0' },
                 'c@1.0.0': { a: '1.1.0' },
                 'c@1.1.0': { a: '1.0.0' },
-                'a@1.0.0': { x: '1.0.0' },
-                'a@1.1.0': { x: '2.0.0' },
+                'a@1.0.0': x('1.0.0'),
+                'a@1.1.0': x('2.0.0'),
                 'x@1.0.0': {},
                 'x@2.0.0': {},
             },
@@ -284,6 +288,29 @@ describe('pnpm-lock.yaml', () => {
         expect(run('pnpm', swapLock('1.0.0'), swapLock('1.1.0')).lines).toEqual([
             'new-pnpm: path importer . > p > a > x 1 -> 2',
             'new-pnpm: path importer . > p > c > a > x 2 -> 1',
+        ]);
+    });
+
+    it('follows a path whose last step is an npm alias to the package it resolves to', () => {
+        expect(run('pnpm', swapLock('1.0.0', true), swapLock('1.1.0', true)).lines).toEqual([
+            'new-pnpm: path importer . > p > a > xa (x) 1 -> 2',
+            'new-pnpm: path importer . > p > c > a > xa (x) 2 -> 1',
+        ]);
+    });
+
+    it('prints what it cannot compare: a dependency without a semver version, a resolution naming no entry', () => {
+        const before = lockYaml({ '.': { lib: '1.0.0', gitdep: 'https://codeload.github.com/o/r/tar.gz/abc' } }, {
+            'lib@1.0.0': {},
+        });
+        const after = lockYaml({ '.': { lib: '1.0.0', gitdep: 'https://codeload.github.com/o/r/tar.gz/abc' } }, {
+            'lib@1.0.0': { gone: '3.0.0' },
+        });
+        expect(run('pnpm', before, after).lines).toEqual([
+            'new-pnpm: not compared: no lockfile entry (new): importer . > gitdep -> gitdep@https://codeload.github.com/o/r/tar.gz/abc',
+            'new-pnpm: not compared: no lockfile entry (new): lib@1.0.0 > gone -> gone@3.0.0',
+            'new-pnpm: not compared: no lockfile entry (old): importer . > gitdep -> gitdep@https://codeload.github.com/o/r/tar.gz/abc',
+            'new-pnpm: not compared: no semver version (new): gitdep: https://codeload.github.com/o/r/tar.gz/abc',
+            'new-pnpm: not compared: no semver version (old): gitdep: https://codeload.github.com/o/r/tar.gz/abc',
         ]);
     });
 

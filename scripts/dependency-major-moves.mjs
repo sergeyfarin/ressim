@@ -28,14 +28,22 @@
  *     at the same several majors on both sides and not named above. Every name path from every
  *     root to it is compared with the major it ends at; `(none)` means the path is new or gone.
  *   - `check by hand: ...`: the path comparison would take too long; compare by hand.
+ *   - `not compared: ...`: a dependency without a semver version (git, tarball, `file:`), or a
+ *     resolution that names no entry in the lockfile, which means the parser misread it.
  *
  * The lines above `path` explain most moves briefly, but they compare sets and a symmetric
- * change can fool them. The path comparison closes that gap, so no output means: every package
- * is installed at the same majors on both sides, and every package installed at several majors
- * is reached through the same name paths, each ending at the same major. A package installed at
- * one and the same major cannot have moved for anyone. Names are those a dependent imports, so
- * an alias is its own path. A lockfile that cannot be read is an error (non-zero exit), never
- * "no moves".
+ * change can fool them; the path comparison closes that gap. A path is labelled with the names
+ * dependents import, and an alias also names its package (`xa (x)`), which is what is matched.
+ *
+ * What no output means, and no more: among dependencies the script read (each with a semver
+ * version and resolving to an entry in the lockfile; anything else is printed as `not
+ * compared`), every package is installed at the same majors on both sides, and every name path
+ * from a root to a package installed at several majors ends at the same major. A package
+ * installed at one and the same major cannot have moved for anyone. This rests on the parser
+ * reading the pnpm v9 and Cargo formats correctly. A format change that made it skip a whole
+ * dependency without leaving a dangling resolution would not show, which is what the tests pin
+ * and why a reviewer still skims the lockfile diff. A lockfile that cannot be read is an error
+ * (non-zero exit), never "no moves".
  *
  * Run: node scripts/dependency-major-moves.mjs --base <git-ref>
  *      node scripts/dependency-major-moves.mjs --pnpm <old> <new> [--cargo <old> <new>]
@@ -73,6 +81,13 @@ function majorOfValue(value) {
 }
 
 /** The snapshot (or, for `link:`, the importer) a pnpm dependency value resolves to. */
+/** The package a pnpm dependency resolves to: the alias target for `xa: x@1.2.3`, else its own name. */
+function pnpmPackageName(name, value) {
+    const head = unquote(value).replace(/^npm:/, '').replace(/\(.*$/, '');
+    const at = head.lastIndexOf('@');
+    return at > 0 ? head.slice(0, at) : name;
+}
+
 function pnpmTarget(name, value, importerPath) {
     const v = unquote(value);
     if (v.startsWith('link:')) {
@@ -108,6 +123,7 @@ function pnpmGraph(text) {
     const inventory = new Map();
     const dependents = new Map();
     const roots = [];
+    const unparsed = new Set();
     let section = '';
     let current = null;
     let importerPath = null;
@@ -169,20 +185,26 @@ function pnpmGraph(text) {
             const value = body.slice(colon + 1).trim();
             pendingDep = null;
             if (value) {
+                // Keyed by the package, not the name it is imported under, so an alias is compared
+                // with every other route to the same package.
                 const major = majorOfValue(value);
-                if (major) addTo(current.deps, name, major);
+                if (major) addTo(current.deps, pnpmPackageName(name, value), major);
+                else if (!unquote(value).startsWith('link:')) unparsed.add(`${name}: ${unquote(value)}`);
                 link(name, value);
             } else if (section === 'importers:') {
                 pendingDep = name;
             }
         } else if (indent === 8 && pendingDep && body.startsWith('version:')) {
             const major = majorOfValue(body.slice('version:'.length));
-            if (major) addTo(current.deps, pendingDep, major);
+            if (major) addTo(current.deps, pnpmPackageName(pendingDep, body.slice('version:'.length)), major);
+            else if (!unquote(body.slice('version:'.length)).startsWith('link:')) {
+                unparsed.add(`${pendingDep}: ${unquote(body.slice('version:'.length))}`);
+            }
             link(pendingDep, body.slice('version:'.length));
             pendingDep = null;
         }
     }
-    return { inventory, dependents, roots };
+    return { inventory, dependents, roots, unparsed };
 }
 
 /**
@@ -235,6 +257,7 @@ function cargoGraph(text) {
     }
     const dependents = new Map();
     const roots = [];
+    const unparsed = new Set();
     for (const p of packages) {
         const id = idOf(p);
         const entry = newDependent(dependents, id, `${p.name}@${majorOf(p.version) ?? p.version}`);
@@ -247,12 +270,13 @@ function cargoGraph(text) {
             const resolved = version ?? (versions.get(name) ?? [])[0];
             const major = resolved && majorOf(resolved);
             if (major) addTo(entry.deps, name, major);
+            else unparsed.add(`${name}: ${resolved ?? '(no version)'}`);
             const candidates = byNameVersion.get(`${name} ${resolved}`) ?? [];
             const target = candidates.find((c) => !source || c.source === source) ?? candidates[0];
             if (target) entry.targets.push([name, idOf(target)]);
         }
     }
-    return { inventory, dependents, roots };
+    return { inventory, dependents, roots, unparsed };
 }
 
 const fmt = (set) => (set && set.size ? [...set].sort().join(',') : '(none)');
@@ -323,9 +347,13 @@ function namePaths(graph, wanted) {
         for (const [name, target] of entry.targets) {
             if (onPath.has(target)) continue;
             if (++steps > PATH_STEP_LIMIT) return false;
-            const next = `${chain} > ${name}`;
+            // Match the package the name resolves to, so an alias (`xa: x@1.2.3`) counts as x;
+            // the label keeps both (`xa (x)`).
             const reached = graph.dependents.get(target);
-            if (wanted.has(name) && reached) addTo(out, next, reached.group.slice(reached.group.lastIndexOf('@') + 1));
+            const at = reached && !reached.group.startsWith('importer ') ? reached.group.lastIndexOf('@') : -1;
+            const pkg = at > 0 ? reached.group.slice(0, at) : name;
+            const next = `${chain} > ${pkg === name ? name : `${name} (${pkg})`}`;
+            if (at > 0 && wanted.has(pkg)) addTo(out, next, reached.group.slice(at + 1));
             onPath.add(target);
             const ok = walk(target, next, onPath);
             onPath.delete(target);
@@ -485,6 +513,19 @@ function majorMoves(label, before, after) {
             }
         }
     }
+    // What the comparison above could not see: a dependency without a semver version (git,
+    // tarball, file:) has no major, and a resolution naming no entry means the parser misread
+    // the lockfile. Either way it is printed, never passed over in silence.
+    const notCompared = new Set();
+    for (const [side, graph] of [['old', before], ['new', after]]) {
+        for (const item of graph.unparsed) notCompared.add(`no semver version (${side}): ${item}`);
+        for (const [id, entry] of graph.dependents) {
+            for (const [name, target] of entry.targets) {
+                if (!graph.dependents.has(target)) notCompared.add(`no lockfile entry (${side}): ${id} > ${name} -> ${target}`);
+            }
+        }
+    }
+    for (const item of [...notCompared].sort()) out.push(`${label}: not compared: ${item}`);
     return out;
 }
 

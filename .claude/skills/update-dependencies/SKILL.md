@@ -137,14 +137,17 @@ exists, labelled `blocked` with the prerequisite named).
   Equal package lists do not mean nothing moved: a caller can move to a new major while others
   keep both installed, or a root can switch to an installed version that brings another major.
   The script's header lists each kind of line it prints. The last check compares every
-  dependency path from every root to each package installed at several majors. So no output
-  means exactly this: every package is installed at the same majors as before, and every such
-  path ends at the same major.
+  dependency path from every root to each package installed at several majors. No output means
+  no more than this: among the dependencies the script read, every package is installed at the
+  same majors as before and every such path ends at the same major. A dependency it could not
+  read (no semver version, or a resolution naming no entry) is printed as `not compared`, never
+  skipped.
 
   - Treat the output as a first pass. It says what moved, not whether the move matters; read the
     notes for each move as you would for a direct bump. Paste the output in the pull request.
-  - A `check by hand` line, or one ending `(ambiguous …)`, is a question for you. Answer it with
-    `pnpm why -r <name>` or `cargo tree -i <name>` on both sides before calling it no move.
+  - A `check by hand` or `not compared` line, or one ending `(ambiguous …)`, is a question for
+    you. Answer it with `pnpm why -r <name>` or `cargo tree -i <name>` on both sides, or from
+    the lockfile diff, before calling it no move.
   - The result is only as good as the script's reading of the lockfile. A reviewer still skims
     the changed resolutions in the lockfile diff, even when the output is empty, and a lockfile
     format the script misreads is a bug in the script.
