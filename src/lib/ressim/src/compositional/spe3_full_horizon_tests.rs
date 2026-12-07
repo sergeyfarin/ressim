@@ -55,9 +55,12 @@ const INITIAL_DATUM_PRESSURE_BAR: f64 = 3550.0 * PSI_TO_BAR;
 const SEPARATOR_SWITCH_BAR: f64 = 2500.0 * PSI_TO_BAR;
 /// SPE 12278 pp. 983–984: the run ends at 1,000 psi average reservoir pressure if before 15 years.
 const ENDPOINT_AVERAGE_BAR: f64 = 1000.0 * PSI_TO_BAR;
-/// The crossing falls after report 123 and by report 124 (SPE3 validation, #164; unchanged with the
-/// separator switch, because the switch only changes the train after the crossing step).
-const DATUM_CROSSING_WINDOW_DAYS: (f64, f64) = (123.0 * MONTH_DAYS, 124.0 * MONTH_DAYS);
+/// The crossing falls after report 124 and by report 125. With the frozen recycle it fell after
+/// report 123 and by 124 (#164, #186); recycling the producer's gas (#97) leaves the datum 5.3 psi
+/// higher at the end of cycling (2609.1 against 2603.8 psia), and report 124 is now 2502.5 psia,
+/// above the limit, so the crossing moves one report later (`docs/SPE3_VALIDATION.md`, "With
+/// produced-gas recycle (#97)"). The window is still one monthly report wide.
+const DATUM_CROSSING_WINDOW_DAYS: (f64, f64) = (124.0 * MONTH_DAYS, 125.0 * MONTH_DAYS);
 
 fn spe3_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../opm/compositional/spe3")

@@ -563,7 +563,8 @@ pub struct CaseConfig {
 /// therefore lags production by one accepted step; it is not an implicit unknown of the solve.
 /// Until the source has produced separator gas, the injector's own `injection_composition` is
 /// injected, so the injector must declare one: it is the recycle's seed. A step on which the
-/// source produces no separator gas (shut in, injecting, or crossflowing) keeps the last stream.
+/// source produces no separator gas (shut in, injecting, or crossflowing), or whose stream the
+/// separator cannot split, keeps the last stream.
 ///
 /// **Ending it.** A schedule event that changes the injector's `injection` ends the recycle for
 /// the rest of the run; the event's stream applies from then on. A control-only event, including
