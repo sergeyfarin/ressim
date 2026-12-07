@@ -72,7 +72,8 @@ fn spe3_payload() -> CaseConfig {
 
 /// The SPE3 payload on a 2 x 1 x 2 box from its layers 2 and 3, a producer in cell 0 (top,
 /// `i = 0`) and an injector in cell 3 (bottom, `i = 1`), the injector recycling the producer's
-/// gas from the payload's own seed, and a separator switch 6 bar below the initial datum.
+/// gas from the payload's own seed, and a separator switch [`LIMIT_BELOW_INITIAL_BAR`] below the
+/// initial datum.
 fn recycling_case() -> CaseConfig {
     let mut config = spe3_payload();
     config.schema = GAS_RECYCLE_CASE_SCHEMA.to_string();
@@ -165,6 +166,10 @@ struct Step {
     injected: Vec<f64>,
     /// What the engine reports it will inject next.
     recycled_after: Option<Vec<f64>>,
+    /// Separator-gas rates [m³/day] per well, as the accepted state reports them.
+    reported_gas_rate: [f64; 2],
+    /// Separator-gas rates [m³/day] per well, from the cumulative surface volumes over the step.
+    booked_gas_rate: [f64; 2],
 }
 
 fn take_steps(case: &mut CompositionalCase, count: usize) -> Vec<Step> {
@@ -183,11 +188,28 @@ fn take_steps(case: &mut CompositionalCase, count: usize) -> Vec<Step> {
                     .map(|(a, b)| sign * (b - a) / dt)
                     .collect()
             };
+            let rates = after
+                .well_surface_rates
+                .as_ref()
+                .expect("SPE3 pins surface conditions");
+            let volumes = |snapshot: &Snapshot, well: usize| {
+                snapshot
+                    .cumulative_well_surface_volumes
+                    .as_ref()
+                    .expect("SPE3 pins surface conditions")[well]
+                    .vapour_m3
+            };
+            let booked = |well: usize| (volumes(&after, well) - volumes(&before, well)) / dt;
             Step {
                 switched_during,
                 produced: stream(PRODUCER, -1.0),
                 injected: stream(INJECTOR, 1.0),
                 recycled_after: case.recycled_gas_composition(INJECTOR).map(<[_]>::to_vec),
+                reported_gas_rate: [
+                    rates[PRODUCER].vapour_m3_per_day,
+                    rates[INJECTOR].vapour_m3_per_day,
+                ],
+                booked_gas_rate: [booked(PRODUCER), booked(INJECTOR)],
             }
         })
         .collect()
@@ -260,6 +282,23 @@ fn comp_spe3_gas_recycle_injects_the_previous_steps_separator_gas() {
              apart"
         );
         expected_injection = recycled;
+        // Recycling changes what the injector injects, never how much: both wells hold their
+        // declared separator-gas targets on every step, across the switch, as reported and as
+        // booked.
+        for (well, target) in [
+            (PRODUCER, PRODUCER_GAS_M3_PER_DAY),
+            (INJECTOR, INJECTOR_GAS_M3_PER_DAY),
+        ] {
+            for (what, rate) in [
+                ("reported", step.reported_gas_rate[well]),
+                ("booked", step.booked_gas_rate[well]),
+            ] {
+                assert!(
+                    ((rate - target) / target).abs() < 1e-6,
+                    "step {index}, well {well}: {what} gas rate {rate} m³/day, target {target}"
+                );
+            }
+        }
     }
     // The recycle is not a constant: the gas changes from step to step and from the seed.
     let first = steps[0].recycled_after.as_ref().expect("recycled");
@@ -325,6 +364,17 @@ fn comp_spe3_gas_recycle_survives_checkpoint_and_restore() {
     // From t = 0 the seed is in force and stays so until the first step.
     let fresh = CompositionalCase::restore(&at_start).expect("restore at t = 0");
     assert_eq!(fresh.recycled_gas_composition(INJECTOR), None);
+    // No step has been accepted at t = 0, so a recycled stream there could only replace the
+    // declared seed: a valid, normalised composition is still refused.
+    let mut seeded = at_start.clone();
+    seeded.gas_recycle = Some(vec![None, Some(mid_recycled.clone())]);
+    match CompositionalCase::restore(&seeded) {
+        Err(ConfigError::Rejected { field, .. }) => {
+            assert_eq!(field, "checkpoint.gas_recycle[1]");
+        }
+        Err(other) => panic!("refused for the wrong reason: {other}"),
+        Ok(_) => panic!("a day-zero checkpoint replaced the declared seed"),
+    }
 
     let refused = |edit: &dyn Fn(&mut Checkpoint), what: &str| {
         let mut bad = mid.clone();

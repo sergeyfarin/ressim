@@ -1555,6 +1555,17 @@ impl CompositionalCase {
                     reason: "the well is not recycling gas at the checkpoint's clock".to_string(),
                 });
             };
+            // A recycled composition comes from an accepted step. At day zero none has been
+            // accepted, so the injector still carries its declared seed; accepting an entry here
+            // would let a checkpoint replace the seed the case declared.
+            if self.run.time_days() <= 0.0 {
+                return Err(ConfigError::Rejected {
+                    field: entry_field,
+                    reason: "no step has been accepted at day zero, so the injector still \
+                             carries its declared injection composition"
+                        .to_string(),
+                });
+            }
             check_composition(&entry_field, composition, n)?;
             recycle.composition = Some(composition.clone());
             self.wells[index].injection = Some(InjectedFluid::Hydrocarbon(composition.clone()));
