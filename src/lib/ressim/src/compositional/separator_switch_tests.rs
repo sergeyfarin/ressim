@@ -72,6 +72,8 @@ fn small_spe3_case() -> CaseConfig {
     let mut config = spe3_payload();
     config.schema = SEPARATOR_SWITCH_CASE_SCHEMA.to_string();
     config.schedule.clear();
+    // The authored payload declares the published 2500 psia switch (#186); each test sets its own.
+    config.separator_switch = None;
     let box_grid = config.grid.box_grid.as_mut().expect("SPE3 is a box grid");
     box_grid.nx = 2;
     box_grid.ny = 1;
@@ -529,7 +531,10 @@ fn comp_spe3_separator_switch_payload_is_validated() {
     plain.separator_switch = None;
     assert!(plain.validate().is_ok());
     let mut scheduled = spe3_payload();
+    scheduled.separator_switch = None;
     scheduled.schema = SEPARATOR_SWITCH_CASE_SCHEMA.to_string();
+    assert!(scheduled.validate().is_ok());
+    scheduled.schema = SCHEDULE_CASE_SCHEMA.to_string();
     assert!(scheduled.validate().is_ok());
     scheduled.schema = CASE_SCHEMA.to_string();
     assert!(scheduled.validate().is_err());

@@ -69,6 +69,56 @@ fn comp_spe3_case_payload_is_admissible() {
     }
 }
 
+/// #186: the payload declares Kenyon–Behie's rule (Table 3): the 815 psia primary goes to the
+/// 315 psia one when the pressure at 7500 ft falls below 2500 psia. The switched train must be the
+/// fluid module's own low-pressure train, which the independent flash verifies, and the datum must
+/// be the one the case is initialised at, so the run starts on the high-pressure train.
+#[test]
+fn comp_spe3_case_declares_the_published_separator_switch() {
+    const PSIA_TO_BAR: f64 = 0.0689476;
+    let config = case_config();
+    assert_eq!(config.schema, super::api::SEPARATOR_SWITCH_CASE_SCHEMA);
+    let switch = config
+        .separator_switch
+        .clone()
+        .expect("the SPE3 payload declares its separator switch");
+    assert_eq!(switch.datum_depth_m, 7500.0 * 0.3048);
+    assert_eq!(
+        Some(switch.datum_gradient_bar_per_m),
+        config.initial_pressure_gradient_bar_per_m
+    );
+    assert_eq!(switch.below_datum_pressure_bar, 2500.0 * PSIA_TO_BAR);
+
+    let low_pressure = pinned::spe3_separator_stages(true);
+    let (above_tank, tank) = low_pressure.split_at(low_pressure.len() - 1);
+    assert_eq!(switch.stages.len(), above_tank.len());
+    for (declared, pinned) in switch.stages.iter().zip(above_tank) {
+        let pa = declared.pressure_bar * 1e5;
+        assert!(
+            (pa - pinned.pressure_pa).abs() <= 1e-12 * pinned.pressure_pa,
+            "stage {pa} Pa, pinned {} Pa",
+            pinned.pressure_pa
+        );
+        assert_eq!(declared.temperature_k, pinned.temperature_k);
+    }
+    // The engine appends the fluid's own stock tank, which is the pinned train's last stage.
+    let surface = pinned::spe3()
+        .expect("SPE3 specification")
+        .surface()
+        .expect("SPE3 pins surface conditions");
+    assert_eq!(surface, tank[0]);
+
+    let case = CompositionalCase::new(config).expect("the SPE3 payload is admissible");
+    let datum = case
+        .separator_datum_pressure_bar()
+        .expect("a case with a switch reports its datum pressure");
+    assert!(
+        (datum - 3550.0 * PSIA_TO_BAR).abs() < 1e-9,
+        "initial datum pressure {datum} bar"
+    );
+    assert_eq!(case.separator_switched_at_days(), None);
+}
+
 #[test]
 fn comp_spe3_initial_gradient_is_the_pinned_fluids_hydrostatic_gradient() {
     let config = case_config();

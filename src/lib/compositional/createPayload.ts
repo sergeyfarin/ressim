@@ -11,15 +11,25 @@ import type { SimulatorCreatePayload } from '../simulator-types';
 import {
   COMPOSITIONAL_CASE_SCHEMA,
   COMPOSITIONAL_SCHEDULE_CASE_SCHEMA,
+  COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA,
   type CompositionalBoxGridConfig,
+  type CompositionalCaseSchema,
   type CompositionalCaseConfig,
   type CompositionalFluidChoice,
   type CompositionalInjectionConfig,
   type CompositionalRelPermConfig,
+  type CompositionalSeparatorSwitchConfig,
   type CompositionalWaterConfig,
   type CompositionalWellConfig,
   type CompositionalWellEvent,
 } from './types';
+
+/** Every case schema this build reads, oldest first. */
+const SUPPORTED_CASE_SCHEMAS: readonly CompositionalCaseSchema[] = [
+  COMPOSITIONAL_CASE_SCHEMA,
+  COMPOSITIONAL_SCHEDULE_CASE_SCHEMA,
+  COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA,
+];
 
 /** Which engine a payload is asking for. */
 export type FluidModelKind = 'black-oil' | 'compositional';
@@ -76,13 +86,21 @@ export function assertCompositionalPayload(payload: unknown): string | null {
     return 'This scenario asks for the compositional model but carries no compositional case.';
   }
   const schema = (candidate.compositional as { schema?: unknown }).schema;
-  if (
-    schema !== COMPOSITIONAL_CASE_SCHEMA &&
-    schema !== COMPOSITIONAL_SCHEDULE_CASE_SCHEMA
-  ) {
-    return `This compositional case was written for ${String(schema) || 'no version'}; this build reads ${COMPOSITIONAL_CASE_SCHEMA} or ${COMPOSITIONAL_SCHEDULE_CASE_SCHEMA}.`;
+  if (!(SUPPORTED_CASE_SCHEMAS as readonly unknown[]).includes(schema)) {
+    return `This compositional case was written for ${String(schema) || 'no version'}; this build reads ${SUPPORTED_CASE_SCHEMAS.join(', ')}.`;
   }
   return null;
+}
+
+/**
+ * The oldest schema that can carry what this case declares, so an older build still reads every
+ * case it can run: `/3` for a separator switch, `/2` for a schedule, `/1` otherwise.
+ */
+function caseSchemaFor(input: CompositionalCaseInput): CompositionalCaseSchema {
+  if (input.separatorSwitch) {
+    return COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA;
+  }
+  return input.schedule?.length ? COMPOSITIONAL_SCHEDULE_CASE_SCHEMA : COMPOSITIONAL_CASE_SCHEMA;
 }
 
 /** What a caller has to supply to describe a 1D compositional column. */
@@ -110,6 +128,8 @@ export interface CompositionalCaseInput {
   boxGrid?: CompositionalBoxGridConfig;
   /** Initial pressure gradient [bar/m], positive downward. Needs `boxGrid`. */
   initialPressureGradientBarPerM?: number;
+  /** A one-way separator-train change on a datum-pressure limit (#96). Needs `boxGrid`. */
+  separatorSwitch?: CompositionalSeparatorSwitchConfig;
 }
 
 /** Copy an injected stream without sharing arrays with the caller's params object. */
@@ -137,9 +157,7 @@ function copyEvent(event: CompositionalWellEvent): CompositionalWellEvent {
  */
 export function buildCompositionalCase(input: CompositionalCaseInput): CompositionalCaseConfig {
   return {
-    schema: input.schedule?.length
-      ? COMPOSITIONAL_SCHEDULE_CASE_SCHEMA
-      : COMPOSITIONAL_CASE_SCHEMA,
+    schema: caseSchemaFor(input),
     fluid: input.fluid,
     grid: {
       cells: input.cells,
@@ -189,6 +207,14 @@ export function buildCompositionalCase(input: CompositionalCaseInput): Compositi
     gravity_enabled: input.gravityEnabled ?? false,
     ...(input.initialPressureGradientBarPerM !== undefined
       ? { initial_pressure_gradient_bar_per_m: input.initialPressureGradientBarPerM }
+      : {}),
+    ...(input.separatorSwitch
+      ? {
+          separator_switch: {
+            ...input.separatorSwitch,
+            stages: input.separatorSwitch.stages.map((stage) => ({ ...stage })),
+          },
+        }
       : {}),
   };
 }

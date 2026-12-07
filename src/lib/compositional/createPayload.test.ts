@@ -10,8 +10,10 @@ import {
 import {
   COMPOSITIONAL_CASE_SCHEMA,
   COMPOSITIONAL_SCHEDULE_CASE_SCHEMA,
+  COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA,
   describeCompositionalError,
 } from './types';
+import type { CompositionalSeparatorSwitchConfig } from './types';
 import type { CompositionalCaseInput } from './createPayload';
 
 function input(): CompositionalCaseInput {
@@ -97,6 +99,66 @@ describe('assertCompositionalPayload', () => {
     expect(
       assertCompositionalPayload({ fluidModel: 'compositional', compositional: scheduled }),
     ).toBeNull();
+  });
+
+  it('accepts the separator-switch schema and names it when refusing another', () => {
+    const switched = buildCompositionalCase({ ...input(), separatorSwitch: separatorSwitch() });
+    expect(
+      assertCompositionalPayload({ fluidModel: 'compositional', compositional: switched }),
+    ).toBeNull();
+    const message = assertCompositionalPayload({
+      fluidModel: 'compositional',
+      compositional: { ...switched, schema: 'ressim-compositional-case/4' },
+    });
+    expect(message).toContain(COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA);
+  });
+});
+
+/** A two-stage train above the stock tank, switched below 170 bar at 2286 m. */
+function separatorSwitch(): CompositionalSeparatorSwitchConfig {
+  return {
+    datum_depth_m: 2286,
+    datum_gradient_bar_per_m: 0.03,
+    below_datum_pressure_bar: 170,
+    stages: [
+      { pressure_bar: 21.7, temperature_k: 299.8 },
+      { pressure_bar: 4.5, temperature_k: 299.8 },
+    ],
+  };
+}
+
+describe('the separator switch (#96)', () => {
+  it('emits no switch and keeps /1 or /2 when the case declares none', () => {
+    const plain = buildCompositionalCase(input());
+    expect(plain.schema).toBe(COMPOSITIONAL_CASE_SCHEMA);
+    expect('separator_switch' in plain).toBe(false);
+    const scheduled = buildCompositionalCase({
+      ...input(),
+      schedule: [{ time_days: 1, well: 'INJ', control: { control: 'shut-in' } }],
+    });
+    expect(scheduled.schema).toBe(COMPOSITIONAL_SCHEDULE_CASE_SCHEMA);
+    expect('separator_switch' in scheduled).toBe(false);
+  });
+
+  it('stamps /3 when the case declares a switch, with or without a schedule', () => {
+    const unscheduled = buildCompositionalCase({ ...input(), separatorSwitch: separatorSwitch() });
+    expect(unscheduled.schema).toBe(COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA);
+    expect(unscheduled.separator_switch).toEqual(separatorSwitch());
+    const scheduled = buildCompositionalCase({
+      ...input(),
+      separatorSwitch: separatorSwitch(),
+      schedule: [{ time_days: 1, well: 'INJ', control: { control: 'shut-in' } }],
+    });
+    expect(scheduled.schema).toBe(COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA);
+    expect(scheduled.schedule).toHaveLength(1);
+  });
+
+  it('copies the stages rather than aliasing the caller', () => {
+    const source = separatorSwitch();
+    const config = buildCompositionalCase({ ...input(), separatorSwitch: source });
+    source.stages[0].pressure_bar = 99;
+    source.stages.push({ pressure_bar: 2, temperature_k: 290 });
+    expect(config.separator_switch?.stages).toEqual(separatorSwitch().stages);
   });
 });
 

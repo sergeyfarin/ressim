@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { COMPOSITIONAL_SCHEDULE_CASE_SCHEMA } from '../../compositional/types';
+import { COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA } from '../../compositional/types';
 import type { CompositionalCaseConfig } from '../../compositional/types';
 import { getScenario, listScenarios } from '../scenarios';
 import { compositionalWellState } from '../../compositional/runRecord';
@@ -28,9 +28,10 @@ describe('comp_spe3_gas_cycling', () => {
         expect(comp_spe3_gas_cycling.analyticalMethodReference).toMatch(/#97/);
     });
 
-    it('runs the nine-component SPE3 characterization on a scheduled case', () => {
+    it('runs the nine-component SPE3 characterization on a scheduled, separator-switched case', () => {
         expect(comp_spe3_gas_cycling.params.fluidModel).toBe('compositional');
-        expect(base.schema).toBe(COMPOSITIONAL_SCHEDULE_CASE_SCHEMA);
+        // A schedule alone would be /2; the separator switch needs /3 (#96, #186).
+        expect(base.schema).toBe(COMPOSITIONAL_SEPARATOR_SWITCH_CASE_SCHEMA);
         expect(base.fluid).toBe('pinned-spe3');
         expect(base.initial_composition).toHaveLength(9);
         expect(base.initial_composition.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 12);
@@ -100,6 +101,31 @@ describe('comp_spe3_gas_cycling', () => {
         expect(event?.control).toEqual({ control: 'shut-in' });
         expect(comp_spe3_gas_cycling.params.steps).toBe(180);
         expect(Number(comp_spe3_gas_cycling.params.delta_t_days) * 180).toBeCloseTo(15 * 365.25, 4);
+    });
+
+    it('switches the primary separator from 815 to 315 psia below 2500 psia at the 7500 ft datum', () => {
+        const psia = 0.06894757293168;
+        const at80F = ((80 + 459.67) * 5) / 9;
+        expect(base.separator_switch).toEqual({
+            datum_depth_m: 7500 * 0.3048,
+            // The case's own initial EOS gradient, the convention the #157 replay records.
+            datum_gradient_bar_per_m: base.initial_pressure_gradient_bar_per_m,
+            // The same psia factor as the 3550 psia initial datum condition.
+            below_datum_pressure_bar: 2500 * 0.0689476,
+            stages: [
+                { pressure_bar: 315 * psia, temperature_k: at80F },
+                { pressure_bar: 65 * psia, temperature_k: at80F },
+            ],
+        });
+        // The datum is the one the initial condition is stated at: the top of the reservoir plus
+        // 185 ft, where the initial pressure is 3550 psia.
+        const top = base.grid.box_grid?.top_depth_m ?? Number.NaN;
+        const initialDatumBar =
+            base.initial_pressure_bar +
+            (base.initial_pressure_gradient_bar_per_m ?? Number.NaN) *
+                ((base.separator_switch?.datum_depth_m ?? Number.NaN) - top);
+        expect(initialDatumBar).toBeCloseTo(3550 * 0.0689476, 9);
+        expect(initialDatumBar).toBeGreaterThan(base.separator_switch?.below_datum_pressure_bar ?? Infinity);
     });
 
     it('carries the deck SWOF/SGOF on Stone II, with zero capillary pressure', () => {
