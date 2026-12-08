@@ -245,8 +245,8 @@ reservoir produces. A case declares it in `CaseConfig::gas_recycle`, never on th
   against a lag-free reference on the same steps, at monthly reports it lowers the datum pressure
   by at most 0.064 psi, moves the condensate rate by at most 0.0098 % and cumulative condensate by
   at most 0.0020 % (0.00049 % at 15 years), and leaves the 2500 psia crossing on the same report.
-  From two steps a month down, the difference halves each time the step halves, as a first-order
-  lag should.
+  From two steps a month down, the datum gap and each observable's largest gap halve each time the
+  step halves, as a first-order lag should.
 - **Seed.** Until the source has produced gas, the injector's own `injection_composition` is
   injected, so a recycling injector must declare one. The SPE3 seed is the initial fluid's
   separator gas on the 815 psia train, to 1e-9
@@ -668,8 +668,10 @@ The recycle injects the producer's separator gas from the previous accepted step
 ([Produced-gas recycle (#97)](#produced-gas-recycle-97)). This measures what that one-step lag does
 to the replay, against a reference without it. **Verdict: ACCEPTED.** The explicit lag stays.
 At monthly reports every observable is at least fifteen times inside its band. Under timestep
-refinement every observable falls at first order from k = 2 to k = 8. From k = 1 to k = 2 the
-late-time condensate rate and the 15-year cumulative fall more slowly (below).
+refinement, from k = 2 to k = 8, the datum gap at every year-end and the largest gap of each
+observable over all reports halve each time the step halves, as a first-order lag should. Year-end
+rate and cumulative gaps that are close to zero do not show a clean order, and from k = 1 to
+k = 2 the late-time gaps fall more slowly (below).
 
 **Baseline.** The replay above, rerun on `d9495cad` (master after #97 and #193) with the command in
 [Reproducers](#reproducers), gives the `9e05ecb0` record exactly: 200 accepted steps, 21 failed
@@ -749,26 +751,44 @@ moves it by 0.06 psi against a 2.5 psi margin. At 15 years the lag-free run is 1
 | | 5 | 0.0613 | 0.0329 | 0.0165 | 0.0083 | 1.87 | 2.00 | 1.98 |
 | | 10 | 0.0642 | 0.0362 | 0.0182 | 0.0092 | 1.78 | 1.99 | 1.98 |
 | | 15 | 0.0239 | 0.0136 | 0.0069 | 0.0035 | 1.75 | 1.98 | 1.98 |
+| | largest, any report | 0.0643 | 0.0362 | 0.0183 | 0.0092 | 1.78 | 1.98 | 1.99 |
 | Condensate rate (%) | 2 | 0.0026 | 0.0013 | 0.0007 | 0.0003 | 1.95 | 1.98 | 1.98 |
 | | 5 | 0.0021 | 0.0011 | 0.0006 | 0.0003 | 1.85 | 1.87 | 1.95 |
+| | 8 | 0.00038 | 0.00023 | 0.00008 | 0.00004 | 1.66 | 2.88 | 2.03 |
 | | 10 | 0.0038 | 0.0025 | 0.0013 | 0.0006 | 1.53 | 1.99 | 1.96 |
 | | 15 | 0.0098 | 0.0068 | 0.0035 | 0.0018 | 1.45 | 1.92 | 1.97 |
+| | largest, any report | 0.0098 | 0.0068 | 0.0035 | 0.0018 | 1.45 | 1.92 | 1.97 |
 | Cumulative condensate (%) | 2 | 0.00087 | 0.00041 | 0.00021 | 0.00010 | 2.09 | 2.00 | 2.00 |
 | | 4 | 0.00199 | 0.00107 | 0.00054 | 0.00027 | 1.86 | 1.98 | 1.98 |
 | | 10 | 0.00035 | 0.00017 | 0.00009 | 0.00005 | 2.03 | 1.89 | 1.99 |
+| | 11 | 0.000151 | 0.000045 | 0.000026 | 0.000013 | 3.36 | 1.74 | 2.03 |
 | | 15 | 0.00049 | 0.00038 | 0.00020 | 0.00010 | 1.28 | 1.94 | 1.98 |
+| | largest, any report | 0.00199 | 0.00107 | 0.00054 | 0.00027 | 1.86 | 1.97 | 1.98 |
 
-- **First order from k = 2.** From k = 2 to 4 and from 4 to 8 every entry halves, within a ratio of
-  1.87 to 2.00. That is what a one-step lag should do, so the reference and the step sequences are
-  consistent.
-- **Monthly steps are at the edge of that range for late-time quantities.** From k = 1 to 2 the
-  datum and the early cumulative still halve (1.75–2.09). The condensate rate after year 5 falls by
-  only 1.45–1.85.
+Rows are a selection; the records hold every report. Over all fifteen year-ends, the ratios are:
+
+| Observable | 1→2 | 2→4 | 4→8 |
+|---|---:|---:|---:|
+| Datum | 1.75–2.00 | 1.98–2.01 | 1.98–2.00 |
+| Condensate rate | 1.45–2.00 | 1.87–2.88 | 1.91–2.07 |
+| Cumulative condensate | 0.43–3.36 | 1.74–2.19 | 1.96–2.10 |
+
+- **What is first order.** From k = 2 to 8, the datum gap at every year-end and the largest gap of
+  each observable over all reports halve within a ratio of 1.92 to 2.01. That is what a one-step lag
+  should do, so the reference and the step sequences are consistent.
+- **What is not, and why.** Year-end rate and cumulative gaps spread more widely, and the extremes
+  are where the signed gap is near zero. The year-8 rate gap is 0.0004 %, at a local minimum
+  of the rate gap, and the year-11 and year-12 cumulative gaps straddle its sign change. A ratio
+  of two near-zero differences does not measure the order. These entries are at least 200 times
+  inside their bands.
+- **Monthly steps are at the edge of the first-order range for late-time quantities.** From k = 1
+  to 2 the datum still halves to within 1.75. The largest rate gap, at year 15, falls by only 1.45.
 - **The 15-year cumulative is a remainder of cancellation.** The rate difference is negative to
-  about year 4 and positive after it, so the cumulative difference peaks at −17.8 STB in year 4,
-  changes sign between years 11 and 12, and ends at +9.4 STB. A small change in where it crosses
+  about year 4 and positive after it. The largest year-end deficit is −17.8 STB, at the end of
+  year 4; the deepest at any report is −18.6 STB, at report 53. The cumulative difference then
+  changes sign between years 11 and 12 and ends at +9.4 STB. A small change in where it crosses
   zero moves that end value a lot: its ratio is 1.28 from k = 1 to 2, against 1.86 for the year-4
-  peak. Its magnitude is still within 0.1 % at every k, by a factor of more than 200.
+  year-end deficit. Its magnitude is still within 0.1 % at every k, by a factor of more than 200.
 - **The crossing is on report 125 at every k.** Within that report the crossing day moves with the
   step: 3804.69, 3789.47, 3781.86 and 3778.05 d at k = 1, 2, 4 and 8.
 
