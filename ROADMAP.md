@@ -149,7 +149,10 @@ and C13's product integration is complete (#29). Next:
   the replay still completes 15 years. The injector now recycles the producer's separator gas
   ([#97](https://github.com/sergeyfarin/ressim/issues/97)), so the payload is no longer the
   modified fixed-recycle case; the replay still completes 15 years, and the crossing moves one
-  report later, to 3804.6875 d. SPE3 next needs its own 3-D JutulDarcy reference, #155's budget
+  report later, to 3804.6875 d. The recycle's one-step lag is measured and kept
+  ([#195](https://github.com/sergeyfarin/ressim/issues/195)): against a lag-free reference on
+  the same steps it moves the datum by at most 0.063 psi and condensate by at most 0.013 %.
+  SPE3 next needs its own 3-D JutulDarcy reference, #155's budget
   and #156's parity.
 
 ## 4b. Agent interface (after §1)
