@@ -151,7 +151,8 @@ and C13's product integration is complete (#29). Next:
   modified fixed-recycle case; the replay still completes 15 years, and the crossing moves one
   report later, to 3804.6875 d. The recycle's one-step lag is measured and kept
   ([#195](https://github.com/sergeyfarin/ressim/issues/195)): against a lag-free reference on
-  the same steps it moves the datum by at most 0.063 psi and condensate by at most 0.013 %.
+  the same steps it moves the datum by at most 0.064 psi and condensate by at most 0.01 %, and it
+  falls at first order under timestep refinement from two steps a month.
   SPE3 next needs its own 3-D JutulDarcy reference, #155's budget
   and #156's parity.
 

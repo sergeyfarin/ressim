@@ -243,9 +243,10 @@ reservoir produces. A case declares it in `CaseConfig::gas_recycle`, never on th
   month. Coupling it implicitly would add the producer's stream derivatives to the injector's rows;
   it is not done. **The lag's effect is measured and kept** ([Recycle lag (#195)](#recycle-lag-195)):
   against a lag-free reference on the same steps, at monthly reports it lowers the datum pressure
-  by at most 0.063 psi, moves the condensate rate by at most 0.013 % and cumulative condensate at
-  15 years by 0.0013 %, and leaves the 2500 psia crossing on the same report. The difference
-  halves each time the step halves, as a first-order lag should.
+  by at most 0.064 psi, moves the condensate rate by at most 0.0098 % and cumulative condensate by
+  at most 0.0020 % (0.00049 % at 15 years), and leaves the 2500 psia crossing on the same report.
+  From two steps a month down, the difference halves each time the step halves, as a first-order
+  lag should.
 - **Seed.** Until the source has produced gas, the injector's own `injection_composition` is
   injected, so a recycling injector must declare one. The SPE3 seed is the initial fluid's
   separator gas on the 815 psia train, to 1e-9
@@ -279,7 +280,7 @@ the payload is refused field by field. On this box the producer's first separato
 the seed by 1.4e-8.
 
 The remaining differences from published Case 1 are the model choices below and the one-step
-lag, which moves no reported quantity by more than 0.063 psi or 0.013 %
+lag, which moves no reported quantity by more than 0.064 psi or 0.01 %
 ([Recycle lag (#195)](#recycle-lag-195)). The published project solicited compositional simulations. The OPM deck available locally is
 a black-oil approximation with `VAPOIL`; it supplies the grid, rock, wells and schedule, not the
 benchmark's fluid model. A published comparison should use the compositional participants' curves.
@@ -666,8 +667,9 @@ small box, not this run's answer.
 The recycle injects the producer's separator gas from the previous accepted step
 ([Produced-gas recycle (#97)](#produced-gas-recycle-97)). This measures what that one-step lag does
 to the replay, against a reference without it. **Verdict: ACCEPTED.** The explicit lag stays.
-Every observable is at least fifteen times inside its band at monthly reports, and the difference
-falls at first order under timestep refinement.
+At monthly reports every observable is at least fifteen times inside its band. Under timestep
+refinement every observable falls at first order from k = 2 to k = 8. From k = 1 to k = 2 the
+late-time condensate rate and the 15-year cumulative fall more slowly (below).
 
 **Baseline.** The replay above, rerun on `d9495cad` (master after #97 and #193) with the command in
 [Reproducers](#reproducers), gives the `9e05ecb0` record exactly: 200 accepted steps, 21 failed
@@ -684,94 +686,116 @@ attempts, 1,494 Newton iterations, datum 2609.1 psia at the end of cycling, cros
   `step_lag_free` restores the run, train, wells, schedule cursor, switch latch and recycle state
   between passes. While the injector is shut in, the injected gas cannot matter, so one pass is
   taken.
-- **Matched steps.** When the reference's retry ladder cuts a step the lagged run took whole, the
-  lagged run is restored and re-stepped on the reference's pieces. A step whose pieces the lagged
-  run cannot take is kept as it was and recorded as unmatched. Temporal truncation of the rest of
-  the solve is then common to both runs and cancels.
-- **Starting guess.** At k = 2, 4 and 8 each iteration starts from the reference's last two
-  converged compositions, extrapolated linearly in time. It saves one pass and does not change the
-  fixed point. A second k = 1 run with the same guess measures the lag's datum effect within
-  0.009 psi of the plain run. Its retry ladder cut different steps (26 re-stepped against 34), and
-  that is the only difference.
+- **One step sequence.** Every step is matched; the probe fails on a step it cannot match. When the
+  reference's retry ladder cuts a step the lagged run took whole, the lagged run is restored and
+  follows the reference's pieces. If the lagged run then cuts one of those, both runs are restored
+  and the reference follows the lagged run's pieces, and so on until neither cuts. Temporal
+  truncation of the rest of the solve is then common to both runs and cancels.
+- **Starting guess.** At k = 2, 4 and 8 the iteration starts from the reference's last two
+  converged compositions, extrapolated linearly in time. It saves a pass. It does not move the
+  answer, because each step still iterates to the 1e-10 test.
 
 ```bash
-# On d9495cad plus the probe diff summarised above; k = 1, 2, 4, 8
+# On d9495cad plus the probe diff (in PR #198); k = 1 without the guess, k = 2, 4, 8 with it
 P195_K=<k> P195_EXTRAPOLATE=<0|1> P195_OUT=k<k>.json \
   cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib probe_195_recycle_lag -- --ignored --nocapture
 ```
 
+**Why matching matters.** Matching re-steps a few steps of the replay, and that alone moves the
+lagged run at k = 1 from the replay by up to 0.036 psi. It also moves cumulative condensate by
+528 STB (0.028 %), fifty times the lag's own effect. An earlier version of the probe left seven
+steps unmatched across the four runs, and each unmatched step put a jump of up to 37 STB into the
+cumulative difference, more than its whole 15-year value. None of those numbers is used here.
+
 **Monthly reports (k = 1), lagged minus lag-free, at year-ends:**
 
-| Year | Datum (psi) | Condensate rate (%) | Cumulative condensate (%) |
-|---:|---:|---:|---:|
-| 1 | −0.007 | −0.0005 | −0.0001 |
-| 2 | −0.033 | −0.0026 | −0.0009 |
-| 3 | −0.056 | −0.0063 | −0.0064 |
-| 4 | −0.062 | −0.0060 | −0.0065 |
-| 5 | −0.060 | +0.0016 | −0.0058 |
-| 6 | −0.060 | +0.0056 | −0.0075 |
-| 7 | −0.057 | +0.0073 | −0.0062 |
-| 8 | −0.059 | +0.0115 | −0.0050 |
-| 9 | −0.062 | +0.0129 | −0.0039 |
-| 10 | −0.063 | +0.0121 | −0.0030 |
-| 11 | −0.057 | +0.0104 | −0.0025 |
-| 12 | −0.049 | +0.0103 | −0.0021 |
-| 13 | −0.041 | +0.0109 | −0.0018 |
-| 14 | −0.032 | +0.0118 | −0.0015 |
-| 15 | −0.024 | +0.0132 | −0.0013 |
+| Year | Datum (psi) | Condensate rate (%) | Cumulative condensate (%) | Cumulative condensate (STB) |
+|---:|---:|---:|---:|---:|
+| 1 | −0.007 | −0.0005 | −0.00008 | −0.2 |
+| 2 | −0.033 | −0.0026 | −0.00087 | −4.2 |
+| 3 | −0.053 | −0.0038 | −0.00162 | −11.3 |
+| 4 | −0.062 | −0.0021 | −0.00199 | −17.8 |
+| 5 | −0.061 | +0.0021 | −0.00163 | −17.5 |
+| 6 | −0.059 | +0.0031 | −0.00105 | −12.9 |
+| 7 | −0.058 | +0.0013 | −0.00072 | −9.8 |
+| 8 | −0.061 | +0.0004 | −0.00062 | −9.2 |
+| 9 | −0.063 | +0.0018 | −0.00052 | −8.2 |
+| 10 | −0.064 | +0.0038 | −0.00035 | −5.8 |
+| 11 | −0.058 | +0.0052 | −0.00015 | −2.6 |
+| 12 | −0.050 | +0.0061 | +0.00003 | +0.6 |
+| 13 | −0.042 | +0.0072 | +0.00020 | +3.6 |
+| 14 | −0.033 | +0.0084 | +0.00035 | +6.5 |
+| 15 | −0.024 | +0.0098 | +0.00049 | +9.4 |
 
 Against the bands:
 
 | Criterion | Band | Measured at k = 1 |
 |---|---|---|
-| Datum pressure at every year-end | ≤ 1 psi | 0.063 psi (year 10); 0.063 psi at any report |
-| Condensate rate at every year-end | ≤ 0.5 % | 0.013 % (year 15); 0.013 % at any report |
-| Cumulative condensate at 15 years | ≤ 0.1 % | 0.0013 % |
+| Datum pressure at every year-end | ≤ 1 psi | 0.064 psi (year 10); 0.064 psi at any report |
+| Condensate rate at every year-end | ≤ 0.5 % | 0.0098 % (year 15); 0.0098 % at any report |
+| Cumulative condensate at 15 years | ≤ 0.1 % | 0.00049 %; 0.0020 % at any report (year 4) |
 | 2500 psia crossing | same report | report 125 in both, on the same accepted state (3804.6875 d) |
 
-The crossing has room. Report 124 is 2502.51 psia lagged and 2502.57 psia lag-free, so the lag
+The crossing has room. Report 124 is 2502.52 psia lagged and 2502.58 psia lag-free, so the lag
 moves it by 0.06 psi against a 2.5 psi margin. At 15 years the lag-free run is 1157.38 psia and
-1.90250 MMSTB.
+1.90252 MMSTB.
 
-**Refinement.** The datum difference, |lagged − lag-free| in psi, at k requests per month:
+**Refinement.** |lagged − lag-free| at k requests per month, and the ratio between successive k:
 
-| Year | k = 1 | k = 2 | k = 4 | k = 8 | Ratio 1→2 | 2→4 | 4→8 |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 0.0066 | 0.0033 | 0.0016 | 0.0008 | 2.00 | 2.00 | 2.00 |
-| 2 | 0.0333 | 0.0171 | 0.0086 | 0.0043 | 1.95 | 1.98 | 1.98 |
-| 5 | 0.0603 | 0.0329 | 0.0165 | 0.0083 | 1.84 | 2.00 | 1.98 |
-| 10 | 0.0628 | 0.0362 | 0.0182 | 0.0092 | 1.73 | 1.99 | 1.98 |
-| 15 | 0.0235 | 0.0136 | 0.0069 | 0.0035 | 1.73 | 1.97 | 1.98 |
+| Observable | Year | k = 1 | k = 2 | k = 4 | k = 8 | 1→2 | 2→4 | 4→8 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Datum (psi) | 1 | 0.0066 | 0.0033 | 0.0016 | 0.0008 | 2.00 | 2.00 | 2.00 |
+| | 2 | 0.0333 | 0.0171 | 0.0086 | 0.0043 | 1.95 | 1.98 | 1.98 |
+| | 5 | 0.0613 | 0.0329 | 0.0165 | 0.0083 | 1.87 | 2.00 | 1.98 |
+| | 10 | 0.0642 | 0.0362 | 0.0182 | 0.0092 | 1.78 | 1.99 | 1.98 |
+| | 15 | 0.0239 | 0.0136 | 0.0069 | 0.0035 | 1.75 | 1.98 | 1.98 |
+| Condensate rate (%) | 2 | 0.0026 | 0.0013 | 0.0007 | 0.0003 | 1.95 | 1.98 | 1.98 |
+| | 5 | 0.0021 | 0.0011 | 0.0006 | 0.0003 | 1.85 | 1.87 | 1.95 |
+| | 10 | 0.0038 | 0.0025 | 0.0013 | 0.0006 | 1.53 | 1.99 | 1.96 |
+| | 15 | 0.0098 | 0.0068 | 0.0035 | 0.0018 | 1.45 | 1.92 | 1.97 |
+| Cumulative condensate (%) | 2 | 0.00087 | 0.00041 | 0.00021 | 0.00010 | 2.09 | 2.00 | 2.00 |
+| | 4 | 0.00199 | 0.00107 | 0.00054 | 0.00027 | 1.86 | 1.98 | 1.98 |
+| | 10 | 0.00035 | 0.00017 | 0.00009 | 0.00005 | 2.03 | 1.89 | 1.99 |
+| | 15 | 0.00049 | 0.00038 | 0.00020 | 0.00010 | 1.28 | 1.94 | 1.98 |
 
-The difference falls at first order, so the reference and the step sequences are consistent. The
-largest condensate-rate difference falls the same way: 0.013, 0.0071, 0.0035 and 0.0019 %. Every run
-crosses 2500 psia on report 125.
+- **First order from k = 2.** From k = 2 to 4 and from 4 to 8 every entry halves, within a ratio of
+  1.87 to 2.00. That is what a one-step lag should do, so the reference and the step sequences are
+  consistent.
+- **Monthly steps are at the edge of that range for late-time quantities.** From k = 1 to 2 the
+  datum and the early cumulative still halve (1.75–2.09). The condensate rate after year 5 falls by
+  only 1.45–1.85.
+- **The 15-year cumulative is a remainder of cancellation.** The rate difference is negative to
+  about year 4 and positive after it, so the cumulative difference peaks at −17.8 STB in year 4,
+  changes sign between years 11 and 12, and ends at +9.4 STB. A small change in where it crosses
+  zero moves that end value a lot: its ratio is 1.28 from k = 1 to 2, against 1.86 for the year-4
+  peak. Its magnitude is still within 0.1 % at every k, by a factor of more than 200.
+- **The crossing is on report 125 at every k.** Within that report the crossing day moves with the
+  step: 3804.69, 3789.47, 3781.86 and 3778.05 d at k = 1, 2, 4 and 8.
 
 **Controls and cost:**
 
-| k | Lagged steps | Re-stepped | Unmatched | Lag-free steps | Passes (max per step) | Worst final change | Wall (s) |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 243 | 34 | 2 | 245 | 632 (6) | 9.1e-11 | 11,737 |
-| 2 | 385 | 16 | 1 | 386 | 737 (6) | 1.0e-10 | 12,082 |
-| 4 | 747 | 16 | 0 | 747 | 1,230 (4) | 9.9e-11 | 16,753 |
-| 8 | 1,479 | 27 | 4 | 1,483 | 2,437 (3) | 4.9e-11 | 27,824 |
+| k | Steps (both runs) | Both restored | Unmatched | Lag-free passes (max per step) | Worst final change | Wall (s) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 250 | 3 | 0 | 662 (5) | 8.4e-11 | 10,230 |
+| 2 | 381 | 1 | 0 | 723 (6) | 1.0e-10 | 9,972 |
+| 4 | 747 | 0 | 0 | 1,230 (4) | 9.8e-11 | 14,864 |
+| 8 | 1,474 | 1 | 0 | 2,416 (3) | 4.9e-11 | 25,578 |
 
 - **Every lag-free step with the injector open converged.** None reached the 60-pass cap, so no
   part of the verdict is INCONCLUSIVE. "Worst final change" is the largest change of injected
-  composition on the last pass.
-- **Where the sequences diverge.** The lagged run could not take the reference's halves of one
-  step, and kept its whole step, at 882.69 and 2069.75 d (k = 1), 2739.38 d (k = 2), and
-  2842.10, 2845.91, 2880.15 and 3530.75 d (k = 8). These seven are the only unmatched steps.
+  composition on the last pass. "Both restored" counts the steps where the lagged run could not
+  take the reference's pieces and both runs were restored; each resolved in two rounds.
+- **The k = 4 run is reproducible.** It never needed both runs restored, and it reproduces an
+  earlier k = 4 run bit for bit.
 - **What the lag error is per step.** On the first pass, the gas the previous step made differs
   from the step's own by a median 1.7e-5 in any mole fraction at k = 1 (at most 2.2e-4). With the
-  extrapolated guess, the first pass is off by a median 5.7e-7 at k = 2 and 3.6e-8 at k = 8.
-- **The sign.** The lag lowers the datum pressure by up to 0.063 psi through cycling. The gap then
+  extrapolated guess, the first pass is off by a median 5.8e-7 at k = 2 and 3.6e-8 at k = 8.
+- **The sign.** The lag lowers the datum pressure by up to 0.064 psi through cycling. The gap then
   narrows through blowdown, to 0.024 psi at 15 years.
 - **The lag is small next to the monthly step itself.** The lagged run's own answer moves more
-  with k than the lag does. Cumulative condensate is 1.9025, 1.9047, 1.9061 and 1.9068 MMSTB at
-  k = 1, 2, 4 and 8, a 0.23 % change against the lag's 0.0013 %. The year-10 datum is 2609.14
-  against 2609.26 psia. Re-stepping at k = 1 moves the matched lagged run from the replay by at
-  most 0.041 psi.
+  with k than the lag does. Cumulative condensate is 1.90253, 1.90470, 1.90609 and 1.90679 MMSTB
+  at k = 1, 2, 4 and 8, a 0.22 % change against the lag's 0.00049 %. The year-10 datum is 2609.15
+  against 2609.26 psia.
 
 ### Reproducers
 
