@@ -44,6 +44,11 @@
 //! because a cell with no hydrocarbon pore volume is outside the model (see [`super::water`]).
 //! Both bounds join the same single fraction-to-boundary factor.
 //!
+//! The upper bound is the one whose margin can round away (#179): just below one, `Sw` plus 99%
+//! of its distance to one rounds to exactly one. There the bound aims at the point from which a
+//! sum rounds to one rather than at one itself, so the trial lands on a representable value below
+//! one; everywhere else the bound is the ordinary one, bit for bit.
+//!
 //! # A component at exactly zero
 //!
 //! An absent component must be able to become present — a well can inject it. So a positive
@@ -581,12 +586,32 @@ pub(super) fn fraction_to_boundary(
                     bound.limit(FRACTION_TO_BOUNDARY * (-sw / dsw), site);
                 }
             } else if dsw > 0.0 {
-                bound.limit(FRACTION_TO_BOUNDARY * ((1.0 - sw) / dsw), site);
+                bound.limit(upper_water_saturation_bound(sw, dsw), site);
             }
         }
     }
 
     Ok(bound.clamped())
+}
+
+/// The fraction-to-boundary bound for a water saturation `sw` in `[0, 1)` moving up by `dsw > 0`:
+/// the step that takes it [`FRACTION_TO_BOUNDARY`] of the way to one, as [`apply_step`] rounds it.
+///
+/// Within about 50 representable values of one, `sw + 0.99 * (1 - sw)` is less than half the
+/// spacing below one away from it and rounds to exactly one, which `commit` rejects (#179). There
+/// the bound aims instead at `1 - u/2`, `u` being that spacing, the point from which a sum rounds
+/// to one: `0.99` of that room, with the roundoff of the division and the product, ends below it,
+/// so the sum rounds to at most the largest value below one. A bound that already leaves a sum
+/// below one is returned bit for bit. Only the bound is changed; any smaller `tau` the Newton
+/// step takes rounds to no more, because rounding is monotone.
+fn upper_water_saturation_bound(sw: f64, dsw: f64) -> f64 {
+    let tau = FRACTION_TO_BOUNDARY * ((1.0 - sw) / dsw);
+    if sw + tau * dsw < 1.0 {
+        return tau;
+    }
+    // Only reached for `sw` in `[0.5, 1)`, where `1 - sw` is exact (Sterbenz) and a multiple of
+    // `u = 2^-53`, so subtracting `u/2 = EPSILON/4` is exact too.
+    FRACTION_TO_BOUNDARY * (((1.0 - sw) - f64::EPSILON / 4.0) / dsw)
 }
 
 /// Where a rate-controlled well's BHP goes after a Newton step: `stepped`, kept inside the
