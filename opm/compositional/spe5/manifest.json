@@ -35,14 +35,14 @@
   },
   "verification": {
     "command": "bash tools/opm_compositional/run-spe5.sh --check",
-    "commit": "4d3efdbad0ab78c359c94fe82ed4fe03b8dcf6c1",
+    "commit": "8738725f4627d8c82e3833597a8c183b48003582",
     "worktree_clean": true,
-    "date": "2026-11-29",
+    "date": "2026-12-09",
     "result": "reference values and configuration reproduced",
     "sha256": {
       "opm/compositional/spe5/reference.json": "65f35166549b160642a93130379e5b06c6c825d375c1bedfc6d84344f92a6450",
       "opm/compositional/spe5/case.json": "0ba75d88905ec2803969e73d1111afc89279e6c5a8d4ae06e948c3e103bf2efe",
-      "tools/jutul/spe5_reference.jl": "db6e00697aeafb8f712b452fc3c98ae57823ef816073967071a1f6096331436c",
+      "tools/jutul/spe5_reference.jl": "554b90af79baebe2765235d6b775b1e9e8a43ff1266cef258b34155ce53e4d59",
       "tools/jutul/Project.toml": "3e4b448dc50a9baf5c9c5d93ad222f585ca7aa0f7bc24636450f6215df99da04",
       "tools/jutul/Manifest.toml": "b9314ca17ea48264ae08322809adfe80a89b52baa73736266b0cf180ade955a6"
     }
