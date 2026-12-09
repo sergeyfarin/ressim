@@ -291,6 +291,28 @@ end
 const GOR_LIMIT_M3_PER_M3 = 1781.0760667903526
 const WATERCUT_LIMIT = 5.0 / 6.0
 
+# The producer GOR on the scenario's rule (`evaluateCompositionalTerminationPolicy`, mirrored by
+# `gor` in the native shut-in replay): gas over oil while oil flows; unbounded when only gas
+# flows, which meets any GOR limit; undefined (`nothing`) with no hydrocarbon flow. Units cancel,
+# so it takes m3/s or m3/day alike.
+function producer_gor(qo, qg)
+    oil, gas = abs(qo), abs(qg)
+    oil > 0 && return gas / oil
+    gas > 0 && return Inf
+    nothing
+end
+
+# JSON has no infinity: an unbounded GOR is stored as `null` beside its rates, as the ResSim
+# replay stores it. `report_gor` reads it back.
+stored_gor(gor) = isnothing(gor) || isinf(gor) ? nothing : gor
+
+# A report's GOR on `producer_gor`'s rule: the stored ratio, or, where `null` was stored, the
+# unbounded or undefined value its rates give.
+function report_gor(r)
+    gor = r["producer_gor_m3_m3"]
+    isnothing(gor) ? producer_gor(r["producer_oil_m3_day"], r["producer_gas_m3_day"]) : gor
+end
+
 # JutulDarcy's surface phase rates for an aqueous+hydrocarbon wellstream assign the aqueous
 # reservoir volume fraction (Sw * rhoWW/rhoWS) as a fraction of the *surface* volume. The gas
 # expansion factor then inflates the reported water volume; at SPE5's producer it is ~80x. The
@@ -373,7 +395,7 @@ function period_reports(result, year0)
         qo = rates.oil
         qg = rates.gas
         qw = rates.water
-        gor = max(abs(qg), abs(qo)) > 1e-14 ? abs(qg) / max(abs(qo), 1e-14) : nothing
+        gor = stored_gor(producer_gor(qo, qg))
         watercut = abs(qw) / max(abs(qw) + abs(qo), 1e-14)
         diag = report_diagnostics(result, i)
         report = Dict(
@@ -407,12 +429,13 @@ end
 
 function stop_record(reports)
     for r in reports
-        gor = r["producer_gor_m3_m3"]
+        gor = report_gor(r)
         watercut = r["producer_watercut"]
         gor_hit = !isnothing(gor) && gor >= GOR_LIMIT_M3_PER_M3
         water_hit = watercut >= WATERCUT_LIMIT
         if gor_hit || water_hit
-            return Dict("day" => r["day"], "gor_m3_m3" => gor, "watercut" => watercut,
+            # `gor_m3_m3` is the stored ratio: `null` for an unbounded (gas-only) GOR.
+            return Dict("day" => r["day"], "gor_m3_m3" => stored_gor(gor), "watercut" => watercut,
                 "reason" => gor_hit ? "gor" : "watercut", "report" => r)
         end
     end

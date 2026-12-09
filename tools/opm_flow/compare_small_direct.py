@@ -704,14 +704,13 @@ def spe5_ressim_gor(report: dict) -> float | None:
 
 
 def spe5_reference_gor(report: dict) -> float | None:
-    """JutulDarcy's producer GOR (m3/m3) on ResSim's zero-liquid convention.
+    """JutulDarcy's producer GOR (m3/m3), on the rule the generator and ResSim share (#161).
 
-    The generator floors the oil rate at 1e-14 m3/s, so a gas-only report carries a finite ratio
-    where ResSim's is unbounded; scored as stored, identical rates would differ by 100%. Used for
-    scoring only: the reference stop is verified on the generator's stored ratio.
-    With no oil the ratio is unbounded when gas flows and undefined when nothing does. Otherwise
-    it is the stored ratio, computed in SI units (rederiving it from the m3/day rates would move
-    its last bits).
+    With no oil the ratio is unbounded when gas flows and undefined when nothing does; the
+    generator stores both as `null` beside the rates, since JSON has no infinity. Otherwise it is
+    the stored ratio, computed in SI units (rederiving it from the m3/day rates would move its
+    last bits). The rates decide, not the stored value: a fixture written before #161 floored the
+    oil rate at 1e-14 m3/s and stored a finite ratio on a gas-only report.
     """
     oil, gas = report.get("producer_oil_m3_day"), report.get("producer_gas_m3_day")
     if oil is not None and gas is not None and oil <= 0:
@@ -775,11 +774,10 @@ def compare_spe5_shut_in(entry: dict, ressim_dir: Path) -> dict:
         raise SystemExit(f"{path}: reference times are not every 30.4375/6 d from day 0")
     limits = {"gor": reference["gor_limit_m3_m3"], "watercut": reference["watercut_limit"]}
 
-    # JutulDarcy's stop on the generator's own rule, its stored (oil-floored) GOR: that is the
-    # stop the fixture records, and what it says JutulDarcy did. The zero-oil reading in
-    # `spe5_reference_gor` is for scoring GOR against ResSim, not for re-deciding this stop.
+    # JutulDarcy's stop on the generator's own rule, which is the scenario's (#161): a gas-only
+    # report is an unbounded GOR. It must be the stop the fixture records.
     reference_stop = spe5_first_stop(
-        reference_reports, limits, lambda r: r["day"], lambda r: r["producer_gor_m3_m3"],
+        reference_reports, limits, lambda r: r["day"], spe5_reference_gor,
         lambda r: r["producer_watercut"])
     if reference_stop is not None:
         reference_stop["report"] = reference_stop.pop("index") + 1

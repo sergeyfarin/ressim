@@ -8,6 +8,8 @@ import io
 import json
 import math
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -407,6 +409,82 @@ class TimestepConvergenceTests(unittest.TestCase):
         out = self.run_tool([replay([218, 219], FAILED), replay([218, 219, 220], None, 5.0),
                              replay([217, 218, 219], None, 0.5)])
         self.assertIn("Worst difference over months 218–219", out)
+
+
+def julia_available():
+    """`julia +1.12`, the channel run-spe5.sh uses; CI has no Julia and skips."""
+    if shutil.which("julia") is None:
+        return False
+    try:
+        return subprocess.run(["julia", "+1.12", "--version"], capture_output=True,
+                              timeout=60).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+# Runs the generator's own GOR and stop functions. Report rates are m3/day, as the fixture stores
+# them; `stored_gor(producer_gor(...))` is how `period_reports` writes the GOR key.
+GENERATOR_GOR_SCRIPT = r"""
+include(joinpath(ARGS[1], "tools", "jutul", "spe5_reference.jl"))
+function report(day, oil_m3_s, gas_m3_s, watercut)
+    Dict("day" => day, "producer_oil_m3_day" => oil_m3_s * 86400.0,
+        "producer_gas_m3_day" => gas_m3_s * 86400.0,
+        "producer_gor_m3_m3" => stored_gor(producer_gor(oil_m3_s, gas_m3_s)),
+        "producer_watercut" => watercut)
+end
+gor(x) = isnothing(x) ? "undefined" : isinf(x) ? "unbounded" : x
+# Oil above the old 1e-14 m3/s floor: the ratio the floored rule gave, bit for bit.
+floor_free = [(1e-13, 3e-10), (3.3e-4, 0.5), (1.234e-3, 7.89)]
+out = Dict(
+    "rule" => Dict("gas_only" => gor(producer_gor(0.0, 1e-12)),
+        "no_flow" => gor(producer_gor(0.0, 0.0)),
+        "oil_and_gas" => gor(producer_gor(2.0, 4.0))),
+    "unchanged_above_floor" => all(producer_gor(qo, qg) == abs(qg) / max(abs(qo), 1e-14)
+        for (qo, qg) in floor_free),
+    "no_flow_stop" => stop_record([report(1.0, 0.0, 0.0, 0.0)]),
+    "gas_only_stop" => stop_record([report(1.0, 0.0, 0.0, 0.0), report(2.0, 0.0, 1e-12, 0.0)]),
+)
+JSON.print(stdout, out)
+"""
+
+
+@unittest.skipUnless(julia_available(), "requires julia +1.12 and the tools/jutul environment")
+class GeneratorGorRuleTests(unittest.TestCase):
+    """#161: the JutulDarcy generator reads a gas-only report as the scenario policy does."""
+
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.NamedTemporaryFile("w", suffix=".jl", delete=False) as f:
+            f.write(GENERATOR_GOR_SCRIPT)
+        try:
+            run = subprocess.run(
+                ["julia", "+1.12", f"--project={os.path.join(TOOLS)}", f.name, ROOT],
+                cwd=ROOT, capture_output=True, text=True, timeout=600)
+        finally:
+            os.unlink(f.name)
+        if run.returncode != 0:
+            raise AssertionError(f"julia failed:\n{run.stderr}")
+        cls.out = json.loads(run.stdout.strip().splitlines()[-1])
+
+    def test_gas_only_gor_is_unbounded_and_no_flow_is_undefined(self):
+        self.assertEqual(self.out["rule"], {"gas_only": "unbounded", "no_flow": "undefined",
+                                            "oil_and_gas": 2.0})
+
+    def test_the_rule_matches_the_old_floor_wherever_oil_flowed_above_it(self):
+        self.assertTrue(self.out["unchanged_above_floor"])
+
+    def test_a_report_with_no_flow_does_not_stop(self):
+        self.assertIsNone(self.out["no_flow_stop"])
+
+    def test_a_gas_only_report_fires_the_gor_stop(self):
+        # 1e-12 m3/s of gas and no oil: the old 1e-14 floor stored 100 m3/m3 and did not stop.
+        stop = self.out["gas_only_stop"]
+        self.assertEqual((stop["day"], stop["reason"]), (2.0, "gor"))
+        # Unbounded is stored as null, with the report's rates kept beside it.
+        self.assertIsNone(stop["gor_m3_m3"])
+        self.assertIsNone(stop["report"]["producer_gor_m3_m3"])
+        self.assertEqual(stop["report"]["producer_oil_m3_day"], 0.0)
+        self.assertGreater(stop["report"]["producer_gas_m3_day"], 0.0)
 
 
 if __name__ == "__main__":
