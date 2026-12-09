@@ -1407,3 +1407,123 @@ fn comp_water_reference_matches_jutul_water_injection_into_gas() {
         assert!(dsw < 1e-5, "dt = {dt}: water saturation mismatch {dsw:e}");
     }
 }
+
+/// #179: a fraction-to-boundary step aimed at the upper water-saturation face must leave a trial
+/// that `commit` accepts. Within ~50 representable values of one, `0.99 * (1 - Sw)` added back to
+/// `Sw` rounds to exactly one; the bound must account for that rounding, at the scale the step
+/// takes, while an ordinary interior bound and a trial already admissible at its scale keep their
+/// value, and an explicit `Sw = 1` is still rejected. The bound is built as the Newton loop builds
+/// it: `fraction_to_boundary`, then `water_rounding_bound` (no wells here, so nothing between).
+#[test]
+fn comp_newton_upper_water_bound_leaves_a_representable_trial_below_one() {
+    use super::newton::{apply_step, fraction_to_boundary, step_direction, water_rounding_bound};
+    let layout = CompositionalLayout::new(3, 1, 0, 0).unwrap().with_water();
+    let col = |primary| layout.cell_unknown(0, primary).unwrap();
+    let state_at = |sw: f64| {
+        CompositionalState::new(
+            &layout,
+            vec![CompositionalCellState::with_water(150.0, vec![0.2, 0.5], sw).unwrap()],
+        )
+        .unwrap()
+    };
+    let bound_and_commit = |state: &CompositionalState, dp: f64, dsw: f64| {
+        let mut raw = vec![0.0; layout.cell_count() * layout.cell_block_size()];
+        raw[col(CellPrimary::Pressure)] = dp;
+        raw[col(CellPrimary::WaterSaturation)] = dsw;
+        let direction = step_direction(&layout, state, &raw).unwrap();
+        let bound = fraction_to_boundary(&layout, state, &direction).unwrap();
+        let bound = water_rounding_bound(&layout, state, &direction, bound).unwrap();
+        let trial = apply_step(&layout, state, &direction, bound.tau);
+        (bound.tau, trial.commit())
+    };
+    let u = 1.0 - 1.0_f64.next_down();
+
+    // An ordinary interior bound is unchanged: 99% of the way to the face.
+    let (tau, committed) = bound_and_commit(&state_at(0.5), 0.0, 1.0);
+    assert_eq!(tau, 0.99 * 0.5);
+    assert!(committed.is_ok());
+
+    for dsw in [1e-12, 1e-3, 1.0, 1e3] {
+        let mut sw = 1.0_f64;
+        for ulps in 1..=120 {
+            sw = sw.next_down();
+            let state = state_at(sw);
+            let (tau, committed) = bound_and_commit(&state, 0.0, dsw);
+            assert!(
+                tau > 0.0,
+                "Sw {ulps} ulp(s) below one, dSw {dsw}: the bound collapsed"
+            );
+            let accepted = committed.unwrap_or_else(|e| {
+                panic!("Sw {ulps} ulp(s) below one, dSw {dsw}, tau {tau:e}: {e}")
+            });
+            let stepped = accepted.cell(0).water_saturation;
+            assert!(
+                (sw..1.0).contains(&stepped),
+                "Sw {ulps} ulp(s) below one, dSw {dsw}: stepped to {stepped}"
+            );
+        }
+    }
+
+    // A trial admissible at the step's cap of one keeps the full step (PR #199 review): the raw
+    // water bound is `0.99 / 0.4975 > 1` and would round `Sw` to one, but at the capped scale
+    // `Sw + 0.4975 u` rounds back to `Sw`.
+    let sw = 1.0_f64.next_down();
+    let (tau, committed) = bound_and_commit(&state_at(sw), 10.0, 0.4975 * u);
+    assert_eq!(tau, 1.0);
+    let accepted = committed.unwrap();
+    assert_eq!(accepted.cell(0).pressure_bar, 160.0);
+    assert_eq!(accepted.cell(0).water_saturation, sw);
+
+    // The same when a tighter bound elsewhere sets the scale: the raw water bound 0.99 would round
+    // `Sw` to one and the water-only fallback is 0.495, but the pressure bound 0.4975 leaves
+    // `Sw + 0.4975 u`, which rounds back to `Sw`, so the pressure bound stands.
+    let dp = -0.99 * 150.0 / 0.4975;
+    let pressure_bound = 0.99 * (-150.0 / dp);
+    let (tau, committed) = bound_and_commit(&state_at(sw), dp, u);
+    assert_eq!(tau, pressure_bound);
+    assert_eq!(committed.unwrap().cell(0).water_saturation, sw);
+
+    // A fallback scale below the normal range (PR #199 review): with `Sw` two representable values
+    // below one and this `dSw`, both the ordinary bound and the fallback round to twice the
+    // smallest positive f64, whose trial still rounds `Sw` to one. The smallest positive scale
+    // lands on the value just below one.
+    let two_below = 1.0_f64.next_down().next_down();
+    let (tau, committed) =
+        bound_and_commit(&state_at(two_below), 0.0, 2.022_404_776_720_105_45e307);
+    assert_eq!(tau, f64::from_bits(1));
+    assert_eq!(
+        committed.unwrap().cell(0).water_saturation,
+        1.0_f64.next_down()
+    );
+    // Every direction large enough to put the scale there commits; a scale that underflows to
+    // zero is the collapsed bound the Newton loop reports, and its trial is the state itself.
+    for dsw in [
+        1e300,
+        1e305,
+        1e306,
+        5e306,
+        1e307,
+        2e307,
+        5e307,
+        1e308,
+        f64::MAX,
+    ] {
+        let mut sw = 1.0_f64;
+        for ulps in 1..=60 {
+            sw = sw.next_down();
+            let (tau, committed) = bound_and_commit(&state_at(sw), 0.0, dsw);
+            let accepted = committed.unwrap_or_else(|e| {
+                panic!("Sw {ulps} ulp(s) below one, dSw {dsw:e}, tau {tau:e}: {e}")
+            });
+            assert!((sw..1.0).contains(&accepted.cell(0).water_saturation));
+        }
+    }
+
+    // The invariant itself is unchanged: a trial that sets `Sw = 1` is still rejected.
+    let mut trial = state_at(0.5).begin_trial();
+    trial.cell_mut(0).water_saturation = 1.0;
+    assert!(matches!(
+        trial.commit(),
+        Err(StateError::WaterSaturationOutOfRange { cell: 0, value }) if value == 1.0
+    ));
+}

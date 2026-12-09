@@ -44,6 +44,13 @@
 //! because a cell with no hydrocarbon pore volume is outside the model (see [`super::water`]).
 //! Both bounds join the same single fraction-to-boundary factor.
 //!
+//! The upper bound is the one whose margin can round away (#179): just below one, `Sw` plus 99%
+//! of its distance to one rounds to exactly one. There the bound aims at the point from which a
+//! sum rounds to one rather than at one itself, so the trial lands on a representable value below
+//! one. That check runs at the scale the step will take, after every other bound (the step's cap
+//! at one, the other cells and the wells), so a trial admissible at that scale keeps it, bit for
+//! bit, and only one that would round to exactly one is shortened.
+//!
 //! # A component at exactly zero
 //!
 //! An absent component must be able to become present — a well can inject it. So a positive
@@ -589,6 +596,54 @@ pub(super) fn fraction_to_boundary(
     Ok(bound.clamped())
 }
 
+/// `bound`, tightened where the step it scales would round a water saturation to exactly one
+/// (#179). `bound` is the scale the step will take: the [`fraction_to_boundary`] bound already
+/// combined with every other bound, so a trial that is admissible at that scale is never shortened.
+///
+/// Within about 50 representable values of one, `sw + 0.99 * (1 - sw)` is less than half the
+/// spacing below one away from it and rounds to exactly one, which `commit` rejects. A cell whose
+/// trial `sw + tau * dsw`, rounded as [`apply_step`] rounds it, reaches one is bounded instead by
+/// [`FRACTION_TO_BOUNDARY`] of the room to `1 - u/2`, `u` being that spacing, the point from
+/// which a sum rounds to one. With the relative roundoff of the division and the product, that
+/// step still ends below `1 - u/2`, so the sum rounds to at most the largest value below one. A
+/// scale below the normal range carries an absolute roundoff instead, so the trial is checked
+/// again at the fallback and the scale stepped down until it lands below one. Rounding is
+/// monotone, so the smaller scale keeps every cell checked at the larger one below one too, as it
+/// does for the test-only damping and line search, which only shorten the step further.
+pub(super) fn water_rounding_bound(
+    layout: &CompositionalLayout,
+    state: &CompositionalState,
+    direction: &[f64],
+    bound: StepBound,
+) -> Result<StepBound, NewtonError> {
+    let mut bound = bound;
+    if !layout.has_water() {
+        return Ok(bound);
+    }
+    let tau = bound.tau;
+    for cell in 0..layout.cell_count() {
+        let sw = state.cell(cell).water_saturation;
+        let dsw = direction[column(layout, cell, CellPrimary::WaterSaturation)?];
+        if dsw > 0.0 && sw + tau * dsw >= 1.0 {
+            // Only reached for `sw` in `[0.5, 1)`, where `1 - sw` is exact (Sterbenz) and a
+            // multiple of `u = 2^-53`, so subtracting `u/2 = EPSILON/4` is exact too.
+            let room = (1.0 - sw) - f64::EPSILON / 4.0;
+            let mut limit = FRACTION_TO_BOUNDARY * (room / dsw);
+            // Below the normal range the quotient and the product round to a multiple of the
+            // smallest positive f64, an absolute error the 1% margin does not cover, so the
+            // trial is checked again and the scale stepped down until it lands below one. In
+            // the normal range this never iterates; below it, the error is a few of those
+            // multiples. Zero always lands below one, so the loop ends; a zero scale is the
+            // collapsed bound the Newton loop reports, as for any bound that underflows.
+            while limit > 0.0 && sw + limit * dsw >= 1.0 {
+                limit = limit.next_down();
+            }
+            bound.limit(limit, StepBoundSite::Cell(cell));
+        }
+    }
+    Ok(bound)
+}
+
 /// Where a rate-controlled well's BHP goes after a Newton step: `stepped`, kept inside the
 /// control's interval and on the flowing side of every completion at the stepped `cells`. `from`
 /// is the BHP the step started at. See *A rate-controlled well's BHP* in the module docs.
@@ -1118,7 +1173,18 @@ pub(crate) fn solve_newton_observed(
                     ),
                     site: None,
                 };
-                break (rhs, bhp_updates, cell_bound.min(well_bound));
+                // The water-saturation rounding check runs at the scale the step will take, after
+                // every other bound, so it shortens only a trial that would otherwise round to one.
+                let bound = match water_rounding_bound(
+                    problem.layout,
+                    &current,
+                    &rhs,
+                    cell_bound.min(well_bound),
+                ) {
+                    Ok(bound) => bound,
+                    Err(e) => return (Err(e), report),
+                };
+                break (rhs, bhp_updates, bound);
             }
             for well in on_limit {
                 held[well] = true;
