@@ -100,6 +100,12 @@ def reports_from_states(states):
     return out
 
 
+def or_dash(template, value):
+    """`template.format(value)`, or "—" for a value stored as `null`: a GOR with no oil, or a
+    ResSim water cut with no liquid."""
+    return "—" if value is None else template.format(value)
+
+
 def rel(a, b):
     m = max(abs(a), abs(b))
     return abs(a - b) / m if m > 0 else 0.0
@@ -124,7 +130,7 @@ def main(ressim_path, reference_path="opm/compositional/spe5/reference.json"):
     print(f"Month {m} ({j[m]['day']:.1f} d):\n")
     print("| Quantity | ResSim | JutulDarcy |\n|---|---:|---:|")
     for label, key, fmt in rows:
-        print(f"| {label} | {fmt.format(r[m][key])} | {fmt.format(j[m][key])} |")
+        print(f"| {label} | {or_dash(fmt, r[m][key])} | {or_dash(fmt, j[m][key])} |")
 
     r_switch = next((k for k in shared if r[k]["bhp_controlled"]), None)
     j_switch = next((k for k in shared if j[k]["producer_control"] != "orat"), None)
@@ -161,12 +167,13 @@ def main(ressim_path, reference_path="opm/compositional/spe5/reference.json"):
                      f"{rr['cell33_sw']:.4f} / {jj['cell33_sw']:.4f}",
                      f"{rr['cell33_sg']:.4f} / {jj['cell33_sg']:.4f}",
                      f"{rr['producer_oil_m3_day']:.1f} / {jj['producer_oil_m3_day']:.1f}",
-                     f"{rr['producer_gor_m3_m3']:.1f} / {jj['producer_gor_m3_m3']:.1f}",
-                     f"{rr['producer_watercut']:.5f} / {jj['producer_watercut']:.5f}")
+                     f"{or_dash('{:.1f}', rr['producer_gor_m3_m3'])} / "
+                     f"{or_dash('{:.1f}', jj['producer_gor_m3_m3'])}",
+                     f"{or_dash('{:.5f}', rr['producer_watercut'])} / {jj['producer_watercut']:.5f}")
         else:
             cells = (f"— / {jj['mean_p_bar']:.2f}", f"— / {jj['cell33_p_bar']:.2f}",
                      f"— / {jj['cell33_sw']:.4f}", f"— / {jj['cell33_sg']:.4f}",
-                     f"— / {jj['producer_oil_m3_day']:.1f}", f"— / {jj['producer_gor_m3_m3']:.1f}",
+                     f"— / {jj['producer_oil_m3_day']:.1f}", f"— / {or_dash('{:.1f}', jj['producer_gor_m3_m3'])}",
                      f"— / {jj['producer_watercut']:.5f}")
         print(f"| {k} | {jj['day']:.2f} | " + " | ".join(cells)
               + f" | {d['ministeps']} / {d['newton_iterations']} |")

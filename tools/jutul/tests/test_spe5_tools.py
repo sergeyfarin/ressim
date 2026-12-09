@@ -166,6 +166,38 @@ class Spe5RecordTests(unittest.TestCase):
         self.assertFalse((self.dir / "spe5.comp.json").exists())
 
 
+class Spe5MonthTableTests(unittest.TestCase):
+    """A ratio stored as null (gas with no oil, #161) prints as "—" instead of failing `:.1f`."""
+
+    def test_gas_only_months_print(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            states = []
+            for m in range(1, 241):
+                snap = snapshot(m)
+                if m == 24:
+                    snap["well_surface_rates"][0].update(liquid_m3_per_day=0.0, water_m3_per_day=0.0)
+                states.append({"month": m, "snapshot": snap})
+            reports = [{"day": 30.4375 * m, "mean_p_bar": 200.0 + m, "cell33_p_bar": 200.0 + m,
+                        "cell33_sw": 0.2, "cell33_sg": 0.01 * m,
+                        "producer_oil_m3_day": 0.0 if m in (24, 48) else 10.0 + m,
+                        "producer_gas_m3_day": 50.0, "producer_water_m3_day": 1.0,
+                        "producer_gor_m3_m3": None if m in (24, 48) else 50.0 / (10.0 + m),
+                        "producer_watercut": 0.1, "producer_control": "orat",
+                        "diagnostics": {"ministeps": 1, "newton_iterations": 3}}
+                       for m in range(1, 241)]
+            ressim = Path(tmp) / "ressim.json"
+            reference = Path(tmp) / "reference.json"
+            ressim.write_text(json.dumps({"states": states}))
+            reference.write_text(json.dumps({"reports": reports}))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                spe5_compare.main(str(ressim), str(reference))
+        text = out.getvalue()
+        self.assertIn("| GOR, m³/m³ | — | — |", text)
+        self.assertIn("| 48 | 1461.00 |", text)
+        self.assertIn("| 0.9 / — |", text)
+
+
 class M1PointLookupTests(unittest.TestCase):
     def test_cell_is_part_of_the_point_key(self):
         points = [
