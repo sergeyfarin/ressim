@@ -1483,6 +1483,42 @@ fn comp_newton_upper_water_bound_leaves_a_representable_trial_below_one() {
     assert_eq!(tau, pressure_bound);
     assert_eq!(committed.unwrap().cell(0).water_saturation, sw);
 
+    // A fallback scale below the normal range (PR #199 review): with `Sw` two representable values
+    // below one and this `dSw`, both the ordinary bound and the fallback round to twice the
+    // smallest positive f64, whose trial still rounds `Sw` to one. The smallest positive scale
+    // lands on the value just below one.
+    let two_below = 1.0_f64.next_down().next_down();
+    let (tau, committed) =
+        bound_and_commit(&state_at(two_below), 0.0, 2.022_404_776_720_105_45e307);
+    assert_eq!(tau, f64::from_bits(1));
+    assert_eq!(
+        committed.unwrap().cell(0).water_saturation,
+        1.0_f64.next_down()
+    );
+    // Every direction large enough to put the scale there commits; a scale that underflows to
+    // zero is the collapsed bound the Newton loop reports, and its trial is the state itself.
+    for dsw in [
+        1e300,
+        1e305,
+        1e306,
+        5e306,
+        1e307,
+        2e307,
+        5e307,
+        1e308,
+        f64::MAX,
+    ] {
+        let mut sw = 1.0_f64;
+        for ulps in 1..=60 {
+            sw = sw.next_down();
+            let (tau, committed) = bound_and_commit(&state_at(sw), 0.0, dsw);
+            let accepted = committed.unwrap_or_else(|e| {
+                panic!("Sw {ulps} ulp(s) below one, dSw {dsw:e}, tau {tau:e}: {e}")
+            });
+            assert!((sw..1.0).contains(&accepted.cell(0).water_saturation));
+        }
+    }
+
     // The invariant itself is unchanged: a trial that sets `Sw = 1` is still rejected.
     let mut trial = state_at(0.5).begin_trial();
     trial.cell_mut(0).water_saturation = 1.0;

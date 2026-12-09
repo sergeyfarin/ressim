@@ -604,8 +604,10 @@ pub(super) fn fraction_to_boundary(
 /// spacing below one away from it and rounds to exactly one, which `commit` rejects. A cell whose
 /// trial `sw + tau * dsw`, rounded as [`apply_step`] rounds it, reaches one is bounded instead by
 /// [`FRACTION_TO_BOUNDARY`] of the room to `1 - u/2`, `u` being that spacing, the point from
-/// which a sum rounds to one. With the roundoff of the division and the product, that step still
-/// ends below `1 - u/2`, so the sum rounds to at most the largest value below one. Rounding is
+/// which a sum rounds to one. With the relative roundoff of the division and the product, that
+/// step still ends below `1 - u/2`, so the sum rounds to at most the largest value below one. A
+/// scale below the normal range carries an absolute roundoff instead, so the trial is checked
+/// again at the fallback and the scale stepped down until it lands below one. Rounding is
 /// monotone, so the smaller scale keeps every cell checked at the larger one below one too, as it
 /// does for the test-only damping and line search, which only shorten the step further.
 pub(super) fn water_rounding_bound(
@@ -626,10 +628,17 @@ pub(super) fn water_rounding_bound(
             // Only reached for `sw` in `[0.5, 1)`, where `1 - sw` is exact (Sterbenz) and a
             // multiple of `u = 2^-53`, so subtracting `u/2 = EPSILON/4` is exact too.
             let room = (1.0 - sw) - f64::EPSILON / 4.0;
-            bound.limit(
-                FRACTION_TO_BOUNDARY * (room / dsw),
-                StepBoundSite::Cell(cell),
-            );
+            let mut limit = FRACTION_TO_BOUNDARY * (room / dsw);
+            // Below the normal range the quotient and the product round to a multiple of the
+            // smallest positive f64, an absolute error the 1% margin does not cover, so the
+            // trial is checked again and the scale stepped down until it lands below one. In
+            // the normal range this never iterates; below it, the error is a few of those
+            // multiples. Zero always lands below one, so the loop ends; a zero scale is the
+            // collapsed bound the Newton loop reports, as for any bound that underflows.
+            while limit > 0.0 && sw + limit * dsw >= 1.0 {
+                limit = limit.next_down();
+            }
+            bound.limit(limit, StepBoundSite::Cell(cell));
         }
     }
     Ok(bound)
