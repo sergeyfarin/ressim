@@ -53,9 +53,9 @@
 //!
 //! Every face's margin can also round away when the scale itself falls below the normal f64 range
 //! (#200): the scale is then a small multiple of the smallest positive f64, and its rounding
-//! takes the whole 1%. After the water check, each cell's trial is therefore evaluated as the
-//! step forms it, and the scale halved until every trial is admissible
-//! ([`rounded_trial_bound`]). In the normal range that changes nothing, bit for bit.
+//! takes the whole 1%. After the water check, a scale in that range has each cell's trial
+//! evaluated as the step forms it, and is halved until every trial is admissible
+//! ([`rounded_trial_bound`]). A scale in the normal range is not touched, bit for bit.
 //!
 //! # A component at exactly zero
 //!
@@ -646,9 +646,10 @@ pub(super) fn water_rounding_bound(
     Ok(bound)
 }
 
-/// `bound`, tightened until every cell's trial at that scale is one `commit` accepts (#200). `bound`
-/// is the scale the step will take: every other bound, [`water_rounding_bound`] included, has
-/// already been combined into it, so a trial that is admissible at that scale is never shortened.
+/// `bound`, tightened until every cell's trial at that scale is one `commit` accepts, when that
+/// scale is below the normal f64 range (#200). `bound` is the scale the step will take: every other
+/// bound, [`water_rounding_bound`] included, has already been combined into it, so a trial that is
+/// admissible at that scale is never shortened.
 ///
 /// Each face bound is [`FRACTION_TO_BOUNDARY`] of the way to its face, and the 1% margin covers
 /// relative roundoff only. When the scale falls below the normal f64 range, the quotient and the
@@ -660,15 +661,19 @@ pub(super) fn water_rounding_bound(
 /// the scale is halved. A pressure that would land exactly on zero is halved too, not collapsed:
 /// zero is a failed Newton iteration, and half the scale is still a step.
 ///
-/// Where the margin holds nothing changes, bit for bit: that is every scale in the normal range,
-/// except a pressure itself within a few dozen of those multiples of zero, which the 99% product
-/// can round onto zero and the halving lifts off it. A cell whose
-/// direction holds a non-finite entry is not checked: its trial is not a rounding of an admissible
-/// one, and `commit` reports it as before. For every other cell the trial at a zero scale is the
-/// cell itself, which is admissible, so the halving ends. Halving one cell's scale can, through the
-/// rounding of a dependent `z` whose independent directions differ in sign, change a cell already
-/// checked, so the pass repeats until no cell tightens; the scale only falls, so it ends too. A
-/// zero scale is the collapsed bound the Newton loop reports, as for any bound that underflows.
+/// A scale in the normal range is returned unchanged, bit for bit, even when its trial is not
+/// admissible: that is not this rounding, and `commit` reports it as before. One such trial is an
+/// absent dependent component whose stored composition already sits at the edge of its roundoff
+/// band, which a step that is analytically zero for it can round past (#174); shortening the step
+/// would hide that and change the Newton path, so it is left to #174.
+///
+/// A cell whose direction holds a non-finite entry is not checked either: its trial is not a
+/// rounding of an admissible one. For every other cell the trial at a zero scale is the cell
+/// itself, which is admissible, so the halving ends, within the 52 halvings that take the largest
+/// subnormal scale to zero. Halving one cell's scale can, through the rounding of a dependent `z`
+/// whose independent directions differ in sign, change a cell already checked, so the pass
+/// repeats until no cell tightens; the scale only falls, so it ends too. A zero scale is the
+/// collapsed bound the Newton loop reports, as for any bound that underflows.
 pub(super) fn rounded_trial_bound(
     layout: &CompositionalLayout,
     state: &CompositionalState,
@@ -676,6 +681,9 @@ pub(super) fn rounded_trial_bound(
     bound: StepBound,
 ) -> Result<StepBound, NewtonError> {
     let mut bound = bound;
+    if bound.tau >= f64::MIN_POSITIVE {
+        return Ok(bound);
+    }
     let mut checked = Vec::with_capacity(layout.cell_count());
     for cell in 0..layout.cell_count() {
         let mut finite = direction[column(layout, cell, CellPrimary::Pressure)?].is_finite();

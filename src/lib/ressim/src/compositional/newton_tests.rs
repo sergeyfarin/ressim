@@ -1629,6 +1629,20 @@ fn comp_newton_lower_face_bounds_leave_an_admissible_trial_at_a_subnormal_scale(
         assert!(committed.is_ok(), "{entries:?}");
     }
 
+    // A normal scale is kept even when its trial is not admissible for another reason (PR #202
+    // review): an absent dependent component stored at the edge of its roundoff band, stepped by
+    // updates that are analytically zero for it, rounds past the band at the full step (#174).
+    // That is #174's to fix; halving it here would change the Newton path. When #174 lands, the
+    // commit below should succeed and the scale stay one.
+    let band_edge = state_at(&ternary, 150.0, &[0.4, 0.600_000_000_000_000_5], 0.3);
+    assert_eq!(band_edge.cell(0).dependent_z(), 0.0);
+    let (tau, committed) = bound_and_commit(&ternary, &band_edge, &[(z0, -0.05), (z1, 0.05)]);
+    assert_eq!(tau, 1.0);
+    assert!(matches!(
+        committed,
+        Err(StateError::DependentCompositionNegative { cell: 0, .. })
+    ));
+
     // A coordinate at `x` and a direction of `(x / f) / m` toward its face put the ratio at `f m`,
     // for `f` in `[1, 6.5]`. The dependent coordinate has no column; the binary cell's one
     // independent direction drives it. Its `x` is large enough for the overshoot to clear the
