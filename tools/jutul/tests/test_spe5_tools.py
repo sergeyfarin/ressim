@@ -167,24 +167,26 @@ class Spe5RecordTests(unittest.TestCase):
 
 
 class Spe5MonthTableTests(unittest.TestCase):
-    """A ratio stored as null (gas with no oil, #161) prints as "—" instead of failing `:.1f`."""
+    """A GOR stored as null (gas with no oil, #161) prints as "—" and is compared as unbounded."""
 
-    def test_gas_only_months_print(self):
+    def run_main(self, ressim_month, reference_month):
+        """`spe5_compare.main` over 240 identical months but the two edits."""
         with tempfile.TemporaryDirectory() as tmp:
             states = []
             for m in range(1, 241):
                 snap = snapshot(m)
-                if m == 24:
-                    snap["well_surface_rates"][0].update(liquid_m3_per_day=0.0, water_m3_per_day=0.0)
+                ressim_month(m, snap["well_surface_rates"][0])
                 states.append({"month": m, "snapshot": snap})
-            reports = [{"day": 30.4375 * m, "mean_p_bar": 200.0 + m, "cell33_p_bar": 200.0 + m,
-                        "cell33_sw": 0.2, "cell33_sg": 0.01 * m,
-                        "producer_oil_m3_day": 0.0 if m in (24, 48) else 10.0 + m,
-                        "producer_gas_m3_day": 50.0, "producer_water_m3_day": 1.0,
-                        "producer_gor_m3_m3": None if m in (24, 48) else 50.0 / (10.0 + m),
-                        "producer_watercut": 0.1, "producer_control": "orat",
-                        "diagnostics": {"ministeps": 1, "newton_iterations": 3}}
-                       for m in range(1, 241)]
+            reports = []
+            for m in range(1, 241):
+                report = {"day": 30.4375 * m, "mean_p_bar": 200.0 + m, "cell33_p_bar": 200.0 + m,
+                          "cell33_sw": 0.2, "cell33_sg": 0.01 * m,
+                          "producer_oil_m3_day": 10.0 + m, "producer_gas_m3_day": 50.0,
+                          "producer_water_m3_day": 1.0, "producer_gor_m3_m3": 50.0 / (10.0 + m),
+                          "producer_watercut": 0.1, "producer_control": "orat",
+                          "diagnostics": {"ministeps": 1, "newton_iterations": 3}}
+                reference_month(m, report)
+                reports.append(report)
             ressim = Path(tmp) / "ressim.json"
             reference = Path(tmp) / "reference.json"
             ressim.write_text(json.dumps({"states": states}))
@@ -192,10 +194,54 @@ class Spe5MonthTableTests(unittest.TestCase):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 spe5_compare.main(str(ressim), str(reference))
-        text = out.getvalue()
+        return out.getvalue()
+
+    @staticmethod
+    def gas_only(months):
+        def edit(m, report):
+            if m in months:
+                report.update(producer_oil_m3_day=0.0, producer_gor_m3_m3=None)
+        return edit
+
+    def test_gas_only_months_print(self):
+        def ressim(m, rates):
+            if m == 24:
+                rates.update(liquid_m3_per_day=0.0, water_m3_per_day=0.0)
+        text = self.run_main(ressim, self.gas_only({24, 48}))
         self.assertIn("| GOR, m³/m³ | — | — |", text)
         self.assertIn("| 48 | 1461.00 |", text)
         self.assertIn("| 0.9 / — |", text)
+
+    def test_two_gas_only_months_agree(self):
+        def ressim(m, rates):
+            if m == 24:
+                rates.update(liquid_m3_per_day=0.0)
+        text = self.run_main(ressim, self.gas_only({24}))
+        self.assertIn("| GOR, relative | 0.0% |", text)
+
+    def test_gas_only_against_oil_only_is_a_full_gor_difference(self):
+        # ResSim produces oil and no gas (GOR 0) where JutulDarcy produces gas and no oil
+        # (unbounded): 100%, not the 0% that reading both nulls as zero gave.
+        def ressim(m, rates):
+            if m == 30:
+                rates.update(vapour_m3_per_day=0.0)
+        text = self.run_main(ressim, self.gas_only({30}))
+        self.assertIn("| GOR, relative | 100.0% | 30 |", text)
+
+    def test_gor_difference_rule(self):
+        inf = float("inf")
+        gor = spe5_compare.report_gor
+        self.assertEqual(gor({"producer_gor_m3_m3": 100.0, "producer_oil_m3_day": 0.0,
+                              "producer_gas_m3_day": 5.0}), 100.0)
+        self.assertEqual(gor({"producer_gor_m3_m3": None, "producer_oil_m3_day": 0.0,
+                              "producer_gas_m3_day": 5.0}), inf)
+        self.assertIsNone(gor({"producer_gor_m3_m3": None, "producer_oil_m3_day": 0.0,
+                               "producer_gas_m3_day": 0.0}))
+        cases = [((inf, inf), 0.0), ((inf, 0.0), 1.0), ((None, inf), 1.0), ((None, None), 0.0),
+                 ((100.0, 50.0), 0.5)]
+        for (a, b), expected in cases:
+            self.assertEqual(spe5_compare.difference(a, b, "gor"), expected, (a, b))
+        self.assertEqual(spe5_compare.difference(3.0, 1.0, False), 2.0)
 
 
 class M1PointLookupTests(unittest.TestCase):

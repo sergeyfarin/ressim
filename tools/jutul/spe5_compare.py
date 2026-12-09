@@ -61,6 +61,7 @@ cell 33 is zero-based; GOR and water cut are at surface conditions from the prod
 rates; relative rate differences are |R - J| / max(|R|, |J|).
 """
 import json
+import math
 import statistics
 import sys
 from pathlib import Path
@@ -111,6 +112,37 @@ def rel(a, b):
     return abs(a - b) / m if m > 0 else 0.0
 
 
+def difference(a, b, kind):
+    """A quantity table's difference: `rel_gor` for "gor", `rel` when truthy, else absolute."""
+    if kind == "gor":
+        return rel_gor(a, b)
+    return rel(a, b) if kind else abs(a - b)
+
+
+def report_gor(report):
+    """A report's producer GOR (m3/m3) on the scenario's rule (#161): the stored ratio, or, where
+    `null` was stored, unbounded (`inf`) for gas with no oil and `None` with no flow. Both sides
+    store `null` for gas with no oil, since JSON has no infinity."""
+    gor = report["producer_gor_m3_m3"]
+    if gor is not None:
+        return gor
+    oil = report["producer_oil_m3_day"] or 0.0
+    gas = report["producer_gas_m3_day"] or 0.0
+    if oil > 0:
+        return gas / oil
+    return float("inf") if gas > 0 else None
+
+
+def rel_gor(a, b):
+    """`rel` for two `report_gor` values, as the scorecard's `spe5_relative_gor` takes them: two
+    unbounded GORs differ by 0, an unbounded against a finite one by 1 (the limit of the ratio),
+    and an undefined GOR (no flow) counts as 0."""
+    a, b = (0.0 if v is None else v for v in (a, b))
+    if math.isinf(a) or math.isinf(b):
+        return 0.0 if math.isinf(a) and math.isinf(b) else 1.0
+    return rel(a, b)
+
+
 def main(ressim_path, reference_path="opm/compositional/spe5/reference.json"):
     r = ressim_reports(ressim_path)
     ref = json.load(open(reference_path))
@@ -142,7 +174,7 @@ def main(ressim_path, reference_path="opm/compositional/spe5/reference.json"):
             ("mean pressure, bar", abs(r[k]["mean_p_bar"] - j[k]["mean_p_bar"])),
             ("cell-33 pressure, bar", abs(r[k]["cell33_p_bar"] - j[k]["cell33_p_bar"])),
             ("producer oil, relative", rel(r[k]["producer_oil_m3_day"], j[k]["producer_oil_m3_day"])),
-            ("GOR, relative", rel(r[k]["producer_gor_m3_m3"] or 0, j[k]["producer_gor_m3_m3"] or 0)),
+            ("GOR, relative", rel_gor(report_gor(r[k]), report_gor(j[k]))),
             ("water cut, absolute", abs((r[k]["producer_watercut"] or 0) - (j[k]["producer_watercut"] or 0))),
             ("cell-33 Sg, absolute", abs(r[k]["cell33_sg"] - j[k]["cell33_sg"])),
         ):
@@ -260,7 +292,7 @@ def references(args):
         ("mean p (bar)", lambda r: r["mean_p_bar"], False),
         ("cell-33 p (bar)", lambda r: r["cell33_p_bar"], False),
         ("producer oil (rel.)", lambda r: r["producer_oil_m3_day"], True),
-        ("GOR (rel.)", lambda r: r["producer_gor_m3_m3"] or 0.0, True),
+        ("GOR (rel.)", report_gor, "gor"),
         ("water cut (abs.)", lambda r: r["producer_watercut"] or 0.0, False),
         ("cell-33 Sg (abs.)", lambda r: r["cell33_sg"], False),
     )
@@ -276,7 +308,7 @@ def references(args):
                     if m > last:
                         continue
                     a, b = get(base[m]), get(reports[m])
-                    v = rel(a, b) if relative else abs(a - b)
+                    v = difference(a, b, relative)
                     if v > worst:
                         worst, at = v, m
                 shown = f"{100 * worst:.1f}%" if relative else f"{worst:.3g}"
@@ -704,7 +736,7 @@ def timestep_convergence(paths, last=None):
         ("mean p (bar)", lambda r: r["mean_p_bar"], False),
         ("cell-33 p (bar)", lambda r: r["cell33_p_bar"], False),
         ("producer oil (rel.)", lambda r: r["producer_oil_m3_day"], True),
-        ("GOR (rel.)", lambda r: r["producer_gor_m3_m3"] or 0.0, True),
+        ("GOR (rel.)", report_gor, "gor"),
         ("water cut (abs.)", lambda r: r["producer_watercut"] or 0.0, False),
         ("cell-33 Sg (abs.)", lambda r: r["cell33_sg"], False),
     )
@@ -719,8 +751,7 @@ def timestep_convergence(paths, last=None):
             sys.exit(f"{labels[a]} / {labels[b]}: months {first}–{last} not all present")
         cells = []
         for _, get, relative in quantities:
-            worst, at = max(((rel(get(A[m]), get(B[m])) if relative
-                              else abs(get(A[m]) - get(B[m])), m) for m in months))
+            worst, at = max((difference(get(A[m]), get(B[m]), relative), m) for m in months)
             cells.append(f"{100 * worst:.1f}% ({at})" if relative else f"{worst:.3g} ({at})")
         oil = rel(sum(A[m]["producer_oil_m3_day"] for m in months),
                   sum(B[m]["producer_oil_m3_day"] for m in months))
