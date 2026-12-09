@@ -450,6 +450,18 @@ class Spe5ShutInTests(unittest.TestCase):
         self.assertEqual((stop["report"], stop["reason"]), (1, "gor"))
         self.assertTrue(stop["gor_unbounded"])
 
+    def test_a_pre_161_fixture_keeps_its_recorded_stop(self):
+        # Written before #161: zero oil and 1e-12 m3/s of gas stored as 1e-12 / 1e-14 = 100
+        # m3/m3, below the limit, so its generator fired on water cut at report four. The stop is
+        # checked on that stored ratio; scoring still reads the report as unbounded.
+        self.reference["reports"][0].update(producer_oil_m3_day=0.0,
+                                            producer_gas_m3_day=1e-12 * 86400,
+                                            producer_gor_m3_m3=100.0)
+        _, entry = self.run_cli()
+        stop = entry["comparison_scope"]["stops"]["reference"]
+        self.assertEqual((stop["report"], stop["reason"]), (4, "watercut"))
+        self.assertEqual(entry["runs"]["comp"]["summary_errors"]["worst"]["producer_gor_relative"], 1.0)
+
     def test_no_flow_in_the_reference_is_no_gor_stop(self):
         self.reference["reports"][0].update(producer_oil_m3_day=0.0, producer_gas_m3_day=0.0,
                                             producer_gor_m3_m3=None)
