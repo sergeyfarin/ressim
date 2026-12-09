@@ -500,16 +500,25 @@ def julia_available():
         return False
 
 
-# Runs the generator's own GOR and stop functions. Report rates are m3/day, as the fixture stores
-# them; `stored_gor(producer_gor(...))` is how `period_reports` writes the GOR key.
+# Runs the generator's own report construction and stop on a synthetic JutulDarcy result with the
+# fields `period_reports` and `corrected_surface_rates` read: report 1 produces oil and gas, report 2
+# nothing, report 3 1e-12 m3/s of gas and no oil (volume fractions water, liquid, vapour).
 GENERATOR_GOR_SCRIPT = r"""
 include(joinpath(ARGS[1], "tools", "jutul", "spe5_reference.jl"))
-function report(day, oil_m3_s, gas_m3_s, watercut)
-    Dict("day" => day, "producer_oil_m3_day" => oil_m3_s * 86400.0,
-        "producer_gas_m3_day" => gas_m3_s * 86400.0,
-        "producer_gor_m3_m3" => stored_gor(producer_gor(oil_m3_s, gas_m3_s)),
-        "producer_watercut" => watercut)
-end
+rho = [1000.0, 800.0, 1.0]
+fractions = [[0.0, 0.5, 0.5], [0.0, 0.5, 0.5], [0.0, 0.0, 1.0]]
+mass = [-1e-3, 0.0, -1e-12 * rho[3]]
+n = length(mass)
+wells = (PROD = Dict(:mass_rate => mass, :Water_mass_rate => zeros(n), :wrat => zeros(n),
+        :wcut => zeros(n), :control => fill(:orat, n), :bhp => fill(1e7, n)),
+    time = [1.0, 2.0, 3.0] .* 86400.0)
+result = (wells = wells,
+    states = [Dict(:Pressure => fill(2e7, CELLS), :Saturations => repeat([0.2, 0.5, 0.3], 1, CELLS))
+        for _ in 1:n],
+    result = (states = [Dict(:PROD => Dict(:SurfaceWellConditions =>
+            [(density = rho, volume_fractions = f)])) for f in fractions],
+        reports = fill(missing, n)))
+reports = period_reports(result, 0)
 gor(x) = isnothing(x) ? "undefined" : isinf(x) ? "unbounded" : x
 # Oil above the old 1e-14 m3/s floor: the ratio the floored rule gave, bit for bit.
 floor_free = [(1e-13, 3e-10), (3.3e-4, 0.5), (1.234e-3, 7.89)]
@@ -519,8 +528,9 @@ out = Dict(
         "oil_and_gas" => gor(producer_gor(2.0, 4.0))),
     "unchanged_above_floor" => all(producer_gor(qo, qg) == abs(qg) / max(abs(qo), 1e-14)
         for (qo, qg) in floor_free),
-    "no_flow_stop" => stop_record([report(1.0, 0.0, 0.0, 0.0)]),
-    "gas_only_stop" => stop_record([report(1.0, 0.0, 0.0, 0.0), report(2.0, 0.0, 1e-12, 0.0)]),
+    "reports" => reports,
+    "no_flow_stop" => stop_record(reports[1:2]),
+    "gas_only_stop" => stop_record(reports),
 )
 JSON.print(stdout, out)
 """
@@ -551,19 +561,26 @@ class GeneratorGorRuleTests(unittest.TestCase):
     def test_the_rule_matches_the_old_floor_wherever_oil_flowed_above_it(self):
         self.assertTrue(self.out["unchanged_above_floor"])
 
+    def test_period_reports_store_a_gas_only_gor_as_null_with_its_rates(self):
+        oil_and_gas, no_flow, gas_only = self.out["reports"]
+        self.assertEqual(oil_and_gas["producer_gor_m3_m3"], 1.0)
+        self.assertEqual((no_flow["producer_oil_m3_day"], no_flow["producer_gas_m3_day"],
+                          no_flow["producer_gor_m3_m3"]), (0.0, 0.0, None))
+        # The old 1e-14 oil floor stored 1e-12 / 1e-14 = 100 m3/m3 here.
+        self.assertIsNone(gas_only["producer_gor_m3_m3"])
+        self.assertEqual(gas_only["producer_oil_m3_day"], 0.0)
+        self.assertAlmostEqual(gas_only["producer_gas_m3_day"], 1e-12 * 86400, delta=1e-20)
+
     def test_a_report_with_no_flow_does_not_stop(self):
         self.assertIsNone(self.out["no_flow_stop"])
 
     def test_a_gas_only_report_fires_the_gor_stop(self):
-        # 1e-12 m3/s of gas and no oil: the old 1e-14 floor stored 100 m3/m3 and did not stop.
+        # Below the limit as the old floor stored it (100 m3/m3), so it did not stop there.
         stop = self.out["gas_only_stop"]
-        self.assertEqual((stop["day"], stop["reason"]), (2.0, "gor"))
-        # Unbounded is stored as null, with the report's rates kept beside it.
+        self.assertIsNotNone(stop, "the gas-only report did not fire a stop")
+        self.assertEqual((stop["day"], stop["reason"]), (3.0, "gor"))
         self.assertIsNone(stop["gor_m3_m3"])
-        self.assertIsNone(stop["report"]["producer_gor_m3_m3"])
-        self.assertEqual(stop["report"]["producer_oil_m3_day"], 0.0)
-        self.assertGreater(stop["report"]["producer_gas_m3_day"], 0.0)
-
+        self.assertEqual(stop["report"], self.out["reports"][2])
 
 if __name__ == "__main__":
     unittest.main()
