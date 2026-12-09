@@ -1413,10 +1413,13 @@ fn comp_water_reference_matches_jutul_water_injection_into_gas() {
 /// `Sw` rounds to exactly one; the bound must account for that rounding, at the scale the step
 /// takes, while an ordinary interior bound and a trial already admissible at its scale keep their
 /// value, and an explicit `Sw = 1` is still rejected. The bound is built as the Newton loop builds
-/// it: `fraction_to_boundary`, then `water_rounding_bound` (no wells here, so nothing between).
+/// it: `fraction_to_boundary`, `water_rounding_bound`, then `rounded_trial_bound` (#200; no wells
+/// here, so nothing between).
 #[test]
 fn comp_newton_upper_water_bound_leaves_a_representable_trial_below_one() {
-    use super::newton::{apply_step, fraction_to_boundary, step_direction, water_rounding_bound};
+    use super::newton::{
+        apply_step, fraction_to_boundary, rounded_trial_bound, step_direction, water_rounding_bound,
+    };
     let layout = CompositionalLayout::new(3, 1, 0, 0).unwrap().with_water();
     let col = |primary| layout.cell_unknown(0, primary).unwrap();
     let state_at = |sw: f64| {
@@ -1433,6 +1436,7 @@ fn comp_newton_upper_water_bound_leaves_a_representable_trial_below_one() {
         let direction = step_direction(&layout, state, &raw).unwrap();
         let bound = fraction_to_boundary(&layout, state, &direction).unwrap();
         let bound = water_rounding_bound(&layout, state, &direction, bound).unwrap();
+        let bound = rounded_trial_bound(&layout, state, &direction, bound).unwrap();
         let trial = apply_step(&layout, state, &direction, bound.tau);
         (bound.tau, trial.commit())
     };
