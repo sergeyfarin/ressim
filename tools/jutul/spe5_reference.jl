@@ -302,6 +302,11 @@ function producer_gor(qo, qg)
     nothing
 end
 
+# Recorded in the reference as `gor_rule`. The generator before #161 floored the oil rate at
+# 1e-14 m3/s and also stored `null` for gas at or below that floor, so the report fields alone
+# cannot say which rule decided a recorded stop; compare_small_direct.py reads this marker.
+const GOR_RULE = "zero-oil-unbounded"
+
 # JSON has no infinity: an unbounded GOR is stored as `null` beside its rates, as the ResSim
 # replay stores it. `report_gor` reads it back.
 stored_gor(gor) = isnothing(gor) || isinf(gor) ? nothing : gor
@@ -512,6 +517,7 @@ function main(out_path)
         "failed_at" => failed_at,
         "stopped" => stopped,
         "gor_limit_m3_m3" => GOR_LIMIT_M3_PER_M3,
+        "gor_rule" => GOR_RULE,
         "watercut_limit" => WATERCUT_LIMIT,
         "tolerances" => Dict("tol_cnv" => 1e-3, "tol_mb" => 1e-7,
             "note" => "JutulDarcy defaults; not the ResSim 1e-8 per-cell mole balance"),

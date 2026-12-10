@@ -711,7 +711,7 @@ def spe5_reference_gor(report: dict) -> float | None:
     the stored ratio, computed in SI units (rederiving it from the m3/day rates would move its
     last bits). The rates decide, not the stored value: a fixture written before #161 floored the
     oil rate at 1e-14 m3/s and stored a finite ratio on a gas-only report. For scoring; the
-    fixture's recorded stop is verified on `spe5_recorded_gor`.
+    fixture's recorded stop is verified on `spe5_stop_gor`.
     """
     oil, gas = report.get("producer_oil_m3_day"), report.get("producer_gas_m3_day")
     if oil is not None and gas is not None and oil <= 0:
@@ -719,16 +719,26 @@ def spe5_reference_gor(report: dict) -> float | None:
     return report["producer_gor_m3_m3"]
 
 
-def spe5_recorded_gor(report: dict) -> float | None:
-    """JutulDarcy's producer GOR (m3/m3) as its generator decided the stop: the stored ratio, or,
-    where it stored `null` (#161), the unbounded or undefined value the rates give.
+SPE5_GOR_RULE = "zero-oil-unbounded"
 
-    For verifying the fixture's recorded stop only. A fixture written before #161 floored the oil
-    rate and stored a finite ratio on a gas-only report; that ratio is what its generator read, so
-    its recorded stop is checked on it. Scoring uses `spe5_reference_gor`.
+
+def spe5_stop_gor(reference: dict, path: Path):
+    """The GOR reading a JutulDarcy fixture's generator decided its stop on, for verifying the
+    recorded stop only (scoring uses `spe5_reference_gor`).
+
+    A fixture marked `gor_rule: zero-oil-unbounded` (#161) stores gas with no oil as `null` and
+    means unbounded, so it is read on `spe5_reference_gor`. An unmarked fixture comes from the
+    generator before #161, which floored the oil rate at 1e-14 m3/s and stored `null` only when
+    neither rate exceeded that floor: its stored ratio is what it decided on, and `null` is no GOR.
+    The report fields cannot tell the two apart (both store `null` for gas at or below the floor
+    with no oil), so the marker decides.
     """
-    stored = report["producer_gor_m3_m3"]
-    return spe5_reference_gor(report) if stored is None else stored
+    rule = reference.get("gor_rule")
+    if rule == SPE5_GOR_RULE:
+        return spe5_reference_gor
+    if rule is not None:
+        raise SystemExit(f"{path}: unknown gor_rule {rule!r}")
+    return lambda report: report["producer_gor_m3_m3"]
 
 
 def spe5_relative_gor(actual: list, expected: list, case: str) -> np.ndarray:
@@ -789,9 +799,9 @@ def compare_spe5_shut_in(entry: dict, ressim_dir: Path) -> dict:
 
     # JutulDarcy's stop on the rule its generator applied, which must be the stop the fixture
     # records: since #161 the scenario's (a gas-only report is an unbounded GOR, stored as null),
-    # before it the oil-floored ratio it stored. `spe5_recorded_gor` reads either.
+    # before it the oil-floored ratio it stored. The fixture's `gor_rule` says which.
     reference_stop = spe5_first_stop(
-        reference_reports, limits, lambda r: r["day"], spe5_recorded_gor,
+        reference_reports, limits, lambda r: r["day"], spe5_stop_gor(reference, path),
         lambda r: r["producer_watercut"])
     if reference_stop is not None:
         reference_stop["report"] = reference_stop.pop("index") + 1

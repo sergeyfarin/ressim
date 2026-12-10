@@ -550,6 +550,7 @@ out = Dict(
     "unchanged_above_floor" => all(producer_gor(qo, qg) == abs(qg) / max(abs(qo), 1e-14)
         for (qo, qg) in floor_free),
     "reports" => reports,
+    "gor_rule" => GOR_RULE,
     "no_flow_stop" => stop_record(reports[1:2]),
     "gas_only_stop" => stop_record(reports),
 )
@@ -594,6 +595,10 @@ class GeneratorGorRuleTests(unittest.TestCase):
 
     def test_a_report_with_no_flow_does_not_stop(self):
         self.assertIsNone(self.out["no_flow_stop"])
+
+    def test_the_reference_names_its_gor_rule(self):
+        # compare_small_direct.py's SPE5_GOR_RULE: it verifies a marked fixture's stop on this rule.
+        self.assertEqual(self.out["gor_rule"], "zero-oil-unbounded")
 
     def test_a_gas_only_report_fires_the_gor_stop(self):
         # Below the limit as the old floor stored it (100 m3/m3), so it did not stop there.
