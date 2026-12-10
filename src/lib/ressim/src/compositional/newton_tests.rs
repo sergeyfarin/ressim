@@ -1563,3 +1563,162 @@ fn comp_newton_rate_producer_sweep() {
         iterations as f64 / converged.max(1) as f64
     );
 }
+
+/// #200: a fraction-to-boundary step aimed at a lower face must leave a trial that `commit`
+/// accepts when the step scale falls below the normal f64 range. There the quotient `x / |dx|` and
+/// the 99% product round to a multiple of the smallest positive f64 `m`, an absolute error the 1%
+/// margin does not cover, and the rounded scale can reach or cross the face. The sweep puts the
+/// scale at one to six and a half `m` on each lower face: pressure, an independent `z` and `Sw` in
+/// a ternary cell, and the dependent `z` in a binary one, where its roundoff band (#159) is
+/// `eps sum(z)` and narrower than the overshoot. Every trial whose bound did not collapse to zero
+/// must commit. An ordinary interior bound on each face keeps its value exactly. The bound is
+/// built as the Newton loop builds it with no wells: `step_direction`, `fraction_to_boundary`,
+/// `water_rounding_bound`, then `rounded_trial_bound`.
+#[test]
+fn comp_newton_lower_face_bounds_leave_an_admissible_trial_at_a_subnormal_scale() {
+    use super::layout::CellPrimary;
+    use super::newton::{
+        apply_step, fraction_to_boundary, rounded_trial_bound, step_direction, water_rounding_bound,
+    };
+    use super::state::StateError;
+    let ternary = CompositionalLayout::new(3, 1, 0, 0).unwrap().with_water();
+    let binary = CompositionalLayout::new(2, 1, 0, 0).unwrap().with_water();
+    let state_at = |layout: &CompositionalLayout, p: f64, z: &[f64], sw: f64| {
+        CompositionalState::new(
+            layout,
+            vec![CompositionalCellState::with_water(p, z.to_vec(), sw).unwrap()],
+        )
+        .unwrap()
+    };
+    let bound_and_commit = |layout: &CompositionalLayout,
+                            state: &CompositionalState,
+                            entries: &[(CellPrimary, f64)]| {
+        let mut raw = vec![0.0; layout.cell_count() * layout.cell_block_size()];
+        for &(primary, value) in entries {
+            raw[layout.cell_unknown(0, primary).unwrap()] = value;
+        }
+        let direction = step_direction(layout, state, &raw).unwrap();
+        let bound = fraction_to_boundary(layout, state, &direction).unwrap();
+        let bound = water_rounding_bound(layout, state, &direction, bound).unwrap();
+        let bound = rounded_trial_bound(layout, state, &direction, bound).unwrap();
+        let trial = apply_step(layout, state, &direction, bound.tau);
+        (bound.tau, trial.commit())
+    };
+    let pressure = CellPrimary::Pressure;
+    let z0 = CellPrimary::Composition(0);
+    let z1 = CellPrimary::Composition(1);
+    let sw = CellPrimary::WaterSaturation;
+
+    // An ordinary interior bound on each face is 99% of the way to it, exactly as before.
+    let ordinary = state_at(&ternary, 150.0, &[0.2, 0.5], 0.5);
+    let ordinary_binary = state_at(&binary, 150.0, &[0.7], 0.5);
+    let dependent = ordinary_binary.cell(0).dependent_z();
+    for (layout, state, entries, expected) in [
+        (
+            &ternary,
+            &ordinary,
+            vec![(pressure, -300.0)],
+            0.99 * (150.0 / 300.0),
+        ),
+        (&ternary, &ordinary, vec![(z0, -1.0), (z1, 1.0)], 0.99 * 0.2),
+        (&ternary, &ordinary, vec![(sw, -1.0)], 0.99 * 0.5),
+        (&binary, &ordinary_binary, vec![(z0, 1.0)], 0.99 * dependent),
+    ] {
+        let (tau, committed) = bound_and_commit(layout, state, &entries);
+        assert_eq!(tau, expected, "{entries:?}");
+        assert!(committed.is_ok(), "{entries:?}");
+    }
+
+    // A normal scale is kept even when its trial is not admissible for another reason (PR #202
+    // review): an absent dependent component stored at the edge of its roundoff band, stepped by
+    // updates that are analytically zero for it, rounds past the band at the full step (#174).
+    // That is #174's to fix; halving it here would change the Newton path. When #174 lands, the
+    // commit below should succeed and the scale stay one.
+    let band_edge = state_at(&ternary, 150.0, &[0.4, 0.600_000_000_000_000_5], 0.3);
+    assert_eq!(band_edge.cell(0).dependent_z(), 0.0);
+    let (tau, committed) = bound_and_commit(&ternary, &band_edge, &[(z0, -0.05), (z1, 0.05)]);
+    assert_eq!(tau, 1.0);
+    assert!(matches!(
+        committed,
+        Err(StateError::DependentCompositionNegative { cell: 0, .. })
+    ));
+
+    // A coordinate at `x` and a direction of `(x / f) / m` toward its face put the ratio at `f m`,
+    // for `f` in `[1, 6.5]`. The dependent coordinate has no column; the binary cell's one
+    // independent direction drives it. Its `x` is large enough for the overshoot to clear the
+    // band, which leaves the smallest `f` with a direction past the largest f64; those are skipped.
+    let m = f64::from_bits(1);
+    let lower_dependent = state_at(&binary, 150.0, &[1.0 - 1.3e-15], 0.3);
+    let x_dependent = lower_dependent.cell(0).dependent_z();
+    let faces = [
+        (
+            "pressure",
+            &ternary,
+            state_at(&ternary, 1e-16, &[0.2, 0.5], 0.3),
+            1e-16,
+            pressure,
+            -1.0,
+        ),
+        (
+            "independent z",
+            &ternary,
+            state_at(&ternary, 150.0, &[1e-16, 0.5], 0.3),
+            1e-16,
+            z0,
+            -1.0,
+        ),
+        (
+            "Sw",
+            &ternary,
+            state_at(&ternary, 150.0, &[0.2, 0.5], 1e-16),
+            1e-16,
+            sw,
+            -1.0,
+        ),
+        (
+            "dependent z",
+            &binary,
+            lower_dependent,
+            x_dependent,
+            z0,
+            1.0,
+        ),
+    ];
+    for (name, layout, state, x, primary, sign) in faces {
+        let mut committed_count = 0;
+        for i in 0..400 {
+            let f = 1.0 + 5.5 * f64::from(i) / 399.0;
+            let d = (x / f) / m;
+            if !d.is_finite() {
+                continue;
+            }
+            let (tau, committed) = bound_and_commit(layout, &state, &[(primary, sign * d)]);
+            if tau == 0.0 {
+                continue;
+            }
+            assert!(
+                tau < f64::MIN_POSITIVE,
+                "{name}: f {f}, tau {tau:e} is normal"
+            );
+            committed.unwrap_or_else(|e| panic!("{name}: f {f}, tau {tau:e}: {e}"));
+            committed_count += 1;
+        }
+        assert!(
+            committed_count >= 300,
+            "{name}: only {committed_count} trials committed"
+        );
+    }
+
+    // A non-finite direction is not a rounding of an admissible trial: the check leaves its scale
+    // alone, rather than halving it to a collapsed bound, and `commit` reports it as before.
+    let (tau, committed) = bound_and_commit(&ternary, &ordinary, &[(pressure, f64::NAN)]);
+    assert_eq!(tau, 1.0);
+    assert!(matches!(
+        committed,
+        Err(StateError::NonPhysicalPrimary {
+            cell: 0,
+            what: "pressure_bar",
+            ..
+        })
+    ));
+}

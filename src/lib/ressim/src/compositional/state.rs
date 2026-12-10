@@ -224,7 +224,9 @@ impl CompositionalCellState {
         z
     }
 
-    fn validate(&self, cell: usize) -> Result<(), StateError> {
+    /// Whether this cell's primaries are admissible, the check [`TrialState::commit`] makes for
+    /// cell index `cell`.
+    pub(super) fn validate(&self, cell: usize) -> Result<(), StateError> {
         if !self.pressure_bar.is_finite() {
             return Err(StateError::NonPhysicalPrimary {
                 cell,

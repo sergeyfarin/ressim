@@ -51,6 +51,12 @@
 //! at one, the other cells and the wells), so a trial admissible at that scale keeps it, bit for
 //! bit, and only one that would round to exactly one is shortened.
 //!
+//! Every face's margin can also round away when the scale itself falls below the normal f64 range
+//! (#200): the scale is then a small multiple of the smallest positive f64, and its rounding
+//! takes the whole 1%. After the water check, a scale in that range has each cell's trial
+//! evaluated as the step forms it, and is halved until every trial is admissible
+//! ([`rounded_trial_bound`]). A scale in the normal range is not touched, bit for bit.
+//!
 //! # A component at exactly zero
 //!
 //! An absent component must be able to become present — a well can inject it. So a positive
@@ -538,6 +544,9 @@ fn column(
 
 /// The largest `tau` in `[0, 1]` for which the whole step stays strictly inside the domain, and
 /// the cell that set it. Zero means no admissible step exists: a bound like `-z / dz` can underflow.
+/// Each bound is [`FRACTION_TO_BOUNDARY`] of the way to its face, a margin that covers relative
+/// roundoff only; [`water_rounding_bound`] and [`rounded_trial_bound`] check the rounded trial at
+/// the scale the step takes.
 ///
 /// `direction` is the one [`step_direction`] returned, which has already reported a material
 /// negative direction on a coordinate at zero and zeroed a numerically zero one. A coordinate at
@@ -605,11 +614,11 @@ pub(super) fn fraction_to_boundary(
 /// trial `sw + tau * dsw`, rounded as [`apply_step`] rounds it, reaches one is bounded instead by
 /// [`FRACTION_TO_BOUNDARY`] of the room to `1 - u/2`, `u` being that spacing, the point from
 /// which a sum rounds to one. With the relative roundoff of the division and the product, that
-/// step still ends below `1 - u/2`, so the sum rounds to at most the largest value below one. A
-/// scale below the normal range carries an absolute roundoff instead, so the trial is checked
-/// again at the fallback and the scale stepped down until it lands below one. Rounding is
-/// monotone, so the smaller scale keeps every cell checked at the larger one below one too, as it
-/// does for the test-only damping and line search, which only shorten the step further.
+/// step still ends below `1 - u/2`, so the sum rounds to at most the largest value below one.
+/// Rounding is monotone, so a smaller scale keeps every cell checked at the larger one below one
+/// too, as it does for the test-only damping and line search, which only shorten the step further.
+/// A scale below the normal range carries an absolute roundoff the relative margin does not
+/// cover; [`rounded_trial_bound`], which runs next, checks the trial there (#200).
 pub(super) fn water_rounding_bound(
     layout: &CompositionalLayout,
     state: &CompositionalState,
@@ -628,20 +637,84 @@ pub(super) fn water_rounding_bound(
             // Only reached for `sw` in `[0.5, 1)`, where `1 - sw` is exact (Sterbenz) and a
             // multiple of `u = 2^-53`, so subtracting `u/2 = EPSILON/4` is exact too.
             let room = (1.0 - sw) - f64::EPSILON / 4.0;
-            let mut limit = FRACTION_TO_BOUNDARY * (room / dsw);
-            // Below the normal range the quotient and the product round to a multiple of the
-            // smallest positive f64, an absolute error the 1% margin does not cover, so the
-            // trial is checked again and the scale stepped down until it lands below one. In
-            // the normal range this never iterates; below it, the error is a few of those
-            // multiples. Zero always lands below one, so the loop ends; a zero scale is the
-            // collapsed bound the Newton loop reports, as for any bound that underflows.
-            while limit > 0.0 && sw + limit * dsw >= 1.0 {
-                limit = limit.next_down();
-            }
-            bound.limit(limit, StepBoundSite::Cell(cell));
+            bound.limit(
+                FRACTION_TO_BOUNDARY * (room / dsw),
+                StepBoundSite::Cell(cell),
+            );
         }
     }
     Ok(bound)
+}
+
+/// `bound`, tightened until every cell's trial at that scale is one `commit` accepts, when that
+/// scale is below the normal f64 range (#200). `bound` is the scale the step will take: every other
+/// bound, [`water_rounding_bound`] included, has already been combined into it, so a trial that is
+/// admissible at that scale is never shortened.
+///
+/// Each face bound is [`FRACTION_TO_BOUNDARY`] of the way to its face, and the 1% margin covers
+/// relative roundoff only. When the scale falls below the normal f64 range, the quotient and the
+/// product that form it round to a multiple of the smallest positive f64, an absolute error that
+/// for a scale below about 50 of those multiples takes the whole margin and can land the trial on
+/// or past the face: a pressure of zero, a negative independent `z` or `Sw`, `Sw` rounded to one,
+/// or a dependent `z` below its roundoff band. So each cell's trial is evaluated exactly as
+/// [`apply_step`] forms it and validated as `commit` validates it, and while it is not admissible
+/// the scale is halved. A pressure that would land exactly on zero is halved too, not collapsed:
+/// zero is a failed Newton iteration, and half the scale is still a step.
+///
+/// A scale in the normal range is returned unchanged, bit for bit, even when its trial is not
+/// admissible: that is not this rounding, and `commit` reports it as before. One such trial is an
+/// absent dependent component whose stored composition already sits at the edge of its roundoff
+/// band, which a step that is analytically zero for it can round past (#174); shortening the step
+/// would hide that and change the Newton path, so it is left to #174.
+///
+/// A cell whose direction holds a non-finite entry is not checked either: its trial is not a
+/// rounding of an admissible one. For every other cell the trial at a zero scale is the cell
+/// itself, which is admissible, so the halving ends, within the 53 halvings that take the largest
+/// subnormal scale to zero. Halving one cell's scale can, through the rounding of a dependent `z`
+/// whose independent directions differ in sign, change a cell already checked, so the pass
+/// repeats until no cell tightens; the scale only falls, so it ends too. A zero scale is the
+/// collapsed bound the Newton loop reports, as for any bound that underflows.
+pub(super) fn rounded_trial_bound(
+    layout: &CompositionalLayout,
+    state: &CompositionalState,
+    direction: &[f64],
+    bound: StepBound,
+) -> Result<StepBound, NewtonError> {
+    let mut bound = bound;
+    if bound.tau >= f64::MIN_POSITIVE {
+        return Ok(bound);
+    }
+    let mut checked = Vec::with_capacity(layout.cell_count());
+    for cell in 0..layout.cell_count() {
+        let mut finite = direction[column(layout, cell, CellPrimary::Pressure)?].is_finite();
+        for k in 0..layout.independent_composition_count() {
+            finite &= direction[column(layout, cell, CellPrimary::Composition(k))?].is_finite();
+        }
+        if layout.has_water() {
+            finite &= direction[column(layout, cell, CellPrimary::WaterSaturation)?].is_finite();
+        }
+        if finite {
+            checked.push(cell);
+        }
+    }
+    let admissible = |cell: usize, tau: f64| {
+        let mut trial = state.cell(cell).clone();
+        step_cell(layout, cell, &mut trial, direction, tau);
+        trial.validate(cell).is_ok()
+    };
+    loop {
+        let mut tightened = false;
+        for &cell in &checked {
+            while bound.tau > 0.0 && !admissible(cell, bound.tau) {
+                bound.tau *= 0.5;
+                bound.site = Some(StepBoundSite::Cell(cell));
+                tightened = true;
+            }
+        }
+        if !tightened {
+            return Ok(bound);
+        }
+    }
 }
 
 /// Where a rate-controlled well's BHP goes after a Newton step: `stepped`, kept inside the
@@ -839,31 +912,35 @@ pub(super) fn apply_step(
     tau: f64,
 ) -> TrialState {
     let mut trial = state.begin_trial();
+    for cell in 0..layout.cell_count() {
+        step_cell(layout, cell, trial.cell_mut(cell), direction, tau);
+    }
+    trial
+}
+
+/// Step cell `cell`'s primaries in `target` by `tau` along `direction`: the arithmetic
+/// [`apply_step`] applies, which [`rounded_trial_bound`] checks.
+fn step_cell(
+    layout: &CompositionalLayout,
+    cell: usize,
+    target: &mut CompositionalCellState,
+    direction: &[f64],
+    tau: f64,
+) {
     // Every column below exists by construction of the layout; `fraction_to_boundary` has already
     // resolved each of them, so a miss here is a programming error and the entry is left alone.
-    let at = |cell: usize, primary: CellPrimary| {
+    let at = |primary: CellPrimary| {
         layout
             .cell_unknown(cell, primary)
             .map_or(0.0, |column| tau * direction[column])
     };
-    for cell in 0..layout.cell_count() {
-        let dp = at(cell, CellPrimary::Pressure);
-        let dz: Vec<f64> = (0..layout.independent_composition_count())
-            .map(|k| at(cell, CellPrimary::Composition(k)))
-            .collect();
-        let dsw = if layout.has_water() {
-            at(cell, CellPrimary::WaterSaturation)
-        } else {
-            0.0
-        };
-        let target = trial.cell_mut(cell);
-        target.pressure_bar += dp;
-        for (z, step) in target.independent_z_mut().iter_mut().zip(dz) {
-            *z += step;
-        }
-        target.water_saturation += dsw;
+    target.pressure_bar += at(CellPrimary::Pressure);
+    for (k, z) in target.independent_z_mut().iter_mut().enumerate() {
+        *z += at(CellPrimary::Composition(k));
     }
-    trial
+    if layout.has_water() {
+        target.water_saturation += at(CellPrimary::WaterSaturation);
+    }
 }
 
 /// Test-only (#116): extra multiplier applied to Newton's fraction-to-boundary step. One in every
@@ -1173,14 +1250,18 @@ pub(crate) fn solve_newton_observed(
                     ),
                     site: None,
                 };
-                // The water-saturation rounding check runs at the scale the step will take, after
-                // every other bound, so it shortens only a trial that would otherwise round to one.
+                // The rounding checks run at the scale the step will take, after every other
+                // bound, so they shorten only a trial that would otherwise round onto or past a
+                // face: the water-saturation one near one (#179), then every face below the
+                // normal range (#200).
                 let bound = match water_rounding_bound(
                     problem.layout,
                     &current,
                     &rhs,
                     cell_bound.min(well_bound),
-                ) {
+                )
+                .and_then(|bound| rounded_trial_bound(problem.layout, &current, &rhs, bound))
+                {
                     Ok(bound) => bound,
                     Err(e) => return (Err(e), report),
                 };
