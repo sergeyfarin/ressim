@@ -3,6 +3,7 @@
   "completed": true,
   "failed_at": null,
   "gor_limit_m3_m3": 1781.0760667903526,
+  "gor_rule": "zero-oil-unbounded",
   "julia": "1.12.7",
   "jutuldarcy": "0.3.7",
   "rate_correction": "producer surface rates are rebuilt from component mass rates: water = Water_mass_rate/rhoWS, hydrocarbons = remaining mass split by the SurfaceWellConditions flash. JutulDarcy 0.3.7 reports wrat from the aqueous reservoir volume fraction, which gas expansion inflates (~80x at SPE5's producer).",
