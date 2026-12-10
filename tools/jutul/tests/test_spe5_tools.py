@@ -392,6 +392,27 @@ class Spe5ShutInConvergenceTests(unittest.TestCase):
         row = next(line for line in out.splitlines() if line.startswith("| ResSim 0.5 d vs ResSim interval"))
         self.assertTrue(row.endswith("| -1 |"), row)
 
+    def test_a_gas_only_report_is_an_unbounded_gor_difference(self):
+        # One shared report: ResSim stops on it producing gas and no oil (GOR stored as null),
+        # JutulDarcy produces oil and no gas (GOR 0). The GOR column scores 100%, not "—".
+        ressim = shut_in_replay([INTERVAL], INTERVAL)
+        ressim["reports"][0].update(producer_oil_m3_day=0.0, producer_gor_m3_m3=None)
+        jutul = self.jutul(3, 3)
+        jutul["reports"][0].update(producer_gas_m3_day=0.0, producer_gor_m3_m3=0.0)
+        out = self.run_tool([ressim, shut_in_replay([INTERVAL, 2 * INTERVAL], 2 * INTERVAL, cap=0.5),
+                             jutul, self.jutul(3, 3)])
+        row = next(line for line in out.splitlines()
+                   if line.startswith("| ResSim interval vs Jutul interval"))
+        self.assertEqual(row.split(" | ")[3], "100.00% (5.1)", row)
+        # Two unbounded GORs agree.
+        jutul["reports"][0].update(producer_oil_m3_day=0.0, producer_gas_m3_day=5.0,
+                                   producer_gor_m3_m3=None)
+        out = self.run_tool([ressim, shut_in_replay([INTERVAL, 2 * INTERVAL], 2 * INTERVAL, cap=0.5),
+                             jutul, self.jutul(3, 3)])
+        row = next(line for line in out.splitlines()
+                   if line.startswith("| ResSim interval vs Jutul interval"))
+        self.assertEqual(row.split(" | ")[3], "0.00% (5.1)", row)
+
     def test_clock_roundoff_on_a_shared_report_stop_is_that_report(self):
         for offset in (-3e-9, 3e-9):
             with self.subTest(offset=offset):

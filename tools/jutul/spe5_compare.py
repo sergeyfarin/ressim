@@ -539,6 +539,7 @@ def shut_in_series(path):
             series[k] = {"day": r["day"], "mean_p_bar": sum(p) / len(p),
                          "pv_mean_p_bar": sum(x * w for x, w in zip(p, weights)) / sum(weights),
                          "producer_oil_m3_day": r["producer_oil_m3_day"],
+                         "producer_gas_m3_day": r["producer_gas_m3_day"],
                          "producer_gor_m3_m3": r["producer_gor_m3_m3"],
                          "producer_watercut": r["producer_watercut"]}
         totals = data["totals"]
@@ -599,7 +600,7 @@ def shut_in_convergence(paths):
               f"| {'no' if not failed else failed} |")
     quantities = (
         ("producer oil (rel.)", "producer_oil_m3_day", True),
-        ("GOR (rel.)", "producer_gor_m3_m3", True),
+        ("GOR (rel.)", "producer_gor_m3_m3", "gor"),
         ("mean p (bar)", "mean_p_bar", False),
         ("PV-weighted p (bar)", "pv_mean_p_bar", False),
         ("water cut (abs.)", "producer_watercut", False),
@@ -630,11 +631,14 @@ def shut_in_convergence(paths):
             sys.exit(f"{labels[a]} / {labels[b]}: reports 1-{last} are not all shared")
         cells = []
         for _, key, relative in quantities:
-            values = [(A[2][k].get(key), B[2][k].get(key), k) for k in shared]
-            if any(x is None or y is None for x, y, _ in values):
+            # A GOR stored as null is recovered from the rates (unbounded with gas and no oil);
+            # any other missing value leaves the column unscored.
+            get = report_gor if relative == "gor" else (lambda r, key=key: r.get(key))
+            values = [(get(A[2][k]), get(B[2][k]), k) for k in shared]
+            if relative != "gor" and any(x is None or y is None for x, y, _ in values):
                 cells.append("—")
                 continue
-            worst, at = max(((rel(x, y) if relative else abs(x - y)), k) for x, y, k in values)
+            worst, at = max((difference(x, y, relative), k) for x, y, k in values)
             day = A[2][at]["day"]
             cells.append(f"{100 * worst:.2f}% ({day:.1f})" if relative else f"{worst:.3g} ({day:.1f})")
         print(f"| {labels[a]} vs {labels[b]} | {A[2][shared[-1]]['day']:.4f} | " + " | ".join(cells)
