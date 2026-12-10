@@ -669,7 +669,7 @@ pub(super) fn water_rounding_bound(
 ///
 /// A cell whose direction holds a non-finite entry is not checked either: its trial is not a
 /// rounding of an admissible one. For every other cell the trial at a zero scale is the cell
-/// itself, which is admissible, so the halving ends, within the 52 halvings that take the largest
+/// itself, which is admissible, so the halving ends, within the 53 halvings that take the largest
 /// subnormal scale to zero. Halving one cell's scale can, through the rounding of a dependent `z`
 /// whose independent directions differ in sign, change a cell already checked, so the pass
 /// repeats until no cell tightens; the scale only falls, so it ends too. A zero scale is the
