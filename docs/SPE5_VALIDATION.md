@@ -252,6 +252,25 @@ Peak change between successive runs: +0.0050, +0.0010, +0.0015; limit 5/6 = 0.83
   pair of `SPE5_SHUT_IN_OUT` records is identical in every field but `wall_s`: the stop at
   6285.34375 d on water cut 0.8344920492842325 with 1,243 steps / 4 failed / 6,263 Newton, and the
   2.5 d peak 0.876334 at 6331.0 d with 3,781 steps / 3 failed / 18,675 Newton.
+- **#174 moves both runs within the Newton tolerance.** [#174](https://github.com/sergeyfarin/ressim/issues/174)
+  starts each Newton trial from the composition a cell reads as: where `1 - Σz` is within the
+  #159 band, it is moved into the largest independent coordinate before the step is added, so
+  the rounding of successive steps no longer accumulates. A step that does not re-anchor is
+  unchanged bit for bit, so each run first differs at its first re-anchored trial. Both runs were
+  made on the fix (`8927d2ec`) and on its base (`e5815b05`, PR #202's head, before #174), side by
+  side. The work counts are base → fix:
+
+  | Run | First differing report (day) | Steps / failed / Newton | Stop or peak water cut | Worst difference after it |
+  |---|---|---|---|---|
+  | Scenario interval | 860 (4367.78) | 1,239 / 0 / 6,226 → same | 0.8344891317395606 → 0.8344891317394315, both stopping at 6285.34375 d on water cut | 9.5e-11 bar, 2.2e-11 in Sg, 1.6e-12 relative in oil rate, 6e-14 relative in cumulatives |
+  | 2.5 d cap | 717 (3642.35) | 3,781 / 3 / 18,677 → 3,781 / 3 / 18,687 | peak 0.8763336137065381 → 0.8763336137013568 at 6331.0 d, both first firing at 6282.7708 d | 3.6e-8 bar, 1.1e-7 in Sg, 8.9e-11 relative in oil rate, 1.9e-11 relative in cumulatives |
+
+  The base's interval replay is the post-rate-well-fix record above (#163, #175). #174's issue
+  quoted the earlier 0.8344920492842325, which that fix had already moved. The base's 2.5 d run
+  takes 18,677 Newton iterations against the 18,675 recorded for #170 on `2726c2c5`. That change
+  lies between the two builds, which include the rate-well fix, and is not attributed further
+  here. On the fix, the 2.5 d run takes one more Newton iteration in report 717 (22 against 21),
+  and the rest of the path differs at the Newton tolerance. No stop, firing step or band moves.
 
 **Time-step error at the stop.** ResSim and JutulDarcy at a 0.5 d cap, reporting at the same
 interval, to their stops; printed by `spe5_compare.py --shut-in-convergence`. The two simulators
