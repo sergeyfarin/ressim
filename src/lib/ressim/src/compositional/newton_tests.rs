@@ -1630,18 +1630,25 @@ fn comp_newton_lower_face_bounds_leave_an_admissible_trial_at_a_subnormal_scale(
     }
 
     // A normal scale is kept even when its trial is not admissible for another reason (PR #202
-    // review): an absent dependent component stored at the edge of its roundoff band, stepped by
-    // updates that are analytically zero for it, rounds past the band at the full step (#174).
-    // That is #174's to fix; halving it here would change the Newton path. When #174 lands, the
-    // commit below should succeed and the scale stay one.
+    // review): halving it would change the Newton path. A pressure of the smallest positive f64,
+    // stepped by its own value, has a normal bound of 0.99 whose product rounds onto zero; the
+    // pass leaves that scale and `commit` reports it.
+    let smallest = f64::from_bits(1);
+    let at_smallest = state_at(&ternary, smallest, &[0.2, 0.5], 0.3);
+    let (tau, committed) = bound_and_commit(&ternary, &at_smallest, &[(pressure, -smallest)]);
+    assert_eq!(tau, 0.99);
+    assert!(matches!(
+        committed,
+        Err(StateError::NonPositivePressure { cell: 0, .. })
+    ));
+    // The case this guard was first pinned on, an absent dependent component stored at the edge of
+    // its roundoff band and stepped by updates that are analytically zero for it, now commits at
+    // the full step: the step starts from the composition the cell reads as (#174).
     let band_edge = state_at(&ternary, 150.0, &[0.4, 0.600_000_000_000_000_5], 0.3);
     assert_eq!(band_edge.cell(0).dependent_z(), 0.0);
     let (tau, committed) = bound_and_commit(&ternary, &band_edge, &[(z0, -0.05), (z1, 0.05)]);
     assert_eq!(tau, 1.0);
-    assert!(matches!(
-        committed,
-        Err(StateError::DependentCompositionNegative { cell: 0, .. })
-    ));
+    assert!(committed.is_ok());
 
     // A coordinate at `x` and a direction of `(x / f) / m` toward its face put the ratio at `f m`,
     // for `f` in `[1, 6.5]`. The dependent coordinate has no column; the binary cell's one
@@ -1721,4 +1728,166 @@ fn comp_newton_lower_face_bounds_leave_an_admissible_trial_at_a_subnormal_scale(
             ..
         })
     ));
+}
+
+/// One Newton step through the loop's own pipeline with no wells: `step_direction`,
+/// `fraction_to_boundary`, `water_rounding_bound`, `rounded_trial_bound`, `apply_step`, `commit`.
+fn step_and_commit(
+    layout: &CompositionalLayout,
+    state: &CompositionalState,
+    entries: &[(super::layout::CellPrimary, f64)],
+) -> (f64, Result<CompositionalState, super::state::StateError>) {
+    use super::newton::{
+        apply_step, fraction_to_boundary, rounded_trial_bound, step_direction, water_rounding_bound,
+    };
+    let mut raw = vec![0.0; layout.cell_count() * layout.cell_block_size()];
+    for &(primary, value) in entries {
+        raw[layout.cell_unknown(0, primary).unwrap()] = value;
+    }
+    let direction = step_direction(layout, state, &raw).unwrap();
+    let bound = fraction_to_boundary(layout, state, &direction).unwrap();
+    let bound = water_rounding_bound(layout, state, &direction, bound).unwrap();
+    let bound = rounded_trial_bound(layout, state, &direction, bound).unwrap();
+    let trial = apply_step(layout, state, &direction, bound.tau);
+    (bound.tau, trial.commit())
+}
+
+/// `1 - sum(z)` of cell 0 as computed, in units of its #159 roundoff band `(N-1) eps sum|z|`.
+fn dependent_in_bands(state: &CompositionalState) -> f64 {
+    let z = state.cell(0).independent_z();
+    let raw = 1.0 - z.iter().sum::<f64>();
+    let band = z.len() as f64 * f64::EPSILON * z.iter().map(|v| v.abs()).sum::<f64>();
+    raw / band
+}
+
+/// #174: an absent dependent component whose stored composition sits at the edge of its roundoff
+/// band survives every step that is analytically zero for it. From `[0.4, 0.6000000000000005]`
+/// (`1 - sum = -4.4e-16`, which reads as zero at the band's edge), `[-x, +x]` used to round past
+/// the band on about a quarter of the steps and `commit` rejected them. The step now starts from
+/// the composition the cell reads as, so every one commits, including those another face shortens,
+/// and the dependent ends within half a band of zero.
+#[test]
+fn comp_newton_an_absent_dependent_component_survives_steps_that_are_zero_for_it() {
+    use super::layout::CellPrimary;
+    let layout = CompositionalLayout::new(3, 1, 0, 0).unwrap();
+    let state = CompositionalState::new(
+        &layout,
+        vec![CompositionalCellState::new(150.0, vec![0.4, 0.600_000_000_000_000_5]).unwrap()],
+    )
+    .unwrap();
+    assert_eq!(state.cell(0).dependent_z(), 0.0);
+    assert!((dependent_in_bands(&state) + 1.0).abs() < 1e-12);
+    let z0 = CellPrimary::Composition(0);
+    let z1 = CellPrimary::Composition(1);
+    let mut shortened = 0;
+    for i in 1..=1999 {
+        for scale in [2e-3, 1.0] {
+            for sign in [1.0, -1.0] {
+                let x = sign * scale * f64::from(i) / 1999.0;
+                let (tau, committed) = step_and_commit(&layout, &state, &[(z0, -x), (z1, x)]);
+                let accepted = committed.unwrap_or_else(|e| panic!("x {x:e}, tau {tau}: {e}"));
+                let bands = dependent_in_bands(&accepted);
+                assert!(bands.abs() <= 0.5, "x {x:e}, tau {tau}: {bands} bands");
+                if tau < 1.0 {
+                    shortened += 1;
+                }
+            }
+        }
+    }
+    assert!(shortened > 1000, "only {shortened} steps were shortened");
+}
+
+/// #174: ten thousand successive steps that are analytically zero for an absent dependent
+/// component keep the cell admissible, and `1 - sum(z)` stays within half its roundoff band
+/// throughout, in a ternary and a six-component cell. Without re-anchoring, the rounding walks:
+/// both cells reached the band's edge and had steps rejected.
+#[test]
+fn comp_newton_steps_that_are_zero_for_an_absent_dependent_component_do_not_walk() {
+    use super::layout::CellPrimary;
+    for (n, z) in [
+        (3, vec![0.4, 0.600_000_000_000_000_5]),
+        (6, vec![0.1, 0.2, 0.15, 0.25, 0.3]),
+    ] {
+        let layout = CompositionalLayout::new(n, 1, 0, 0).unwrap();
+        let mut state = CompositionalState::new(
+            &layout,
+            vec![CompositionalCellState::new(150.0, z).unwrap()],
+        )
+        .unwrap();
+        let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut uniform = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1_u64 << 53) as f64
+        };
+        for step in 0..10_000 {
+            let from = (uniform() * (n - 1) as f64) as usize % (n - 1);
+            let to = (from + 1 + (uniform() * (n - 2) as f64) as usize % (n - 2).max(1)) % (n - 1);
+            let x = 2e-3 * uniform();
+            let entries = [
+                (CellPrimary::Composition(from), -x),
+                (CellPrimary::Composition(to), x),
+            ];
+            let (tau, committed) = step_and_commit(&layout, &state, &entries);
+            state = committed.unwrap_or_else(|e| panic!("N {n}, step {step}, tau {tau}: {e}"));
+            let bands = dependent_in_bands(&state);
+            assert!(bands.abs() <= 0.5, "N {n}, step {step}: {bands} bands");
+        }
+    }
+}
+
+/// #174: which steps re-anchor the dependent component, exactly. A dependent within its roundoff
+/// band is roundoff, so a step that does not deplete it starts from the composition that sums to
+/// one: above one (an absent component) or below it (a present one the band cannot resolve), an
+/// exact step then lands exactly on one. A present dependent that the step depletes keeps its
+/// stored value, because the step bound measured the depletion against it. A dependent outside
+/// the band is untouched, bit for bit.
+#[test]
+fn comp_newton_a_step_starts_from_the_composition_the_cell_reads_as() {
+    use super::layout::CellPrimary;
+    let layout = CompositionalLayout::new(3, 1, 0, 0).unwrap();
+    let cell = |z1: f64| {
+        CompositionalState::new(
+            &layout,
+            vec![CompositionalCellState::new(150.0, vec![0.25, z1]).unwrap()],
+        )
+        .unwrap()
+    };
+    let z0 = CellPrimary::Composition(0);
+    let z1 = CellPrimary::Composition(1);
+    let exact = [(z0, -0.125), (z1, 0.125)];
+
+    // Two ulps above 0.75 (one rounds the sum back to one, leaving nothing to anchor) and one
+    // below it.
+    for stored in [0.75_f64.next_up().next_up(), 0.75_f64.next_down()] {
+        assert_ne!(1.0 - (0.25 + stored), 0.0);
+        let (tau, committed) = step_and_commit(&layout, &cell(stored), &exact);
+        assert_eq!(tau, 1.0);
+        let accepted = committed.unwrap();
+        assert_eq!(
+            accepted.cell(0).independent_z(),
+            &[0.125, 0.875],
+            "from {stored}"
+        );
+    }
+
+    // A present dependent of one ulp below 0.75's spacing, depleted by a direction the bound
+    // measures against it: the stored value is kept and the bound holds the step to 99% of it.
+    let present = cell(0.75_f64.next_down());
+    let dependent = present.cell(0).dependent_z();
+    assert!(dependent > 0.0);
+    let (tau, committed) = step_and_commit(&layout, &present, &[(z1, 1e-12)]);
+    assert_eq!(tau, 0.99 * (dependent / 1e-12));
+    let accepted = committed.unwrap();
+    assert_eq!(
+        accepted.cell(0).independent_z(),
+        &[0.25, 0.75_f64.next_down() + tau * 1e-12]
+    );
+
+    // Outside the band nothing changes: an ordinary cell steps by exactly `tau * d`.
+    let ordinary = cell(0.5);
+    let (tau, committed) = step_and_commit(&layout, &ordinary, &[(z0, -0.125), (z1, 0.0625)]);
+    assert_eq!(tau, 1.0);
+    assert_eq!(committed.unwrap().cell(0).independent_z(), &[0.125, 0.5625]);
 }

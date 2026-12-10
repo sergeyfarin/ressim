@@ -31,12 +31,24 @@
 //! differently: clamping one coordinate of a computed direction produces a step nobody solved for.
 //! The one change to the direction is made before the bound, on a coordinate at exactly zero, and
 //! only to a part the bound already judges numerically zero (see *A component at exactly zero*).
+//! The one change to where a step starts is made at roundoff, below.
 //!
 //! The one reading at roundoff (#159): when the independent coordinates sum to one, the dependent
 //! component is absent, and a step that is analytically zero for it can still round the large
 //! independent coordinates so their sum lands an ulp above one. `1 - sum` within that roundoff
-//! band reads as zero (see `CompositionalCellState::dependent_z`). The step and the stored
-//! coordinates are untouched; only the derived value reads the roundoff as absence.
+//! band reads as zero (see `CompositionalCellState::dependent_z`).
+//!
+//! The band bounds one step's rounding, though, and a stored state already carries the rounding
+//! of every step before it: steps that are analytically zero for the dependent component walk its
+//! value, and from the band's edge the next one's rounding lands past it (#174). So each trial
+//! starts from the composition the cell reads as. Where `1 - sum` lies within the band, of either
+//! sign, its value is moved into the largest independent coordinate before the step is added, a
+//! change of a few ulps that leaves the sum one as nearly as one rounding allows; the trial then
+//! carries one step's rounding, not all of them. A present dependent that the step depletes is the
+//! exception: the step bound measured that depletion against its stored value, so it starts from
+//! that value, and a later step that does not deplete it re-anchors it. A cell whose `1 - sum` is
+//! outside the band, which is every cell with a resolvable dependent component, steps by exactly
+//! `tau * d`, bit for bit. The accepted state is never changed; only the trial built from it is.
 //!
 //! # Water saturation (V1b, #46)
 //!
@@ -919,7 +931,8 @@ pub(super) fn apply_step(
 }
 
 /// Step cell `cell`'s primaries in `target` by `tau` along `direction`: the arithmetic
-/// [`apply_step`] applies, which [`rounded_trial_bound`] checks.
+/// [`apply_step`] applies, which [`rounded_trial_bound`] checks. A dependent coordinate within its
+/// roundoff band is re-anchored first (#174; see *The one reading at roundoff* in the module docs).
 fn step_cell(
     layout: &CompositionalLayout,
     cell: usize,
@@ -929,11 +942,27 @@ fn step_cell(
 ) {
     // Every column below exists by construction of the layout; `fraction_to_boundary` has already
     // resolved each of them, so a miss here is a programming error and the entry is left alone.
-    let at = |primary: CellPrimary| {
+    let entry = |primary: CellPrimary| {
         layout
             .cell_unknown(cell, primary)
-            .map_or(0.0, |column| tau * direction[column])
+            .map_or(0.0, |column| direction[column])
     };
+    let at = |primary: CellPrimary| tau * entry(primary);
+    // A dependent coordinate within its roundoff band is that rounding, not a composition, so the
+    // step starts from the composition that sums to one instead of carrying it (#174). The one
+    // exception is a present dependent the step depletes: `fraction_to_boundary` measured that
+    // depletion against the stored value, so the stored value is what the step starts from.
+    if let Some(deficit) = target.dependent_roundoff()
+        && deficit != 0.0
+    {
+        let mut d_dependent = 0.0;
+        for k in 0..target.independent_z().len() {
+            d_dependent -= entry(CellPrimary::Composition(k));
+        }
+        if deficit < 0.0 || d_dependent >= 0.0 {
+            target.anchor_dependent(deficit);
+        }
+    }
     target.pressure_bar += at(CellPrimary::Pressure);
     for (k, z) in target.independent_z_mut().iter_mut().enumerate() {
         *z += at(CellPrimary::Composition(k));
