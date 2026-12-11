@@ -254,26 +254,27 @@ Peak change between successive runs: +0.0050, +0.0010, +0.0015; limit 5/6 = 0.83
   2.5 d peak 0.876334 at 6331.0 d with 3,781 steps / 3 failed / 18,675 Newton.
 - **#174 moves both runs within the Newton tolerance.** [#174](https://github.com/sergeyfarin/ressim/issues/174)
   starts each Newton trial from the composition a cell reads as: where `1 - Σz` is within the
-  #159 band and the step moves the dependent by no more than one step's rounding, it is moved
-  into the largest independent coordinate before the step is added, so the rounding of successive
-  steps no longer accumulates. A step that does not re-anchor is unchanged bit for bit, so each
-  run first differs at its first re-anchored trial. Both runs were made on the fix (`b91fbe2c`)
-  and on its base (`e5815b05`, PR #202's head, before #174), side by side. The work counts are
-  base → fix:
+  #159 band and the step changes the composition, it is moved into the largest independent
+  coordinate before the step is added, so the rounding of successive steps no longer
+  accumulates. A present dependent whose re-anchored trial would fall below its band starts from
+  its stored value instead. A trial in which no cell re-anchors is the base engine's trial bit for
+  bit, so a run can first differ from its base only at a trial that re-anchors a cell. The records
+  are per report, so they place that trial within a report, not at a particular Newton iteration.
+  Both runs were made on the fix (`bea6acd9`) and on its base (`e5815b05`, PR #202's head, before
+  #174), side by side. The work counts are base → fix:
 
   | Run | First differing report (day) | Steps / failed / Newton | Stop or peak water cut | Worst difference after it |
   |---|---|---|---|---|
-  | Scenario interval | 860 (4367.78) | 1,239 / 0 / 6,226 → 1,239 / 0 / 6,229 | 0.8344891317395606 → 0.8344891317396567, both stopping at 6285.34375 d on water cut | 2.8e-10 bar, 2.3e-11 in Sg, 1.3e-12 relative in oil rate, 1.9e-12 relative in cumulatives |
-  | 2.5 d cap | 717 (3642.35) | 3,781 / 3 / 18,677 → 3,781 / 3 / 18,685 | peak 0.8763336137065381 → 0.876333613706273 at 6331.0 d, both first firing at 6282.7708 d | 3.3e-8 bar, 5.7e-8 in Sg, 1.0e-10 relative in oil rate, 1.6e-12 relative in cumulatives |
+  | Scenario interval | 860 (4367.78) | 1,239 / 0 / 6,226 → 1,239 / 0 / 6,227 | 0.8344891317395606 → 0.8344891317395059, both stopping at 6285.34375 d on water cut | 8.9e-11 bar, 2.6e-11 in Sg, 3.4e-12 relative in oil rate, 2.9e-13 relative in cumulatives |
+  | 2.5 d cap | 717 (3642.35) | 3,781 / 3 / 18,677 → 3,781 / 3 / 18,684 | peak 0.8763336137065381 → 0.8763336137080254 at 6331.0 d, both first firing at 6282.7708 d | 1.9e-8 bar, 7.0e-8 in Sg, 1.9e-11 relative in oil rate, 1.3e-12 relative in cumulatives |
 
   The base's interval replay is the post-rate-well-fix record above (#163, #175). #174's issue
   quoted the earlier 0.8344920492842325, which that fix had already moved. The base's 2.5 d run
   takes 18,677 Newton iterations against the 18,675 recorded for #170 on `2726c2c5`. That change
   lies between the two builds, which include the rate-well fix, and is not attributed further
-  here. On the fix, the first differing report takes one more Newton iteration in the interval
-  run (8 against 7, and again in the next report) and two more in the 2.5 d run (23 against 21),
-  and the rest of the path differs at the Newton tolerance. No stop, firing step, failed attempt
-  or band moves.
+  here. On the fix, the first differing report takes one more Newton iteration in each run (8
+  against 7 in the interval run, 22 against 21 in the 2.5 d run), and the rest of the path differs
+  at the Newton tolerance. No stop, firing step, failed attempt or band moves.
 
 **Time-step error at the stop.** ResSim and JutulDarcy at a 0.5 d cap, reporting at the same
 interval, to their stops; printed by `spe5_compare.py --shut-in-convergence`. The two simulators
