@@ -731,14 +731,15 @@ def spe5_stop_gor(reference: dict, path: Path):
     generator before #161, which floored the oil rate at 1e-14 m3/s and stored `null` only when
     neither rate exceeded that floor: its stored ratio is what it decided on, and `null` is no GOR.
     The report fields cannot tell the two apart (both store `null` for gas at or below the floor
-    with no oil), so the marker decides.
+    with no oil), so the marker decides. Only a missing key means unmarked; any other value,
+    `null` included, is refused.
     """
-    rule = reference.get("gor_rule")
+    if "gor_rule" not in reference:
+        return lambda report: report["producer_gor_m3_m3"]
+    rule = reference["gor_rule"]
     if rule == SPE5_GOR_RULE:
         return spe5_reference_gor
-    if rule is not None:
-        raise SystemExit(f"{path}: unknown gor_rule {rule!r}")
-    return lambda report: report["producer_gor_m3_m3"]
+    raise SystemExit(f"{path}: unknown gor_rule {rule!r}")
 
 
 def spe5_relative_gor(actual: list, expected: list, case: str) -> np.ndarray:

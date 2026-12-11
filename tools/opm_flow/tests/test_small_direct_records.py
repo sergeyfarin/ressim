@@ -483,6 +483,12 @@ class Spe5ShutInTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, r"unknown gor_rule 'floored'"):
             self.run_cli()
 
+    def test_an_explicit_null_gor_rule_is_refused(self):
+        # Only a missing key marks a pre-#161 fixture; an explicit null is a malformed marker.
+        self.reference["gor_rule"] = None
+        with self.assertRaisesRegex(SystemExit, r"unknown gor_rule None"):
+            self.run_cli()
+
     def test_no_flow_in_the_reference_is_no_gor_stop(self):
         self.reference["reports"][0].update(producer_oil_m3_day=0.0, producer_gas_m3_day=0.0,
                                             producer_gor_m3_m3=None)
