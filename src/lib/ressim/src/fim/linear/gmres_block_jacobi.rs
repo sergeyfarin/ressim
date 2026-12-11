@@ -718,8 +718,10 @@ impl BlockJacobiPreconditioner {
         let mut p = DVector::zeros(rhs.len());
 
         for iter_idx in 0..max_iters {
+            // These dot products scale with the RHS. Only zero or non-finite values
+            // indicate breakdown here; small finite values can yield valid ratios.
             let rho = r_hat.dot(&r);
-            if !rho.is_finite() || rho.abs() < f64::EPSILON {
+            if !rho.is_finite() || rho == 0.0 {
                 break;
             }
 
@@ -733,7 +735,7 @@ impl BlockJacobiPreconditioner {
             let p_hat = self.apply_pressure_ilu(&p);
             v = self.pressure_mat_vec(&p_hat);
             let v_dot = r_hat.dot(&v);
-            if !v_dot.is_finite() || v_dot.abs() < f64::EPSILON {
+            if !v_dot.is_finite() || v_dot == 0.0 {
                 break;
             }
 
@@ -747,12 +749,12 @@ impl BlockJacobiPreconditioner {
             let s_hat = self.apply_pressure_ilu(&s);
             let t = self.pressure_mat_vec(&s_hat);
             let t_dot_t = t.dot(&t);
-            if !t_dot_t.is_finite() || t_dot_t <= f64::EPSILON {
+            if !t_dot_t.is_finite() || t_dot_t == 0.0 {
                 break;
             }
 
             omega = t.dot(&s) / t_dot_t;
-            if !omega.is_finite() || omega.abs() < f64::EPSILON {
+            if !omega.is_finite() || omega == 0.0 {
                 break;
             }
 
@@ -3470,6 +3472,85 @@ mod tests {
         let residual = rhs - preconditioner.pressure_mat_vec(&solution);
 
         assert!(residual.norm() < 1e-8);
+    }
+
+    fn build_scalar_pressure_preconditioner(matrix: &CsMat<f64>) -> BlockJacobiPreconditioner {
+        let n = matrix.rows();
+        let (preconditioner, _) = build_block_jacobi_preconditioner(
+            matrix,
+            Some(FimLinearBlockLayout {
+                cell_block_count: n,
+                cell_block_size: 1,
+                well_bhp_count: 0,
+                perforation_tail_start: n,
+            }),
+            CprFineSmootherKind::BlockJacobi,
+            CprPressureRestrictionKind::Row0Schur,
+        );
+        preconditioner
+    }
+
+    #[test]
+    fn pressure_bicgstab_resolves_a_small_scaled_coarse_rhs() {
+        let n = 300;
+        let mut tri = TriMatI::<f64, usize>::new((n, n));
+        for idx in 0..n {
+            tri.add_triplet(idx, idx, 2.0);
+        }
+        let preconditioner = build_scalar_pressure_preconditioner(&tri.to_csr());
+        assert_eq!(
+            preconditioner.pressure_coarse_solver_kind(),
+            Some(FimPressureCoarseSolverKind::BiCgStab)
+        );
+
+        for amplitude in [1.0, 1e-10] {
+            let rhs = DVector::from_element(n, amplitude);
+            let (solution, reported_ratio) = preconditioner.solve_pressure_correction(&rhs);
+            let true_ratio = (&rhs - 2.0 * &solution).norm() / rhs.norm();
+            assert!(
+                true_ratio <= PRESSURE_DEFECT_CORRECTION_REL_TOL,
+                "amplitude {amplitude:e}: true residual ratio {true_ratio:e}"
+            );
+            assert_eq!(reported_ratio, true_ratio);
+            assert_eq!(solution, 0.5 * rhs);
+        }
+    }
+
+    #[test]
+    fn pressure_bicgstab_stabilizes_a_small_rhs_with_inexact_ilu() {
+        let mut tri = TriMatI::<f64, usize>::new((3, 3));
+        for idx in 0..3 {
+            tri.add_triplet(idx, idx, 4.0);
+        }
+        // Eliminating column 0 produces fill at (1, 2), which ILU(0) drops.
+        tri.add_triplet(0, 2, 1.0);
+        tri.add_triplet(1, 0, 1.0);
+        tri.add_triplet(2, 1, 1.0);
+        let preconditioner = build_scalar_pressure_preconditioner(&tri.to_csr());
+        let rhs = DVector::from_element(3, 1e-10);
+        let solution = preconditioner.solve_pressure_with_bicgstab(
+            &rhs,
+            PRESSURE_DEFECT_CORRECTION_MAX_ITERS,
+            rhs.norm() * PRESSURE_DEFECT_CORRECTION_REL_TOL,
+        );
+        let ratio = (&rhs - preconditioner.pressure_mat_vec(&solution)).norm() / rhs.norm();
+        assert!(
+            ratio <= PRESSURE_DEFECT_CORRECTION_REL_TOL,
+            "true residual ratio {ratio:e}"
+        );
+    }
+
+    #[test]
+    fn pressure_bicgstab_returns_a_finite_correction_on_breakdown() {
+        let matrix = TriMatI::<f64, usize>::new((1, 1)).to_csr();
+        let preconditioner = build_scalar_pressure_preconditioner(&matrix);
+
+        // A zero operator gives r_hat·v = 0. A large finite RHS makes r_hat·r overflow.
+        for amplitude in [1.0, 1e155] {
+            let rhs = DVector::from_element(1, amplitude);
+            let solution = preconditioner.solve_pressure_with_bicgstab(&rhs, 2, 1e-6);
+            assert_eq!(solution, DVector::zeros(1));
+        }
     }
 
     #[test]
