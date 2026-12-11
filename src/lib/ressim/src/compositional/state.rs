@@ -201,14 +201,18 @@ impl CompositionalCellState {
         }
     }
 
-    /// `1 - sum(z_0..z_(N-2))` as computed, when it lies within the roundoff band of zero (#174);
-    /// `None` outside it. Within the band the value is the rounding the stored coordinates carry,
-    /// not a composition: below zero it reads as an absent component, and above zero it is smaller
-    /// than the roundoff of forming the sum, so `1 - sum` cannot resolve it.
-    pub(super) fn dependent_roundoff(&self) -> Option<f64> {
+    /// `1 - sum(z_0..z_(N-2))` as computed and its roundoff band, when the value lies within the
+    /// band of zero and is the rounding the stored coordinates carry rather than a composition
+    /// (#174); `None` otherwise. Below zero it reads as an absent component. Above zero it is
+    /// smaller than the roundoff of forming a sum of two or more coordinates, so `1 - sum` cannot
+    /// resolve it. With one independent coordinate there is no sum: `1 - z` is exact for every
+    /// `z >= 1/2`, and a step that is zero for the dependent leaves `z` unchanged, so a positive
+    /// value is the composition, however small, and is `None`.
+    pub(super) fn dependent_roundoff(&self) -> Option<(f64, f64)> {
         let raw = self.raw_dependent_z();
         let band = self.dependent_roundoff_band();
-        (band.is_finite() && raw.abs() <= band).then_some(raw)
+        let resolved = raw > 0.0 && self.independent_z.len() == 1;
+        (band.is_finite() && raw.abs() <= band && !resolved).then_some((raw, band))
     }
 
     /// Move the dependent coordinate's roundoff `deficit` (a [`Self::dependent_roundoff`] value)
