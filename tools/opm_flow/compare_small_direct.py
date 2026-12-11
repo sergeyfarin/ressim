@@ -704,19 +704,42 @@ def spe5_ressim_gor(report: dict) -> float | None:
 
 
 def spe5_reference_gor(report: dict) -> float | None:
-    """JutulDarcy's producer GOR (m3/m3) on ResSim's zero-liquid convention.
+    """JutulDarcy's producer GOR (m3/m3), on the rule the generator and ResSim share (#161).
 
-    The generator floors the oil rate at 1e-14 m3/s, so a gas-only report carries a finite ratio
-    where ResSim's is unbounded; scored as stored, identical rates would differ by 100%. Used for
-    scoring only: the reference stop is verified on the generator's stored ratio.
-    With no oil the ratio is unbounded when gas flows and undefined when nothing does. Otherwise
-    it is the stored ratio, computed in SI units (rederiving it from the m3/day rates would move
-    its last bits).
+    With no oil the ratio is unbounded when gas flows and undefined when nothing does; the
+    generator stores both as `null` beside the rates, since JSON has no infinity. Otherwise it is
+    the stored ratio, computed in SI units (rederiving it from the m3/day rates would move its
+    last bits). The rates decide, not the stored value: a fixture written before #161 floored the
+    oil rate at 1e-14 m3/s and stored a finite ratio on a gas-only report. For scoring; the
+    fixture's recorded stop is verified on `spe5_stop_gor`.
     """
     oil, gas = report.get("producer_oil_m3_day"), report.get("producer_gas_m3_day")
     if oil is not None and gas is not None and oil <= 0:
         return float("inf") if gas > 0 else None
     return report["producer_gor_m3_m3"]
+
+
+SPE5_GOR_RULE = "zero-oil-unbounded"
+
+
+def spe5_stop_gor(reference: dict, path: Path):
+    """The GOR reading a JutulDarcy fixture's generator decided its stop on, for verifying the
+    recorded stop only (scoring uses `spe5_reference_gor`).
+
+    A fixture marked `gor_rule: zero-oil-unbounded` (#161) stores gas with no oil as `null` and
+    means unbounded, so it is read on `spe5_reference_gor`. An unmarked fixture comes from the
+    generator before #161, which floored the oil rate at 1e-14 m3/s and stored `null` only when
+    neither rate exceeded that floor: its stored ratio is what it decided on, and `null` is no GOR.
+    The report fields cannot tell the two apart (both store `null` for gas at or below the floor
+    with no oil), so the marker decides. Only a missing key means unmarked; any other value,
+    `null` included, is refused.
+    """
+    if "gor_rule" not in reference:
+        return lambda report: report["producer_gor_m3_m3"]
+    rule = reference["gor_rule"]
+    if rule == SPE5_GOR_RULE:
+        return spe5_reference_gor
+    raise SystemExit(f"{path}: unknown gor_rule {rule!r}")
 
 
 def spe5_relative_gor(actual: list, expected: list, case: str) -> np.ndarray:
@@ -775,11 +798,11 @@ def compare_spe5_shut_in(entry: dict, ressim_dir: Path) -> dict:
         raise SystemExit(f"{path}: reference times are not every 30.4375/6 d from day 0")
     limits = {"gor": reference["gor_limit_m3_m3"], "watercut": reference["watercut_limit"]}
 
-    # JutulDarcy's stop on the generator's own rule, its stored (oil-floored) GOR: that is the
-    # stop the fixture records, and what it says JutulDarcy did. The zero-oil reading in
-    # `spe5_reference_gor` is for scoring GOR against ResSim, not for re-deciding this stop.
+    # JutulDarcy's stop on the rule its generator applied, which must be the stop the fixture
+    # records: since #161 the scenario's (a gas-only report is an unbounded GOR, stored as null),
+    # before it the oil-floored ratio it stored. The fixture's `gor_rule` says which.
     reference_stop = spe5_first_stop(
-        reference_reports, limits, lambda r: r["day"], lambda r: r["producer_gor_m3_m3"],
+        reference_reports, limits, lambda r: r["day"], spe5_stop_gor(reference, path),
         lambda r: r["producer_watercut"])
     if reference_stop is not None:
         reference_stop["report"] = reference_stop.pop("index") + 1

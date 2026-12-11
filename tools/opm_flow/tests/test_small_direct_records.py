@@ -419,34 +419,82 @@ class Spe5ShutInTests(unittest.TestCase):
                 self.assertAlmostEqual(scope["stops"]["difference_days"], offset, places=12)
 
     def test_identical_gas_only_rates_score_no_gor_difference(self):
-        # JutulDarcy floors the oil rate and stores a large finite GOR; ResSim's is unbounded.
+        # Both sides store the unbounded GOR as null beside the rates (#161).
         for report in self.record["reports"][:4]:
             report["surface"].update(liquid_rate_m3_per_day=0.0, vapour_rate_m3_per_day=5.0,
                                      gas_liquid_ratio=None)
         for report in self.reference["reports"]:
             report.update(producer_oil_m3_day=0.0, producer_gas_m3_day=5.0,
-                          producer_gor_m3_m3=5.0 / 86400 / 1e-14)
+                          producer_gor_m3_m3=None)
         self.record["stop"] = {"day": self.INTERVAL, "reason": "gor"}
         self.reference["stopped"] = {"day": self.INTERVAL, "reason": "gor"}
+        self.reference["gor_rule"] = "zero-oil-unbounded"
         _, entry = self.run_cli()
         scope = entry["comparison_scope"]
-        # The reference stop is read on the generator's stored ratio; scoring uses the shared
-        # zero-oil reading.
-        self.assertEqual(scope["stops"]["reference"]["gor"], 5.0 / 86400 / 1e-14)
+        self.assertTrue(scope["stops"]["reference"]["gor_unbounded"])
         self.assertTrue(scope["stops"]["ressim"]["gor_unbounded"])
+        self.assertEqual(scope["stops"]["difference_reports"], 0)
         self.assertEqual(entry["runs"]["comp"]["summary_errors"]["worst"]["producer_gor_relative"], 0.0)
 
-    def test_the_reference_stop_is_verified_on_the_generators_gor(self):
-        # Zero oil and 1e-12 m3/s of gas: the generator stores 1e-12 / 1e-14 = 100 m3/m3, below
-        # the limit, so it records no GOR stop there and fires on water cut at report four.
+    def test_the_reference_stop_is_verified_on_the_zero_oil_rule(self):
+        # Zero oil and 1e-12 m3/s of gas at report one: an unbounded GOR, so the generator records
+        # its GOR stop there (#161). A marked fixture still recording the water-cut stop at report
+        # four, as the pre-#161 oil floor did, is rejected.
+        self.reference["gor_rule"] = "zero-oil-unbounded"
+        self.reference["reports"][0].update(producer_oil_m3_day=0.0,
+                                            producer_gas_m3_day=1e-12 * 86400,
+                                            producer_gor_m3_m3=None)
+        with self.assertRaisesRegex(SystemExit, r"differs from the first firing report"):
+            self.run_cli()
+        self.reference["stopped"] = {"day": self.INTERVAL, "reason": "gor"}
+        _, entry = self.run_cli()
+        stop = entry["comparison_scope"]["stops"]["reference"]
+        self.assertEqual((stop["report"], stop["reason"]), (1, "gor"))
+        self.assertTrue(stop["gor_unbounded"])
+
+    def test_a_pre_161_fixture_keeps_its_recorded_stop(self):
+        # Written before #161: zero oil and 1e-12 m3/s of gas stored as 1e-12 / 1e-14 = 100
+        # m3/m3, below the limit, so its generator fired on water cut at report four. The stop is
+        # checked on that stored ratio; scoring still reads the report as unbounded.
         self.reference["reports"][0].update(producer_oil_m3_day=0.0,
                                             producer_gas_m3_day=1e-12 * 86400,
                                             producer_gor_m3_m3=100.0)
         _, entry = self.run_cli()
         stop = entry["comparison_scope"]["stops"]["reference"]
         self.assertEqual((stop["report"], stop["reason"]), (4, "watercut"))
-        # Scored on the shared convention, that report is unbounded against ResSim's 250.
         self.assertEqual(entry["runs"]["comp"]["summary_errors"]["worst"]["producer_gor_relative"], 1.0)
+
+    def test_a_pre_161_null_below_the_floor_keeps_its_recorded_stop(self):
+        # The old generator also stored null for zero oil and gas at or below 1e-14 m3/s, and read
+        # it as no GOR: water cut at report four. Without the `gor_rule` marker the same fields
+        # verify on that rule; with it, the null is unbounded and the recorded stop is rejected.
+        self.reference["reports"][0].update(producer_oil_m3_day=0.0,
+                                            producer_gas_m3_day=1e-15 * 86400,
+                                            producer_gor_m3_m3=None)
+        _, entry = self.run_cli()
+        stop = entry["comparison_scope"]["stops"]["reference"]
+        self.assertEqual((stop["report"], stop["reason"]), (4, "watercut"))
+        self.reference["gor_rule"] = "zero-oil-unbounded"
+        with self.assertRaisesRegex(SystemExit, r"differs from the first firing report"):
+            self.run_cli()
+
+    def test_an_unknown_gor_rule_is_refused(self):
+        self.reference["gor_rule"] = "floored"
+        with self.assertRaisesRegex(SystemExit, r"unknown gor_rule 'floored'"):
+            self.run_cli()
+
+    def test_an_explicit_null_gor_rule_is_refused(self):
+        # Only a missing key marks a pre-#161 fixture; an explicit null is a malformed marker.
+        self.reference["gor_rule"] = None
+        with self.assertRaisesRegex(SystemExit, r"unknown gor_rule None"):
+            self.run_cli()
+
+    def test_no_flow_in_the_reference_is_no_gor_stop(self):
+        self.reference["reports"][0].update(producer_oil_m3_day=0.0, producer_gas_m3_day=0.0,
+                                            producer_gor_m3_m3=None)
+        _, entry = self.run_cli()
+        stop = entry["comparison_scope"]["stops"]["reference"]
+        self.assertEqual((stop["report"], stop["reason"]), (4, "watercut"))
 
     def test_a_stop_before_the_first_report_still_reports_both_stops(self):
         self.record["reports"] = [self.ressim_report(0.5 * self.INTERVAL, 0.82, scheduled=False)]

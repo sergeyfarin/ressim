@@ -8,6 +8,8 @@ import io
 import json
 import math
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -164,6 +166,84 @@ class Spe5RecordTests(unittest.TestCase):
         self.assertFalse((self.dir / "spe5.comp.json").exists())
 
 
+class Spe5MonthTableTests(unittest.TestCase):
+    """A GOR stored as null (gas with no oil, #161) prints as "—" and is compared as unbounded."""
+
+    def run_main(self, ressim_month, reference_month):
+        """`spe5_compare.main` over 240 identical months but the two edits."""
+        with tempfile.TemporaryDirectory() as tmp:
+            states = []
+            for m in range(1, 241):
+                snap = snapshot(m)
+                ressim_month(m, snap["well_surface_rates"][0])
+                states.append({"month": m, "snapshot": snap})
+            reports = []
+            for m in range(1, 241):
+                report = {"day": 30.4375 * m, "mean_p_bar": 200.0 + m, "cell33_p_bar": 200.0 + m,
+                          "cell33_sw": 0.2, "cell33_sg": 0.01 * m,
+                          "producer_oil_m3_day": 10.0 + m, "producer_gas_m3_day": 50.0,
+                          "producer_water_m3_day": 1.0, "producer_gor_m3_m3": 50.0 / (10.0 + m),
+                          "producer_watercut": 0.1, "producer_control": "orat",
+                          "diagnostics": {"ministeps": 1, "newton_iterations": 3}}
+                reference_month(m, report)
+                reports.append(report)
+            ressim = Path(tmp) / "ressim.json"
+            reference = Path(tmp) / "reference.json"
+            ressim.write_text(json.dumps({"states": states}))
+            reference.write_text(json.dumps({"reports": reports}))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                spe5_compare.main(str(ressim), str(reference))
+        return out.getvalue()
+
+    @staticmethod
+    def gas_only(months):
+        def edit(m, report):
+            if m in months:
+                report.update(producer_oil_m3_day=0.0, producer_gor_m3_m3=None)
+        return edit
+
+    def test_gas_only_months_print(self):
+        def ressim(m, rates):
+            if m == 24:
+                rates.update(liquid_m3_per_day=0.0, water_m3_per_day=0.0)
+        text = self.run_main(ressim, self.gas_only({24, 48}))
+        self.assertIn("| GOR, m³/m³ | — | — |", text)
+        self.assertIn("| 48 | 1461.00 |", text)
+        self.assertIn("| 0.9 / — |", text)
+
+    def test_two_gas_only_months_agree(self):
+        def ressim(m, rates):
+            if m == 24:
+                rates.update(liquid_m3_per_day=0.0)
+        text = self.run_main(ressim, self.gas_only({24}))
+        self.assertIn("| GOR, relative | 0.0% |", text)
+
+    def test_gas_only_against_oil_only_is_a_full_gor_difference(self):
+        # ResSim produces oil and no gas (GOR 0) where JutulDarcy produces gas and no oil
+        # (unbounded): 100%, not the 0% that reading both nulls as zero gave.
+        def ressim(m, rates):
+            if m == 30:
+                rates.update(vapour_m3_per_day=0.0)
+        text = self.run_main(ressim, self.gas_only({30}))
+        self.assertIn("| GOR, relative | 100.0% | 30 |", text)
+
+    def test_gor_difference_rule(self):
+        inf = float("inf")
+        gor = spe5_compare.report_gor
+        self.assertEqual(gor({"producer_gor_m3_m3": 100.0, "producer_oil_m3_day": 0.0,
+                              "producer_gas_m3_day": 5.0}), 100.0)
+        self.assertEqual(gor({"producer_gor_m3_m3": None, "producer_oil_m3_day": 0.0,
+                              "producer_gas_m3_day": 5.0}), inf)
+        self.assertIsNone(gor({"producer_gor_m3_m3": None, "producer_oil_m3_day": 0.0,
+                               "producer_gas_m3_day": 0.0}))
+        cases = [((inf, inf), 0.0), ((inf, 0.0), 1.0), ((None, inf), 1.0), ((None, None), 0.0),
+                 ((100.0, 50.0), 0.5)]
+        for (a, b), expected in cases:
+            self.assertEqual(spe5_compare.difference(a, b, "gor"), expected, (a, b))
+        self.assertEqual(spe5_compare.difference(3.0, 1.0, False), 2.0)
+
+
 class M1PointLookupTests(unittest.TestCase):
     def test_cell_is_part_of_the_point_key(self):
         points = [
@@ -312,6 +392,27 @@ class Spe5ShutInConvergenceTests(unittest.TestCase):
         row = next(line for line in out.splitlines() if line.startswith("| ResSim 0.5 d vs ResSim interval"))
         self.assertTrue(row.endswith("| -1 |"), row)
 
+    def test_a_gas_only_report_is_an_unbounded_gor_difference(self):
+        # One shared report: ResSim stops on it producing gas and no oil (GOR stored as null),
+        # JutulDarcy produces oil and no gas (GOR 0). The GOR column scores 100%, not "—".
+        ressim = shut_in_replay([INTERVAL], INTERVAL)
+        ressim["reports"][0].update(producer_oil_m3_day=0.0, producer_gor_m3_m3=None)
+        jutul = self.jutul(3, 3)
+        jutul["reports"][0].update(producer_gas_m3_day=0.0, producer_gor_m3_m3=0.0)
+        out = self.run_tool([ressim, shut_in_replay([INTERVAL, 2 * INTERVAL], 2 * INTERVAL, cap=0.5),
+                             jutul, self.jutul(3, 3)])
+        row = next(line for line in out.splitlines()
+                   if line.startswith("| ResSim interval vs Jutul interval"))
+        self.assertEqual(row.split(" | ")[3], "100.00% (5.1)", row)
+        # Two unbounded GORs agree.
+        jutul["reports"][0].update(producer_oil_m3_day=0.0, producer_gas_m3_day=5.0,
+                                   producer_gor_m3_m3=None)
+        out = self.run_tool([ressim, shut_in_replay([INTERVAL, 2 * INTERVAL], 2 * INTERVAL, cap=0.5),
+                             jutul, self.jutul(3, 3)])
+        row = next(line for line in out.splitlines()
+                   if line.startswith("| ResSim interval vs Jutul interval"))
+        self.assertEqual(row.split(" | ")[3], "0.00% (5.1)", row)
+
     def test_clock_roundoff_on_a_shared_report_stop_is_that_report(self):
         for offset in (-3e-9, 3e-9):
             with self.subTest(offset=offset):
@@ -408,6 +509,104 @@ class TimestepConvergenceTests(unittest.TestCase):
                              replay([217, 218, 219], None, 0.5)])
         self.assertIn("Worst difference over months 218–219", out)
 
+
+def julia_available():
+    """`julia +1.12`, the channel run-spe5.sh uses; CI has no Julia and skips."""
+    if shutil.which("julia") is None:
+        return False
+    try:
+        return subprocess.run(["julia", "+1.12", "--version"], capture_output=True,
+                              timeout=60).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+# Runs the generator's own report construction and stop on a synthetic JutulDarcy result with the
+# fields `period_reports` and `corrected_surface_rates` read: report 1 produces oil and gas, report 2
+# nothing, report 3 1e-12 m3/s of gas and no oil (volume fractions water, liquid, vapour).
+GENERATOR_GOR_SCRIPT = r"""
+include(joinpath(ARGS[1], "tools", "jutul", "spe5_reference.jl"))
+rho = [1000.0, 800.0, 1.0]
+fractions = [[0.0, 0.5, 0.5], [0.0, 0.5, 0.5], [0.0, 0.0, 1.0]]
+mass = [-1e-3, 0.0, -1e-12 * rho[3]]
+n = length(mass)
+wells = (PROD = Dict(:mass_rate => mass, :Water_mass_rate => zeros(n), :wrat => zeros(n),
+        :wcut => zeros(n), :control => fill(:orat, n), :bhp => fill(1e7, n)),
+    time = [1.0, 2.0, 3.0] .* 86400.0)
+result = (wells = wells,
+    states = [Dict(:Pressure => fill(2e7, CELLS), :Saturations => repeat([0.2, 0.5, 0.3], 1, CELLS))
+        for _ in 1:n],
+    result = (states = [Dict(:PROD => Dict(:SurfaceWellConditions =>
+            [(density = rho, volume_fractions = f)])) for f in fractions],
+        reports = fill(missing, n)))
+reports = period_reports(result, 0)
+gor(x) = isnothing(x) ? "undefined" : isinf(x) ? "unbounded" : x
+# Oil above the old 1e-14 m3/s floor: the ratio the floored rule gave, bit for bit.
+floor_free = [(1e-13, 3e-10), (3.3e-4, 0.5), (1.234e-3, 7.89)]
+out = Dict(
+    "rule" => Dict("gas_only" => gor(producer_gor(0.0, 1e-12)),
+        "no_flow" => gor(producer_gor(0.0, 0.0)),
+        "oil_and_gas" => gor(producer_gor(2.0, 4.0))),
+    "unchanged_above_floor" => all(producer_gor(qo, qg) == abs(qg) / max(abs(qo), 1e-14)
+        for (qo, qg) in floor_free),
+    "reports" => reports,
+    "gor_rule" => GOR_RULE,
+    "no_flow_stop" => stop_record(reports[1:2]),
+    "gas_only_stop" => stop_record(reports),
+)
+JSON.print(stdout, out)
+"""
+
+
+@unittest.skipUnless(julia_available(), "requires julia +1.12 and the tools/jutul environment")
+class GeneratorGorRuleTests(unittest.TestCase):
+    """#161: the JutulDarcy generator reads a gas-only report as the scenario policy does."""
+
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.NamedTemporaryFile("w", suffix=".jl", delete=False) as f:
+            f.write(GENERATOR_GOR_SCRIPT)
+        try:
+            run = subprocess.run(
+                ["julia", "+1.12", f"--project={os.path.join(TOOLS)}", f.name, ROOT],
+                cwd=ROOT, capture_output=True, text=True, timeout=600)
+        finally:
+            os.unlink(f.name)
+        if run.returncode != 0:
+            raise AssertionError(f"julia failed:\n{run.stderr}")
+        cls.out = json.loads(run.stdout.strip().splitlines()[-1])
+
+    def test_gas_only_gor_is_unbounded_and_no_flow_is_undefined(self):
+        self.assertEqual(self.out["rule"], {"gas_only": "unbounded", "no_flow": "undefined",
+                                            "oil_and_gas": 2.0})
+
+    def test_the_rule_matches_the_old_floor_wherever_oil_flowed_above_it(self):
+        self.assertTrue(self.out["unchanged_above_floor"])
+
+    def test_period_reports_store_a_gas_only_gor_as_null_with_its_rates(self):
+        oil_and_gas, no_flow, gas_only = self.out["reports"]
+        self.assertEqual(oil_and_gas["producer_gor_m3_m3"], 1.0)
+        self.assertEqual((no_flow["producer_oil_m3_day"], no_flow["producer_gas_m3_day"],
+                          no_flow["producer_gor_m3_m3"]), (0.0, 0.0, None))
+        # The old 1e-14 oil floor stored 1e-12 / 1e-14 = 100 m3/m3 here.
+        self.assertIsNone(gas_only["producer_gor_m3_m3"])
+        self.assertEqual(gas_only["producer_oil_m3_day"], 0.0)
+        self.assertAlmostEqual(gas_only["producer_gas_m3_day"], 1e-12 * 86400, delta=1e-20)
+
+    def test_a_report_with_no_flow_does_not_stop(self):
+        self.assertIsNone(self.out["no_flow_stop"])
+
+    def test_the_reference_names_its_gor_rule(self):
+        # compare_small_direct.py's SPE5_GOR_RULE: it verifies a marked fixture's stop on this rule.
+        self.assertEqual(self.out["gor_rule"], "zero-oil-unbounded")
+
+    def test_a_gas_only_report_fires_the_gor_stop(self):
+        # Below the limit as the old floor stored it (100 m3/m3), so it did not stop there.
+        stop = self.out["gas_only_stop"]
+        self.assertIsNotNone(stop, "the gas-only report did not fire a stop")
+        self.assertEqual((stop["day"], stop["reason"]), (3.0, "gor"))
+        self.assertIsNone(stop["gor_m3_m3"])
+        self.assertEqual(stop["report"], self.out["reports"][2])
 
 if __name__ == "__main__":
     unittest.main()
