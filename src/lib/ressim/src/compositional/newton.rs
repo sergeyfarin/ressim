@@ -49,9 +49,11 @@
 //! from that face is not spent on the stored rounding. A present one starts from zero unless that
 //! trial's dependent would fall below its band; then the step starts from the stored value, which
 //! the step bound measured a depletion against, and takes the trial it took before #174. Preferring
-//! the anchored trial is what keeps the rounding from walking. Two values are kept as stored: a
-//! cell whose step leaves its composition unchanged adds no rounding to it, and with one
-//! independent coordinate a positive `1 - z` is exact and is the composition. A cell whose
+//! the anchored trial is what keeps the rounding from walking. Three values are kept as stored: a
+//! cell whose step leaves its composition unchanged adds no rounding to it, nor does a step whose
+//! ordinary trial leaves a present `1 - sum` exactly where it was (a value that does not move
+//! cannot walk), and with one independent coordinate a positive `1 - z` is exact and is the
+//! composition. A cell whose
 //! `1 - sum` is outside the band, which is every cell with a resolvable dependent component, steps
 //! by exactly `tau * d`, bit for bit, and so does every cell that is not re-anchored. The accepted
 //! state is never changed; only the trial built from it is.
@@ -949,22 +951,32 @@ fn step_cell(
     // A dependent coordinate within its roundoff band is that rounding, not a composition, so a
     // step that changes the composition starts from the composition that sums to one instead of
     // carrying it (#174). An absent dependent always does: it grows from the zero the solver read.
-    // A present one does when its trial stays admissible; otherwise the step starts from the
-    // stored value, as `fraction_to_boundary` measured a depletion against it. A step that leaves
-    // the composition alone adds no rounding to it, so the stored composition is kept.
+    // A present one does unless the ordinary trial leaves it exactly where it was, which adds no
+    // rounding to it, or the anchored trial falls below its band; in both cases the step starts
+    // from the stored value, which `fraction_to_boundary` measured a depletion against. A step that
+    // leaves the composition alone adds no rounding to it either, so the stored composition is
+    // kept.
     let moves_composition = (0..target.independent_z().len())
         .any(|k| entry(layout, cell, direction, CellPrimary::Composition(k)) != 0.0);
     if moves_composition
         && let Some(deficit) = target.dependent_roundoff()
         && deficit != 0.0
     {
+        let mut ordinary = target.clone();
+        add_step(layout, cell, &mut ordinary, direction, tau);
+        if deficit > 0.0 && ordinary.raw_dependent_z() == deficit {
+            *target = ordinary;
+            return;
+        }
         let mut anchored = target.clone();
         anchored.anchor_dependent(deficit);
         add_step(layout, cell, &mut anchored, direction, tau);
-        if deficit < 0.0 || anchored.dependent_z() >= 0.0 {
-            *target = anchored;
-            return;
-        }
+        *target = if deficit < 0.0 || anchored.dependent_z() >= 0.0 {
+            anchored
+        } else {
+            ordinary
+        };
+        return;
     }
     add_step(layout, cell, target, direction, tau);
 }

@@ -234,7 +234,7 @@ impl CompositionalCellState {
     }
 
     /// `1 - sum(z_0..z_(N-2))` as computed, with no roundoff band.
-    fn raw_dependent_z(&self) -> f64 {
+    pub(super) fn raw_dependent_z(&self) -> f64 {
         1.0 - self.independent_z.iter().sum::<f64>()
     }
 

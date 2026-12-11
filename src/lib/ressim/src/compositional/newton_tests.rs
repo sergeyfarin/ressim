@@ -1839,9 +1839,10 @@ fn comp_newton_steps_that_are_zero_for_an_absent_dependent_component_do_not_walk
 
 /// #174: which steps re-anchor the dependent component, exactly. A dependent within its roundoff
 /// band is roundoff, so a step that changes the composition starts from the composition that sums
-/// to one: above one (an absent component) or below it (a present one the band cannot resolve),
-/// an exact step then lands exactly on one, and a present one depleted within its bound lands on
-/// an absent reading. A dependent outside the band is untouched, bit for bit.
+/// to one: above one (an absent component) an exact step then lands exactly on one; below it (a
+/// present one the band cannot resolve) a step whose rounding moves it starts from one, one that
+/// leaves it where it was keeps it, and one depleted within its bound lands on an absent reading.
+/// A dependent outside the band is untouched, bit for bit.
 #[test]
 fn comp_newton_a_step_starts_from_the_composition_the_cell_reads_as() {
     use super::layout::CellPrimary;
@@ -1857,19 +1858,33 @@ fn comp_newton_a_step_starts_from_the_composition_the_cell_reads_as() {
     let z1 = CellPrimary::Composition(1);
     let exact = [(z0, -0.125), (z1, 0.125)];
 
-    // Two ulps above 0.75 (one rounds the sum back to one, leaving nothing to anchor) and one
-    // below it.
-    for stored in [0.75_f64.next_up().next_up(), 0.75_f64.next_down()] {
-        assert_ne!(1.0 - (0.25 + stored), 0.0);
-        let (tau, committed) = step_and_commit(&layout, &cell(stored), &exact);
-        assert_eq!(tau, 1.0);
-        let accepted = committed.unwrap();
-        assert_eq!(
-            accepted.cell(0).independent_z(),
-            &[0.125, 0.875],
-            "from {stored}"
-        );
-    }
+    // Two ulps above 0.75 (one rounds the sum back to one, leaving nothing to anchor): an absent
+    // dependent, which an exact step takes exactly onto one.
+    let absent = 0.75_f64.next_up().next_up();
+    assert!(1.0 - (0.25 + absent) < 0.0);
+    let (tau, committed) = step_and_commit(&layout, &cell(absent), &exact);
+    assert_eq!(tau, 1.0);
+    assert_eq!(committed.unwrap().cell(0).independent_z(), &[0.125, 0.875]);
+
+    // One ulp below it: a present dependent. The exact step leaves `1 - sum` where it was, so it
+    // is kept; a step of 0.0004, whose rounding moves it to two ulps, starts from `[0.25, 0.75]`
+    // instead.
+    let present = 0.75_f64.next_down();
+    let (_, committed) = step_and_commit(&layout, &cell(present), &exact);
+    assert_eq!(
+        committed.unwrap().cell(0).independent_z(),
+        &[0.125, 0.875_f64.next_down()]
+    );
+    assert_ne!(
+        1.0 - ((0.25 - 0.0004) + (present + 0.0004)),
+        1.0 - (0.25 + present)
+    );
+    let (tau, committed) = step_and_commit(&layout, &cell(present), &[(z0, -0.0004), (z1, 0.0004)]);
+    assert_eq!(tau, 1.0);
+    assert_eq!(
+        committed.unwrap().cell(0).independent_z(),
+        &[0.25 - 0.0004, 0.75 + 0.0004]
+    );
 
     // A present dependent of one or three ulps (a quarter or three quarters of its band),
     // depleted by a direction the bound holds to 99% of it: the trial from the composition that
@@ -1969,6 +1984,24 @@ fn comp_newton_a_dependent_trace_no_step_has_rounded_is_kept() {
         stored.cell(0).independent_z()
     );
     assert_eq!(accepted.cell(0).pressure_bar, 151.0);
+
+    // A step that changes the composition but leaves `1 - sum` where it was adds no rounding to
+    // it either: a `2^-60` correction that rounds away, and an exact transfer.
+    let z0 = CellPrimary::Composition(0);
+    let z1 = CellPrimary::Composition(1);
+    for (entries, expected) in [
+        (
+            vec![(CellPrimary::Pressure, 1.0), (z0, 2f64.powi(-60))],
+            [0.25, 0.75 - trace],
+        ),
+        (vec![(z0, -0.125), (z1, 0.125)], [0.125, 0.875 - trace]),
+    ] {
+        let (tau, committed) = step_and_commit(&ternary, &stored, &entries);
+        assert_eq!(tau, 1.0);
+        let accepted = committed.unwrap();
+        assert_eq!(accepted.cell(0).independent_z(), &expected);
+        assert_eq!(accepted.cell(0).dependent_z(), trace);
+    }
 }
 
 /// #174: an absent dependent grows from zero, the value the solver read, not from its stored
