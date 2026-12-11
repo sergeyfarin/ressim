@@ -42,19 +42,19 @@
 //! of every step before it: steps that are analytically zero for the dependent component walk its
 //! value, and from the band's edge the next one's rounding lands past it (#174). So each trial
 //! starts from the composition the cell reads as. Where `1 - sum` lies within the band, of either
-//! sign, its value is moved into the largest independent coordinate before the step is added, a
-//! change of a few ulps that leaves the sum one as nearly as one rounding allows; the trial then
-//! carries one step's rounding, not all of them. A step that moves the dependent by more than one
-//! step's rounding (half the band) is the exception: there the move, not the rounding, sets where
-//! the trial lands, and a depletion was bounded against the stored value, so the step starts from
-//! that value. Requiring the move to be material is what keeps the exception from walking: a step
-//! that moves it by less, in either direction, would otherwise leave the rounding in place on
-//! every step it is taken. The dependent's direction is summed with compensation
-//! (`dependent_direction`), so entries that cancel exactly give exactly zero, here, in the bound
-//! and in the projection alike. With one independent coordinate a positive `1 - z` is exact and is
-//! the composition, so only its negative side is re-anchored. A cell whose `1 - sum` is outside
-//! the band, which is every cell with a resolvable dependent component, steps by exactly
-//! `tau * d`, bit for bit. The accepted state is never changed; only the trial built from it is.
+//! sign, its value is moved into the largest independent coordinate before a step that changes
+//! the composition is added, a change of a few ulps that leaves the sum one as nearly as one
+//! rounding allows; the trial then carries one step's rounding, not all of them. An absent
+//! dependent (`1 - sum` below zero) always starts from zero, the value the solver read, so growth
+//! from that face is not spent on the stored rounding. A present one starts from zero unless that
+//! trial's dependent would fall below its band; then the step starts from the stored value, which
+//! the step bound measured a depletion against, and takes the trial it took before #174. Preferring
+//! the anchored trial is what keeps the rounding from walking. Two values are kept as stored: a
+//! cell whose step leaves its composition unchanged adds no rounding to it, and with one
+//! independent coordinate a positive `1 - z` is exact and is the composition. A cell whose
+//! `1 - sum` is outside the band, which is every cell with a resolvable dependent component, steps
+//! by exactly `tau * d`, bit for bit, and so does every cell that is not re-anchored. The accepted
+//! state is never changed; only the trial built from it is.
 //!
 //! # Water saturation (V1b, #46)
 //!
@@ -471,13 +471,14 @@ pub(super) fn step_direction(
                 direction,
             })
         };
+        let mut d_dependent = 0.0;
         for (k, &col) in columns.iter().enumerate() {
             let dz = direction[col];
+            d_dependent -= dz;
             if c.independent_z()[k] == 0.0 && material(dz) {
                 return reported(k, dz);
             }
         }
-        let d_dependent = dependent_direction(columns.iter().map(|&col| direction[col]));
         if dependent_absent && material(d_dependent) {
             return reported(n - 1, d_dependent);
         }
@@ -495,7 +496,10 @@ pub(super) fn step_direction(
             }
         }
         if dependent_absent {
-            let d_projected = dependent_direction(columns.iter().map(|&col| out[col]));
+            let mut d_projected = 0.0;
+            for &col in &columns {
+                d_projected -= out[col];
+            }
             if d_projected < 0.0 {
                 // `sum(dz) = -d_projected > 0`, so the positive entries sum to at least that and
                 // `keep` lies in `[0, 1)`.
@@ -586,16 +590,15 @@ pub(super) fn fraction_to_boundary(
         }
 
         // Independent coordinates, and the dependent one, which has no column of its own.
-        let mut dz_cell = Vec::with_capacity(n - 1);
+        let mut d_dependent = 0.0;
         for k in 0..(n - 1) {
             let z = c.independent_z()[k];
             let dz = direction[column(layout, cell, CellPrimary::Composition(k))?];
-            dz_cell.push(dz);
+            d_dependent -= dz;
             if dz < 0.0 && z != 0.0 {
                 bound.limit(FRACTION_TO_BOUNDARY * (-z / dz), site);
             }
         }
-        let d_dependent = dependent_direction(dz_cell);
 
         let z_last = c.dependent_z();
         if d_dependent < 0.0 && z_last != 0.0 {
@@ -932,36 +935,10 @@ pub(super) fn apply_step(
     trial
 }
 
-/// The dependent coordinate's direction, `-sum(dz)` over a cell's independent entries, summed
-/// with Neumaier's compensation (#174): each addition's rounding is carried and added back, so
-/// entries that cancel exactly sum to zero, not to the rounding of the larger ones, and the result
-/// is within one rounding of the exact sum plus terms of order `n^2 u^2 sum|dz|`. A running sum
-/// can leave a rounding of the larger entries with either sign, and that sign decides the
-/// dependent's step bound, the projection onto an absent dependent, and where a trial starts. A
-/// non-finite sum is returned as the running sum, so an infinite entry stays infinite.
-fn dependent_direction(entries: impl IntoIterator<Item = f64>) -> f64 {
-    let mut sum = 0.0_f64;
-    let mut carried = 0.0_f64;
-    for dz in entries {
-        let next = sum + dz;
-        carried += if sum.abs() >= dz.abs() {
-            (sum - next) + dz
-        } else {
-            (dz - next) + sum
-        };
-        sum = next;
-    }
-    if sum.is_finite() {
-        -(sum + carried)
-    } else {
-        -sum
-    }
-}
-
 /// Step cell `cell`'s primaries in `target` by `tau` along `direction`: the arithmetic
 /// [`apply_step`] applies, which [`rounded_trial_bound`] checks. A dependent coordinate within its
-/// roundoff band is re-anchored first unless the step moves it by more than its rounding (#174;
-/// see *The one reading at roundoff* in the module docs).
+/// roundoff band is re-anchored first where that is admissible (#174; see *The one reading at
+/// roundoff* in the module docs).
 fn step_cell(
     layout: &CompositionalLayout,
     cell: usize,
@@ -969,29 +946,52 @@ fn step_cell(
     direction: &[f64],
     tau: f64,
 ) {
-    // Every column below exists by construction of the layout; `fraction_to_boundary` has already
-    // resolved each of them, so a miss here is a programming error and the entry is left alone.
-    let entry = |primary: CellPrimary| {
-        layout
-            .cell_unknown(cell, primary)
-            .map_or(0.0, |column| direction[column])
-    };
-    let at = |primary: CellPrimary| tau * entry(primary);
     // A dependent coordinate within its roundoff band is that rounding, not a composition, so a
-    // step that moves it by no more than one step's rounding, half the band, starts from the
-    // composition that sums to one instead of carrying it (#174). A step that moves it further
-    // starts from the stored value: `fraction_to_boundary` measured a depletion against it, and
-    // the move, not the rounding, sets where the trial lands.
-    if let Some((deficit, band)) = target.dependent_roundoff()
+    // step that changes the composition starts from the composition that sums to one instead of
+    // carrying it (#174). An absent dependent always does: it grows from the zero the solver read.
+    // A present one does when its trial stays admissible; otherwise the step starts from the
+    // stored value, as `fraction_to_boundary` measured a depletion against it. A step that leaves
+    // the composition alone adds no rounding to it, so the stored composition is kept.
+    let moves_composition = (0..target.independent_z().len())
+        .any(|k| entry(layout, cell, direction, CellPrimary::Composition(k)) != 0.0);
+    if moves_composition
+        && let Some(deficit) = target.dependent_roundoff()
         && deficit != 0.0
     {
-        let independent = target.independent_z().len();
-        let d_dependent =
-            dependent_direction((0..independent).map(|k| entry(CellPrimary::Composition(k))));
-        if (tau * d_dependent).abs() <= band / 2.0 {
-            target.anchor_dependent(deficit);
+        let mut anchored = target.clone();
+        anchored.anchor_dependent(deficit);
+        add_step(layout, cell, &mut anchored, direction, tau);
+        if deficit < 0.0 || anchored.dependent_z() >= 0.0 {
+            *target = anchored;
+            return;
         }
     }
+    add_step(layout, cell, target, direction, tau);
+}
+
+/// `direction`'s entry for `primary` in cell `cell`. Every column exists by construction of the
+/// layout; `fraction_to_boundary` has already resolved each of them, so a miss here is a
+/// programming error and reads as no step.
+fn entry(
+    layout: &CompositionalLayout,
+    cell: usize,
+    direction: &[f64],
+    primary: CellPrimary,
+) -> f64 {
+    layout
+        .cell_unknown(cell, primary)
+        .map_or(0.0, |column| direction[column])
+}
+
+/// Add `tau` times `direction` to cell `cell`'s primaries in `target`.
+fn add_step(
+    layout: &CompositionalLayout,
+    cell: usize,
+    target: &mut CompositionalCellState,
+    direction: &[f64],
+    tau: f64,
+) {
+    let at = |primary: CellPrimary| tau * entry(layout, cell, direction, primary);
     target.pressure_bar += at(CellPrimary::Pressure);
     for (k, z) in target.independent_z_mut().iter_mut().enumerate() {
         *z += at(CellPrimary::Composition(k));
