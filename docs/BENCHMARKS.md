@@ -38,14 +38,14 @@ it is never the tightest criterion, and it can be the larger error (see Signals 
 | Area | Reference | Tightest criterion | Band | Band used | Largest same-model gap | Measured on |
 |---|---|---|---|---|---|---|
 | 1D waterflood breakthrough | Buckley-Leverett + Welge | BL-Case-A nx=24: breakthrough_rel_err 9.54 % | 15.0 % | 64% | — | `99dac756` |
-| SPE1 Case 1, 10 years | Published SPE1 / Flow | 10x10x3: gor_rel_err 1.41 % | 12.0 % | 12% | 10x10x3: vs_flow.WGOR_rel_err -0.90 % (explained) | `99dac756` |
+| SPE1 Case 1, 10 years | Published SPE1 / Flow | 10x10x3: gor_rel_err 1.42 % | 12.0 % | 12% | 10x10x3: vs_flow.WGOR_rel_err -0.92 % (explained) | `746c7b4d` |
 | Three-phase gas drive and injection | OPM Flow | gas_drive: gor_rel_err 0.56 % | 1.0 % | 56% | gas_drive: vs_jutul.FOPR_rel_err +4.49 % (explained) | `99dac756` |
 | Black-oil depletion column | Grid self-convergence, Flow | FIM: sat_gas_finest_pair_gap 1.20 % | 1.5 % | 80% | — | `99dac756` |
-| Generated decks, three solvers | OPM Flow, generated decks | no banded criterion | — | — | water-heavy-step1: sparse.cum.FWPT 70.44 % (explained) | `99dac756` |
+| Generated decks, three solvers | OPM Flow, generated decks | no banded criterion | — | — | water-heavy-step1: sparse.cum.FWPT 70.44 % (explained) | `746c7b4d` |
 | Native vs wasm bindings | Each other | buckley-impes (IMPES): cells_max_abs_diff 0 abs | 1e-09 abs | 0% | — | `99dac756` |
 | FIM convergence, long horizons | Substeps per report step | no banded criterion | — | — | — | `99dac756` |
 | Compositional, matched timestep | OPM flowexp_comp | depletion BHP: worst_pressure_diff 0.00951 bar | 0.02 bar | 48% | depletion BHP: cum_production_worst_component_rel_err +0.09 % | `99dac756` |
-| Second simulator on the same decks | JutulDarcy vs Flow and FIM | no banded criterion | — | — | dep-pvt-lab-report: fim_vs_jutul.final_FGPR_rel_err +1.31 % (explained) | `99dac756` |
+| Second simulator on the same decks | JutulDarcy vs Flow and FIM | no banded criterion | — | — | dep-pvt-lab-report: fim_vs_jutul.final_FGPR_rel_err +1.31 % (explained) | `746c7b4d` |
 <!-- /GENERATED:summary -->
 
 ## Signals
@@ -165,32 +165,32 @@ Owning document: [`BLACK_OIL_VALIDATION.md`](BLACK_OIL_VALIDATION.md) §1. Odeh 
 `tests/spe1_acceptance.rs`. No solver warnings are allowed at any step.
 
 <!-- GENERATED:spe1 -->
-*Measured on `99dac756` (clean tree), 2026-11-02, flow `flow 2026.04`.*
+*Measured on `746c7b4d` (clean tree), 2026-12-12, flow `flow 2026.10`.*
 
 Against the published series:
 
 | Criterion | Band | Worst measured |
 |---|---|---|
 | Field average pressure, yearly to 3650 d | 3.0 % | 0.087 % (t=1460 d) |
-| Producer oil rate, yearly to 3650 d | 8.0 % | 0.310 % (t=2190 d) |
-| Producing GOR, yearly to 3650 d | 12.0 % | 1.409 % (t=730 d) |
+| Producer oil rate, yearly to 3650 d | 8.0 % | 0.309 % (t=2190 d) |
+| Producing GOR, yearly to 3650 d | 12.0 % | 1.422 % (t=730 d) |
 | Oil-rate plateau while the reference is on plateau (≤ 730 d) | 0.5 % | 2.3e-07 % (t=730 d) |
-| Oil material-balance drift | 1.0 % | 1.1e-04 % (t=3285 d) |
+| Oil material-balance drift | 1.0 % | 1.5e-04 % (t=3285 d) |
 | Gas material-balance drift | 1.0 % | 1.2e-04 % (t=2190 d) |
 
 Characterization against the published 10×10×3 series (no band):
 
 | Grid | p | q_o | GOR |
 |---|---|---|---|
-| 10x10x3 | 0.09 % | 0.31 % | 1.25 % |
-| 20x20x3 | 1.21 % | 6.52 % | 23.68 % |
+| 10x10x3 | 0.09 % | 0.31 % | 1.26 % |
+| 20x20x3 | 1.22 % | 6.56 % | 23.74 % |
 
 Against OPM Flow run on the same grid (`tools/opm_flow/spe1_refinement_oracle.py`, 90-day checkpoints, worst signed ResSim − Flow):
 
 | Grid | p | q_o | GOR |
 |---|---|---|---|
-| 10x10x3 | -0.08 % | +0.24 % | -0.90 % |
-| 20x20x3 | -0.20 % | +0.60 % | +0.62 % |
+| 10x10x3 | -0.08 % | +0.24 % | -0.92 % |
+| 20x20x3 | -0.20 % | +0.56 % | +0.67 % |
 <!-- /GENERATED:spe1 -->
 
 Areal refinement (20×20×3) is a characterization, not a criterion: against the 10×10×3 published
@@ -301,110 +301,110 @@ report steps are report-step error, except `gas-rate-10x10x3` FGIT, which is tra
 Signals).
 
 <!-- GENERATED:cross_solver -->
-*Measured on `99dac756` (clean tree), 2026-11-02, flow `flow 2026.04`.*
+*Measured on `746c7b4d` (clean tree), 2026-12-12, flow `flow 2026.10`.*
 
 | Case | Simulator | Substeps | Newton | Retries / cuts | Wall ms | max \|Δp\| bar | max \|ΔSw\| | max \|ΔSg\| | Cumulatives vs Flow |
 |---|---|---|---|---|---|---|---|---|---|
 | bo-1d-10 | Flow | 22 | 51 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 22 | 52 | 0 | 10 | 0.000366 | 1.4e-08 | 5.5e-07 | FOPT 1.2e-03 %, FGPT 1.1e-03 % |
-|  | ResSim FIM dense | 22 | 52 | 0 | 8 | 0.000366 | 1.4e-08 | 5.5e-07 | FOPT 1.2e-03 %, FGPT 1.1e-03 % |
-|  | ResSim IMPES | 25 | — | — | 4 | 0.432 | 1.3e-07 | 0.00049 | FOPT 0.30 %, FGPT 2.56 % |
+|  | ResSim FIM sparse | 22 | 52 | 0 | 13 | 0.000366 | 1.4e-08 | 5.5e-07 | FOPT 1.2e-03 %, FGPT 1.1e-03 % |
+|  | ResSim FIM dense | 22 | 52 | 0 | 10 | 0.000366 | 1.4e-08 | 5.5e-07 | FOPT 1.2e-03 %, FGPT 1.1e-03 % |
+|  | ResSim IMPES | 25 | — | — | 5 | 0.432 | 1.3e-07 | 0.00049 | FOPT 0.30 %, FGPT 2.56 % |
 | bo-1d-20 | Flow | 22 | 52 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 22 | 53 | 0 | 16 | 0.00176 | 1.6e-08 | 7.2e-07 | FOPT 1.6e-03 %, FGPT 1.5e-03 % |
-|  | ResSim FIM dense | 22 | 53 | 0 | 16 | 0.00176 | 1.6e-08 | 7.2e-07 | FOPT 1.6e-03 %, FGPT 1.5e-03 % |
-|  | ResSim IMPES | 26 | — | — | 8 | 0.429 | 1.3e-07 | 0.00048 | FOPT 0.32 %, FGPT 2.46 % |
+|  | ResSim FIM sparse | 22 | 53 | 0 | 24 | 0.00176 | 1.6e-08 | 7.2e-07 | FOPT 1.6e-03 %, FGPT 1.5e-03 % |
+|  | ResSim FIM dense | 22 | 53 | 0 | 20 | 0.00176 | 1.6e-08 | 7.2e-07 | FOPT 1.6e-03 %, FGPT 1.5e-03 % |
+|  | ResSim IMPES | 26 | — | — | 11 | 0.429 | 1.3e-07 | 0.00048 | FOPT 0.32 %, FGPT 2.46 % |
 | bo-1d-40 | Flow | 23 | 54 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 22 | 54 | 0 | 30 | 0.274 | 8e-08 | 0.00033 | FOPT 0.05 %, FGPT 0.12 % |
-|  | ResSim FIM dense | 22 | 54 | 0 | 40 | 0.274 | 8e-08 | 0.00033 | FOPT 0.05 %, FGPT 0.12 % |
-|  | ResSim IMPES | 27 | — | — | 18 | 0.516 | 1.5e-07 | 0.00045 | FOPT 0.27 %, FGPT 2.27 % |
+|  | ResSim FIM sparse | 22 | 54 | 0 | 47 | 0.274 | 8e-08 | 0.00033 | FOPT 0.05 %, FGPT 0.12 % |
+|  | ResSim FIM dense | 22 | 54 | 0 | 70 | 0.274 | 8e-08 | 0.00033 | FOPT 0.05 %, FGPT 0.12 % |
+|  | ResSim IMPES | 27 | — | — | 23 | 0.516 | 1.5e-07 | 0.00045 | FOPT 0.27 %, FGPT 2.27 % |
 | dep-pvt-al-marhoun | Flow | 480 | 969 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 481 | 971 | 0 | 910 | 0.179 | 4.6e-06 | 3.4e-05 | FOPT 6.2e-09 %, FGPT 0.04 % |
-|  | ResSim FIM dense | 481 | 971 | 0 | 1210 | 0.179 | 4.6e-06 | 3.4e-05 | FOPT 6.2e-09 %, FGPT 0.04 % |
-|  | ResSim IMPES | 536 | — | — | 437 | 1.17 | 1.7e-06 | 0.002 | FOPT 0.00 %, FGPT 1.37 % |
+|  | ResSim FIM sparse | 481 | 971 | 0 | 1161 | 0.179 | 4.6e-06 | 3.4e-05 | FOPT 6.2e-09 %, FGPT 0.04 % |
+|  | ResSim FIM dense | 481 | 971 | 0 | 1748 | 0.179 | 4.6e-06 | 3.4e-05 | FOPT 6.2e-09 %, FGPT 0.04 % |
+|  | ResSim IMPES | 536 | — | — | 720 | 1.17 | 1.7e-06 | 0.002 | FOPT 0.00 %, FGPT 1.37 % |
 | dep-pvt-correlation | Flow | 480 | 968 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 481 | 969 | 0 | 903 | 0.179 | 4.3e-06 | 3.2e-05 | FOPT 4.2e-09 %, FGPT 0.04 % |
-|  | ResSim FIM dense | 481 | 969 | 0 | 1217 | 0.179 | 4.3e-06 | 3.2e-05 | FOPT 4.2e-09 %, FGPT 0.04 % |
-|  | ResSim IMPES | 540 | — | — | 427 | 0.909 | 9.9e-07 | 0.0016 | FOPT 0.00 %, FGPT 1.21 % |
+|  | ResSim FIM sparse | 481 | 969 | 0 | 1181 | 0.179 | 4.3e-06 | 3.2e-05 | FOPT 4.2e-09 %, FGPT 0.04 % |
+|  | ResSim FIM dense | 481 | 969 | 0 | 1676 | 0.179 | 4.3e-06 | 3.2e-05 | FOPT 4.2e-09 %, FGPT 0.04 % |
+|  | ResSim IMPES | 540 | — | — | 530 | 0.909 | 9.9e-07 | 0.0016 | FOPT 0.00 %, FGPT 1.21 % |
 | dep-pvt-lab-report | Flow | 480 | 970 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 481 | 972 | 0 | 887 | 0.154 | 3.2e-06 | 0.00011 | FOPT 1.8e-09 %, FGPT 0.02 % |
-|  | ResSim FIM dense | 481 | 972 | 0 | 1192 | 0.154 | 3.2e-06 | 0.00011 | FOPT 1.8e-09 %, FGPT 0.02 % |
-|  | ResSim IMPES | 495 | — | — | 381 | 0.572 | 1.2e-06 | 0.00087 | FOPT 0.00 %, FGPT 1.11 % |
+|  | ResSim FIM sparse | 481 | 972 | 0 | 1288 | 0.154 | 3.2e-06 | 0.00011 | FOPT 1.8e-09 %, FGPT 0.02 % |
+|  | ResSim FIM dense | 481 | 972 | 0 | 1606 | 0.154 | 3.2e-06 | 0.00011 | FOPT 1.8e-09 %, FGPT 0.02 % |
+|  | ResSim IMPES | 495 | — | — | 456 | 0.572 | 1.2e-06 | 0.00087 | FOPT 0.00 %, FGPT 1.11 % |
 | dep-pvt-petrosky-farshad | Flow | 480 | 967 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 481 | 969 | 0 | 901 | 0.179 | 4e-06 | 2.3e-05 | FOPT 3.8e-09 %, FGPT 0.04 % |
-|  | ResSim FIM dense | 481 | 969 | 0 | 1210 | 0.179 | 4e-06 | 2.3e-05 | FOPT 3.8e-09 %, FGPT 0.04 % |
-|  | ResSim IMPES | 539 | — | — | 430 | 0.647 | 9.8e-07 | 0.0008 | FOPT 0.00 %, FGPT 0.88 % |
+|  | ResSim FIM sparse | 481 | 969 | 0 | 1143 | 0.179 | 4e-06 | 2.3e-05 | FOPT 3.8e-09 %, FGPT 0.04 % |
+|  | ResSim FIM dense | 481 | 969 | 0 | 1697 | 0.179 | 4e-06 | 2.3e-05 | FOPT 3.8e-09 %, FGPT 0.04 % |
+|  | ResSim IMPES | 539 | — | — | 530 | 0.647 | 9.8e-07 | 0.0008 | FOPT 0.00 %, FGPT 0.88 % |
 | gas-drive-20 | Flow | 64 | 139 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 63 | 137 | 0 | 52 | 1.17 | 9.1e-07 | 0.0017 | FOPT 0.32 %, FGPT 0.02 % |
-|  | ResSim FIM dense | 63 | 137 | 0 | 51 | 1.17 | 9.1e-07 | 0.0017 | FOPT 0.32 %, FGPT 0.02 % |
-|  | ResSim IMPES | 111 | — | — | 115 | 2.22 | 1.8e-06 | 0.0055 | FOPT 4.63 %, FGPT 0.24 % |
+|  | ResSim FIM sparse | 63 | 137 | 0 | 80 | 1.17 | 9.1e-07 | 0.0017 | FOPT 0.32 %, FGPT 0.02 % |
+|  | ResSim FIM dense | 63 | 137 | 0 | 77 | 1.17 | 9.1e-07 | 0.0017 | FOPT 0.32 %, FGPT 0.02 % |
+|  | ResSim IMPES | 111 | — | — | 149 | 2.22 | 1.8e-06 | 0.0055 | FOPT 4.63 %, FGPT 0.24 % |
 | gas-rate-10x10x3 | Flow | 6 | 25 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 6 | 26 | 0 | 217 | 11 | 0.00015 | 0.016 | FOPT 0.16 %, FGPT 0.16 %, FGIT 9.29 % |
-|  | ResSim FIM dense | 6 | 26 | 0 | 219 | 11 | 0.00015 | 0.016 | FOPT 0.16 %, FGPT 0.16 %, FGIT 9.29 % |
-|  | ResSim IMPES | 27 | — | — | 756 | 8.44 | 0.00011 | 0.1 | FOPT 0.02 %, FGPT 0.02 %, FGIT 7.03 % |
+|  | ResSim FIM sparse | 6 | 26 | 0 | 307 | 11 | 0.00015 | 0.016 | FOPT 0.16 %, FGPT 0.16 %, FGIT 9.29 % |
+|  | ResSim FIM dense | 6 | 26 | 0 | 415 | 11 | 0.00015 | 0.016 | FOPT 0.16 %, FGPT 0.16 %, FGIT 9.29 % |
+|  | ResSim IMPES | 27 | — | — | 1358 | 8.44 | 0.00011 | 0.1 | FOPT 0.02 %, FGPT 0.02 %, FGIT 7.03 % |
 | go-1d-50 | Flow | 151 | 337 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 151 | 335 | 0 | 150 | 0.367 | 3e-06 | 0.0033 | FOPT 2.2e-03 %, FGPT 0.06 %, FGIT 0.03 % |
-|  | ResSim FIM dense | 151 | 335 | 0 | 265 | 0.367 | 3e-06 | 0.0033 | FOPT 2.2e-03 %, FGPT 0.06 %, FGIT 0.03 % |
-|  | ResSim IMPES | 213 | — | — | 86 | 12.4 | 8.3e-06 | 0.072 | FOPT 0.81 %, FGPT 0.55 %, FGIT 0.65 % |
+|  | ResSim FIM sparse | 151 | 335 | 0 | 197 | 0.367 | 3e-06 | 0.0033 | FOPT 2.2e-03 %, FGPT 0.06 %, FGIT 0.03 % |
+|  | ResSim FIM dense | 151 | 335 | 0 | 508 | 0.367 | 3e-06 | 0.0033 | FOPT 2.2e-03 %, FGPT 0.06 %, FGIT 0.03 % |
+|  | ResSim IMPES | 213 | — | — | 107 | 12.4 | 8.3e-06 | 0.072 | FOPT 0.81 %, FGPT 0.55 %, FGIT 0.65 % |
 | ow-1d-50-adverse | Flow | 13 | 33 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 12 | 36 | 0 | 11 | 0.413 | 0.0032 | 0 | FOPT 3.4e-03 %, FWIT 2.9e-03 % |
-|  | ResSim FIM dense | 12 | 36 | 0 | 24 | 0.413 | 0.0032 | 0 | FOPT 3.4e-03 %, FWIT 2.9e-03 % |
-|  | ResSim IMPES | 28 | — | — | 8 | 6.03 | 0.04 | 0 | FOPT 0.27 %, FWIT 0.28 % |
+|  | ResSim FIM sparse | 12 | 36 | 0 | 15 | 0.413 | 0.0032 | 0 | FOPT 3.4e-03 %, FWIT 2.9e-03 % |
+|  | ResSim FIM dense | 12 | 36 | 0 | 34 | 0.413 | 0.0032 | 0 | FOPT 3.4e-03 %, FWIT 2.9e-03 % |
+|  | ResSim IMPES | 28 | — | — | 10 | 6.03 | 0.04 | 0 | FOPT 0.27 %, FWIT 0.28 % |
 | ow-1d-96 | Flow | 121 | 259 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 120 | 257 | 0 | 166 | 1 | 0.032 | 0 | FOPT 0.03 %, FWPT 0.10 %, FWIT 0.06 % |
-|  | ResSim FIM dense | 120 | 257 | 0 | 967 | 1 | 0.032 | 0 | FOPT 0.03 %, FWPT 0.10 %, FWIT 0.06 % |
-|  | ResSim IMPES | 632 | — | — | 333 | 7.66 | 0.19 | 0 | FOPT 0.85 %, FWPT 4.78 %, FWIT 2.70 % |
+|  | ResSim FIM sparse | 120 | 257 | 0 | 228 | 1 | 0.032 | 0 | FOPT 0.03 %, FWPT 0.10 %, FWIT 0.06 % |
+|  | ResSim FIM dense | 120 | 257 | 0 | 1389 | 1 | 0.032 | 0 | FOPT 0.03 %, FWPT 0.10 %, FWIT 0.06 % |
+|  | ResSim IMPES | 632 | — | — | 524 | 7.66 | 0.19 | 0 | FOPT 0.85 %, FWPT 4.78 %, FWIT 2.70 % |
 | ow-2d-12x12 | Flow | 40 | 114 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 40 | 92 | 0 | 179 | 0.172 | 0.0011 | 0 | FOPT 9.2e-06 %, FWPT 2.8e-03 %, FWIT 4.4e-04 % |
-|  | ResSim FIM dense | 40 | 92 | 0 | 1065 | 0.172 | 0.0011 | 0 | FOPT 9.2e-06 %, FWPT 2.8e-03 %, FWIT 4.4e-04 % |
-|  | ResSim IMPES | 227 | — | — | 416 | 24.3 | 0.15 | 0 | FOPT 2.46 %, FWPT 5.96 %, FWIT 3.08 % |
+|  | ResSim FIM sparse | 40 | 92 | 0 | 237 | 0.172 | 0.0011 | 0 | FOPT 9.2e-06 %, FWPT 2.8e-03 %, FWIT 4.4e-04 % |
+|  | ResSim FIM dense | 40 | 92 | 0 | 1523 | 0.172 | 0.0011 | 0 | FOPT 9.2e-06 %, FWPT 2.8e-03 %, FWIT 4.4e-04 % |
+|  | ResSim IMPES | 227 | — | — | 526 | 24.3 | 0.15 | 0 | FOPT 2.46 %, FWPT 5.96 %, FWIT 3.08 % |
 | spe1-10x10x3 | Flow | 124 | 306 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 124 | 312 | 0 | 3137 | 1.16 | 1.2e-05 | 0.0082 | FOPT 0.02 %, FGPT 3.5e-03 %, FGIT 6.0e-07 % |
-|  | ResSim FIM dense | 124 | 312 | 0 | 3098 | 1.16 | 1.2e-05 | 0.0082 | FOPT 0.02 %, FGPT 3.5e-03 %, FGIT 6.0e-07 % |
-|  | ResSim IMPES | 210 | — | — | 5870 | 24.3 | 0.00026 | 0.11 | FOPT 0.09 %, FGPT 0.22 %, FGIT 0.25 % |
+|  | ResSim FIM sparse | 124 | 314 | 0 | 4141 | 1.16 | 1.2e-05 | 0.0082 | FOPT 0.02 %, FGPT 3.6e-03 %, FGIT 1.7e-07 % |
+|  | ResSim FIM dense | 124 | 314 | 0 | 4635 | 1.16 | 1.2e-05 | 0.0082 | FOPT 0.02 %, FGPT 3.6e-03 %, FGIT 1.7e-07 % |
+|  | ResSim IMPES | 210 | — | — | 10112 | 24.3 | 0.00026 | 0.11 | FOPT 0.09 %, FGPT 0.22 %, FGIT 0.25 % |
 | spe1-case2-10x10x3 | Flow | 123 | 337 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 123 | 352 | 0 | 3342 | 0.217 | 2.5e-06 | 0.0094 | FOPT 0.01 %, FGPT 0.01 %, FGIT 2.7e-07 % |
-|  | ResSim FIM dense | 123 | 352 | 0 | 3304 | 0.217 | 2.5e-06 | 0.0094 | FOPT 0.01 %, FGPT 0.01 %, FGIT 2.7e-07 % |
-|  | ResSim IMPES | 376 | — | — | 11839 | 21.5 | 0.00023 | 0.065 | FOPT 0.07 %, FGPT 0.24 %, FGIT 0.30 % |
+|  | ResSim FIM sparse | 123 | 352 | 0 | 4599 | 0.217 | 2.5e-06 | 0.0094 | FOPT 0.01 %, FGPT 0.01 %, FGIT 3.1e-07 % |
+|  | ResSim FIM dense | 123 | 352 | 0 | 4347 | 0.217 | 2.5e-06 | 0.0094 | FOPT 0.01 %, FGPT 0.01 %, FGIT 3.1e-07 % |
+|  | ResSim IMPES | 376 | — | — | 17986 | 21.5 | 0.00023 | 0.065 | FOPT 0.07 %, FGPT 0.24 %, FGIT 0.30 % |
 | sweep-areal | Flow | 82 | 205 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 82 | 205 | 0 | 1262 | 0.0693 | 0.00064 | 0 | FOPT 3.0e-03 %, FWPT 0.02 %, FWIT 0.02 % |
-|  | ResSim FIM dense | 82 | 205 | 0 | 1298 | 0.0693 | 0.00064 | 0 | FOPT 3.0e-03 %, FWPT 0.02 %, FWIT 0.02 % |
-|  | ResSim IMPES | 1797 | — | — | 15587 | 20.2 | 0.17 | 0 | FOPT 0.73 %, FWPT 2.60 %, FWIT 1.93 % |
+|  | ResSim FIM sparse | 82 | 205 | 0 | 1592 | 0.0693 | 0.00064 | 0 | FOPT 3.0e-03 %, FWPT 0.02 %, FWIT 0.02 % |
+|  | ResSim FIM dense | 82 | 205 | 0 | 1615 | 0.0693 | 0.00064 | 0 | FOPT 3.0e-03 %, FWPT 0.02 %, FWIT 0.02 % |
+|  | ResSim IMPES | 1797 | — | — | 24500 | 20.2 | 0.17 | 0 | FOPT 0.73 %, FWPT 2.60 %, FWIT 1.93 % |
 | sweep-combined | Flow | 81 | 275 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 78 | 211 | 0 | 10065 | 3.33 | 0.11 | 0 | FOPT 0.06 %, FWPT 0.45 %, FWIT 0.39 % |
-|  | ResSim FIM dense | 78 | 211 | 0 | 10053 | 3.33 | 0.11 | 0 | FOPT 0.06 %, FWPT 0.45 %, FWIT 0.39 % |
-|  | ResSim IMPES | 2134 | — | — | 167590 | 28 | 0.23 | 0 | FOPT 0.57 %, FWPT 1.35 %, FWIT 1.21 % |
+|  | ResSim FIM sparse | 78 | 211 | 0 | 13446 | 3.33 | 0.11 | 0 | FOPT 0.06 %, FWPT 0.45 %, FWIT 0.39 % |
+|  | ResSim FIM dense | 78 | 211 | 0 | 15606 | 3.33 | 0.11 | 0 | FOPT 0.06 %, FWPT 0.45 %, FWIT 0.39 % |
+|  | ResSim IMPES | 2134 | — | — | 287670 | 28 | 0.23 | 0 | FOPT 0.57 %, FWPT 1.35 %, FWIT 1.21 % |
 | sweep-crossflow | Flow | 311 | 664 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 312 | 667 | 0 | 6560 | 1.76 | 0.051 | 0 | FOPT 4.8e-03 %, FWPT 0.01 %, FWIT 0.01 % |
-|  | ResSim FIM dense | 312 | 667 | 0 | 6736 | 1.76 | 0.051 | 0 | FOPT 4.8e-03 %, FWPT 0.01 %, FWIT 0.01 % |
-|  | ResSim IMPES | 707 | — | — | 1329 | 4.43 | 0.11 | 0 | FOPT 0.34 %, FWPT 1.60 %, FWIT 0.87 % |
+|  | ResSim FIM sparse | 312 | 667 | 0 | 8653 | 1.76 | 0.051 | 0 | FOPT 4.8e-03 %, FWPT 0.01 %, FWIT 0.01 % |
+|  | ResSim FIM dense | 312 | 667 | 0 | 9654 | 1.76 | 0.051 | 0 | FOPT 4.8e-03 %, FWPT 0.01 %, FWIT 0.01 % |
+|  | ResSim IMPES | 707 | — | — | 1921 | 4.43 | 0.11 | 0 | FOPT 0.34 %, FWPT 1.60 %, FWIT 0.87 % |
 | sweep-vertical | Flow | 301 | 615 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 302 | 616 | 0 | 6063 | 3.73 | 0.028 | 0 | FOPT 3.9e-03 %, FWPT 1.5e-04 %, FWIT 1.5e-03 % |
-|  | ResSim FIM dense | 302 | 616 | 0 | 6130 | 3.73 | 0.028 | 0 | FOPT 3.9e-03 %, FWPT 1.5e-04 %, FWIT 1.5e-03 % |
-|  | ResSim IMPES | 541 | — | — | 966 | 4.4 | 0.099 | 0 | FOPT 0.38 %, FWPT 1.51 %, FWIT 1.04 % |
+|  | ResSim FIM sparse | 302 | 616 | 0 | 8455 | 3.73 | 0.028 | 0 | FOPT 3.9e-03 %, FWPT 1.5e-04 %, FWIT 1.5e-03 % |
+|  | ResSim FIM dense | 302 | 616 | 0 | 8600 | 3.73 | 0.028 | 0 | FOPT 3.9e-03 %, FWPT 1.5e-04 %, FWIT 1.5e-03 % |
+|  | ResSim IMPES | 541 | — | — | 1361 | 4.4 | 0.099 | 0 | FOPT 0.38 %, FWPT 1.51 %, FWIT 1.04 % |
 | water-heavy-step1 | Flow | 1 | 20 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 4 | 28 | 0 | 198 | 19.4 | 0.14 | 0 | FOPT 27.36 %, FWPT 70.44 %, FWIT 15.80 % |
-|  | ResSim FIM dense | 4 | 28 | 0 | 198 | 19.4 | 0.14 | 0 | FOPT 27.36 %, FWPT 70.44 %, FWIT 15.80 % |
-|  | ResSim IMPES | 132 | — | — | 7165 | 7.58 | 0.23 | 0 | FOPT 49.04 %, FWPT 100.00 %, FWIT 31.35 % |
+|  | ResSim FIM sparse | 4 | 28 | 0 | 250 | 19.4 | 0.14 | 0 | FOPT 27.36 %, FWPT 70.44 %, FWIT 15.80 % |
+|  | ResSim FIM dense | 4 | 28 | 0 | 272 | 19.4 | 0.14 | 0 | FOPT 27.36 %, FWPT 70.44 %, FWIT 15.80 % |
+|  | ResSim IMPES | 132 | — | — | 12926 | 7.58 | 0.23 | 0 | FOPT 49.04 %, FWPT 100.00 %, FWIT 31.35 % |
 | water-pressure-20x20x3 | Flow | 1 | 12 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 3 | 16 | 1 | 649 | 16.9 | 0.1 | 0 | FOPT 2.17 %, FWIT 2.62 % |
-|  | ResSim FIM dense | 3 | 16 | 1 | 645 | 16.9 | 0.1 | 0 | FOPT 2.17 %, FWIT 2.62 % |
-|  | ResSim IMPES | 61 | — | — | 5678 | 27.6 | 0.19 | 0 | FOPT 7.18 %, FWIT 7.93 % |
+|  | ResSim FIM sparse | 3 | 16 | 1 | 880 | 16.9 | 0.1 | 0 | FOPT 2.17 %, FWIT 2.62 % |
+|  | ResSim FIM dense | 3 | 16 | 1 | 919 | 16.9 | 0.1 | 0 | FOPT 2.17 %, FWIT 2.62 % |
+|  | ResSim IMPES | 61 | — | — | 10944 | 27.6 | 0.19 | 0 | FOPT 7.18 %, FWIT 7.93 % |
 | water-pressure-22x22x1 | Flow | 3 | 17 | 1 |  |  |  |  |  |
-|  | ResSim FIM sparse | 1 | 19 | 0 | 103 | 17.9 | 0.1 | 0 | FOPT 2.52 %, FWIT 2.91 % |
-|  | ResSim FIM dense | 1 | 19 | 0 | 101 | 17.9 | 0.1 | 0 | FOPT 2.52 %, FWIT 2.91 % |
-|  | ResSim IMPES | 71 | — | — | 1877 | 13.6 | 0.12 | 0 | FOPT 5.22 %, FWIT 5.52 % |
+|  | ResSim FIM sparse | 1 | 19 | 0 | 134 | 17.9 | 0.1 | 0 | FOPT 2.52 %, FWIT 2.91 % |
+|  | ResSim FIM dense | 1 | 19 | 0 | 202 | 17.9 | 0.1 | 0 | FOPT 2.52 %, FWIT 2.91 % |
+|  | ResSim IMPES | 71 | — | — | 3479 | 13.6 | 0.12 | 0 | FOPT 5.22 %, FWIT 5.52 % |
 | water-pressure-23x23x1 | Flow | 3 | 17 | 1 |  |  |  |  |  |
-|  | ResSim FIM sparse | 1 | 19 | 0 | 112 | 17.7 | 0.1 | 0 | FOPT 2.46 %, FWIT 2.89 % |
-|  | ResSim FIM dense | 1 | 19 | 0 | 113 | 17.7 | 0.1 | 0 | FOPT 2.46 %, FWIT 2.89 % |
-|  | ResSim IMPES | 69 | — | — | 1588 | 13.4 | 0.12 | 0 | FOPT 5.13 %, FWIT 5.46 % |
+|  | ResSim FIM sparse | 1 | 19 | 0 | 175 | 17.7 | 0.1 | 0 | FOPT 2.46 %, FWIT 2.89 % |
+|  | ResSim FIM dense | 1 | 19 | 0 | 348 | 17.7 | 0.1 | 0 | FOPT 2.46 %, FWIT 2.89 % |
+|  | ResSim IMPES | 69 | — | — | 2560 | 13.4 | 0.12 | 0 | FOPT 5.13 %, FWIT 5.46 % |
 | wf-capillary | Flow | 201 | 429 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 201 | 435 | 0 | 294 | 0.0112 | 0.0066 | 0 | FOPT 1.7e-03 %, FWPT 2.3e-03 %, FWIT 2.5e-03 % |
-|  | ResSim FIM dense | 201 | 428 | 0 | 1557 | 0.00935 | 0.005 | 0 | FOPT 1.7e-03 %, FWPT 2.7e-03 %, FWIT 2.8e-03 % |
-|  | ResSim IMPES | 785 | — | — | 379 | 0.487 | 0.051 | 0 | FOPT 0.33 %, FWPT 1.68 %, FWIT 1.27 % |
+|  | ResSim FIM sparse | 201 | 435 | 0 | 361 | 0.0112 | 0.0066 | 0 | FOPT 1.7e-03 %, FWPT 2.3e-03 %, FWIT 2.5e-03 % |
+|  | ResSim FIM dense | 201 | 428 | 0 | 2204 | 0.00935 | 0.005 | 0 | FOPT 1.7e-03 %, FWPT 2.7e-03 %, FWIT 2.8e-03 % |
+|  | ResSim IMPES | 785 | — | — | 796 | 0.487 | 0.051 | 0 | FOPT 0.33 %, FWPT 1.68 %, FWIT 1.27 % |
 | wf-gravity-stability | Flow | 135 | 367 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 136 | 336 | 0 | 148 | 0.361 | 0.06 | 0 | FOPT 1.6e-03 %, FWPT 0.06 %, FWIT 0.03 % |
-|  | ResSim FIM dense | 136 | 335 | 0 | 375 | 0.361 | 0.06 | 0 | FOPT 1.6e-03 %, FWPT 0.06 %, FWIT 0.03 % |
-|  | ResSim IMPES | 532 | — | — | 214 | 1.67 | 0.3 | 0 | FOPT 0.33 %, FWPT 0.43 %, FWIT 0.03 % |
+|  | ResSim FIM sparse | 136 | 336 | 0 | 182 | 0.361 | 0.06 | 0 | FOPT 1.6e-03 %, FWPT 0.06 %, FWIT 0.03 % |
+|  | ResSim FIM dense | 136 | 335 | 0 | 534 | 0.361 | 0.06 | 0 | FOPT 1.6e-03 %, FWPT 0.06 %, FWIT 0.03 % |
+|  | ResSim IMPES | 532 | — | — | 453 | 1.67 | 0.3 | 0 | FOPT 0.33 %, FWPT 0.43 %, FWIT 0.03 % |
 <!-- /GENERATED:cross_solver -->
 
 How to read it: FIM should track Flow's substep count closely and take somewhat more Newton
@@ -517,7 +517,7 @@ reference itself is uncertain. The pinned project is `tools/jutul` (JutulDarcy 0
   starting with free gas (`gas_drive`); it changes no physics.
 
 <!-- GENERATED:jutul -->
-*Measured on `99dac756` (clean tree), 2026-11-02, flow `flow 2026.04`, jutuldarcy `0.3.7`, julia `julia version 1.12.7`.*
+*Measured on `746c7b4d` (clean tree), 2026-12-12, flow `flow 2026.10`, jutuldarcy `0.3.7`, julia `julia version 1.12.7`.*
 
 | Deck | JutulDarcy ignores | Jutul − Flow: max \|Δp\| bar | max \|ΔS\| | final rates | FIM − Jutul: max \|Δp\| bar | final rates |
 |---|---|---|---|---|---|---|
