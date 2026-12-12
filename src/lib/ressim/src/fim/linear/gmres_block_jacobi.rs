@@ -718,8 +718,8 @@ impl BlockJacobiPreconditioner {
         let mut p = DVector::zeros(rhs.len());
 
         for iter_idx in 0..max_iters {
-            // These dot products scale with the RHS. Only zero or non-finite values
-            // indicate breakdown here; small finite values can yield valid ratios.
+            // These dot products scale with the RHS. Small finite values can yield valid
+            // ratios, so break only on zero or non-finite dot products.
             let rho = r_hat.dot(&r);
             if !rho.is_finite() || rho == 0.0 {
                 break;
@@ -753,6 +753,8 @@ impl BlockJacobiPreconditioner {
                 break;
             }
 
+            // The RHS scale cancels in omega. As in shared BiCGStab (#71), check for
+            // zero or non-finite values because omega divides the next beta coefficient.
             omega = t.dot(&s) / t_dot_t;
             if !omega.is_finite() || omega == 0.0 {
                 break;
