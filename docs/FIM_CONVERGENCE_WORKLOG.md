@@ -20,6 +20,43 @@ Historical narrative was trimmed out of this file twice:
   - shipped gas shelf: `gas-rate --grid 10x10x3 --steps 6 --dt 0.25`
   - over-threshold CPR probe: `water-pressure --grid 23x23x1 --steps 1 --dt 0.25`
 
+### CPR coarse BiCGStab breakdown checks (#181)
+
+For the 300-row diagonal system `A = 2I`, the production coarse solve at RHS amplitude
+`1e-10` returned a zero correction with true relative residual `1`. Its first dot product
+was `3e-18`, below the absolute epsilon cutoff. The focused regression now verifies
+`x = b/2` and true and reported relative residuals of zero at amplitudes `1` and `1e-10`.
+An inexact ILU(0) fixture exercises the stabilization step at the same small scale.
+A singular operator and an overflowing dot product both return a finite correction.
+The coarse BiCGStab guards accept finite nonzero recurrence divisors, following #71.
+The existing full-system FIM acceptance checks still apply.
+`cargo test --manifest-path src/lib/ressim/Cargo.toml pressure_bicgstab -- --nocapture`
+ran four tests. The two small-RHS regressions failed before the guard change, and all four
+passed with the fix.
+
+The WASM controls ran on canonical `03577b9a` and the fix `a49556cf`. For each revision,
+run `bash scripts/build-wasm.sh` and replay each row with
+`node scripts/fim-wasm-diagnostic.mjs --preset "$preset" --grid "$grid" --steps "$steps" --dt "$dt" --diagnostic "$mode" --no-json --checkpoint-dir "$out" --checkpoint-every 1`.
+Count Newton updates and Krylov iterations across accepted and retried attempts.
+The maximum absolute cell differences use all saved report steps.
+
+| Preset | Grid | Steps | dt (d) | Mode | Substeps before/after | Retries before/after (linear/nonlinear/mixed) | Newton updates before/after | Krylov iterations before/after | Max Δp (bar) | Max ΔSg |
+|---|---|---:|---:|---|---:|---|---:|---:|---:|---:|
+| water-pressure | 20x20x3 | 1 | 0.25 | summary | 3 / 3 | 0/1/0 → 0/1/0 | 36 / 36 | 85 / 85 | 8.30e-12 | 0 |
+| water-pressure | 22x22x1 | 1 | 0.25 | summary | 1 / 1 | 0/0/0 → 0/0/0 | 19 / 19 | 40 / 40 | 1.02e-12 | 0 |
+| water-pressure | 23x23x1 | 1 | 0.25 | summary | 1 / 1 | 0/0/0 → 0/0/0 | 19 / 19 | 41 / 41 | 5.68e-14 | 0 |
+| gas-rate | 20x20x3 | 1 | 0.25 | summary | 1 / 1 | 0/0/0 → 0/0/0 | 9 / 8 | 16 / 13 | 4.59e-4 | 1.01e-4 |
+| gas-rate | 10x10x3 | 6 | 0.25 | outer | 6 / 6 | 0/0/0 → 0/0/0 | 26 / 26 | 50 / 50 | 1.71e-3 | 1.35e-5 |
+| water-pressure | 12x12x3 | 1 | 1 | summary | 4 / 4 | 0/0/0 → 0/0/0 | 28 / 28 | 82 / 82 | 5.68e-14 | 0 |
+| water-pressure | 12x12x3 | 20 | 1 | outer | 23 / 23 | 0/0/0 → 0/0/0 | 80 / 80 | 244 / 244 | 5.79e-11 | 0 |
+| gas-rate | 10x10x3 | 24 | 0.25 | outer | 26 / 26 | 0/1/0 → 0/1/0 | 107 / 107 | 176 / 176 | 1.71e-3 | 1.74e-5 |
+
+Across the 55 reports, the maximum absolute cell changes in water saturation, oil saturation
+and dissolved gas ratio were `2.30e-8`, `1.01e-4` and `2.13e-7 Sm³/Sm³`, respectively.
+Both revisions completed every report without warnings. The gas controls changed well and
+rate-history values along with the cell states. The coarse stopping and reporting floor for
+still smaller right-hand sides is tracked separately. [#205](https://github.com/sergeyfarin/ressim/issues/205)
+
 ### Strategy reconciliation after Y2a (2026-07-13; documentation only)
 
 Reviewed the status, registry, Bundle Y parity plan, historical OPM strategy/gap documents, TODO,
