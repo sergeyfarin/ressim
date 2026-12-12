@@ -706,7 +706,9 @@ records the block derivation and why `J_ww` is scalar/diagonal.
 - `compositional/newton.rs`: the BHP is carried as a Newton iterate with its own
   fraction-to-boundary bound, and the accepted BHP is reported.
 - Control switching uses the black-oil 5% hysteresis margin: a target within 5% of the limit's
-  capacity stays BHP-limited, and only outside that band does the rate row take over.
+  capacity stays BHP-limited, and only outside that band does the rate row take over. Until #208
+  the margin was floored at one rate unit, which kept targets below one m³/day or mol/day on
+  their limit; #208 removed the floor and refuses a zero target (`COMPOSITIONAL_WELL_DESIGN.md`).
 
 **Cost.** Release, one core, same process and case:
 

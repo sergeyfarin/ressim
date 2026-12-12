@@ -134,6 +134,24 @@ at capacity flips mode on every Newton iterate. This is stateless, so a retry an
 the same decision from the same state. The switch is per assembly, and `WellResult.on_bhp_limit`
 reports the active mode; a BHP-limited well contributes no rate row and no BHP unknown.
 
+The margin is 5% of the target with no floor, as in black-oil. Until #208 it was 5% of
+`max(|target|, 1)`, so a target smaller than one m³/day or mol/day stayed on its limit while the
+limit delivered many times the target: a −0.001 m³/day SPE5 liquid target produced −0.034
+m³/day. Targets of one rate unit or more switch exactly as they did before. The rate row's
+convergence scale is still `max(|target|, 1)`, so a small target is met to 1e-8 in its own unit.
+
+**A rate target is nonzero.** Its sign is its direction (positive injects, negative produces), so
+zero has none: the bracket read it as a producer and the limit check as an injector, and a zero
+liquid target ran the well at full capacity on its limit. The configuration and every scheduled
+control refuse an exactly zero molar or surface target (either sign of zero), with a reason that
+says to use the `shut-in` control, and the well model refuses one it is handed directly
+(`WellError::InvalidRateTarget`). Zero is not read as shut-in because the two differ for a
+multiphase well: a zero surface-liquid target could still flow gas or water, and defining an open
+well with one phase held at zero would be a new control. The regression is
+`compositional/well_rate_target_tests.rs` on SPE5's producer cut to one cell: zero refused, a
+small surface and a small molar target met and integrated over the step, a capacity-limited target
+reported at the limit with its achieved rate, and a shut-in and reopen.
+
 ### The BHP update (#163, #175)
 
 The BHP correction recovered from the rate row has two edges, and the Newton step
@@ -391,7 +409,10 @@ Internal, since no external well oracle exists:
 - **Injectivity.** An injector delivering a vapour into a liquid-filled cell still injects — the
   specific failure the plan names.
 - **Control switching.** A rate target that exceeds what the BHP limit allows reverts to the limit,
-  and the reported rate is the achieved one. The 5% hysteresis band is tested in both directions.
+  and the reported rate is the achieved one. The 5% hysteresis band is tested in both directions,
+  for targets above and below one rate unit and of either sign; a zero target is refused
+  (`comp_well_rate_limit_margin_is_five_percent_of_any_target`,
+  `compositional/well_rate_target_tests.rs`, #208).
 - **Rate-row derivatives.** `d(rate)/d(cell primaries)` and `d(rate)/d(bhp)` against finite
   differences, for molar, surface-liquid/vapour and surface-total targets
   (`comp_well_rate_constraint_jacobian_matches_finite_differences`).

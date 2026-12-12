@@ -404,12 +404,13 @@ pub enum WellControlConfig {
     Bhp {
         target_bar: f64,
     },
-    /// Positive injects, negative produces.
+    /// Positive injects, negative produces. Zero is refused: close a well with [`Self::ShutIn`].
     MolarRate {
         target_moles_per_day: f64,
         bhp_limit_bar: f64,
     },
     /// Positive injects, negative produces. `phase` is which surface stream the target refers to.
+    /// Zero is refused, as for [`Self::MolarRate`].
     SurfaceRate {
         target_m3_per_day: f64,
         phase: SurfacePhaseConfig,
@@ -1071,14 +1072,19 @@ impl CaseConfig {
                 })
             }
         };
-        let finite = |value: f64, field: &str| -> Result<(), ConfigError> {
-            if value.is_finite() {
+        // A rate target carries its direction in its sign, so zero has none. It is refused rather
+        // than read as "closed": a zero surface-liquid target on a multiphase well could still
+        // flow gas or water, and the explicit `shut-in` control already closes a well (#208).
+        let rate_target = |value: f64, field: &str| -> Result<(), ConfigError> {
+            if value.is_finite() && value != 0.0 {
                 Ok(())
             } else {
                 Err(ConfigError::OutOfRange {
                     field: field.to_string(),
                     value,
-                    reason: "must be finite".to_string(),
+                    reason: "must be finite and nonzero (positive injects, negative produces); \
+                             use the shut-in control to close the well"
+                        .to_string(),
                 })
             }
         };
@@ -1090,7 +1096,7 @@ impl CaseConfig {
                 target_moles_per_day,
                 bhp_limit_bar,
             } => {
-                finite(
+                rate_target(
                     *target_moles_per_day,
                     &format!("{field}.target_moles_per_day"),
                 )?;
@@ -1101,7 +1107,7 @@ impl CaseConfig {
                 phase,
                 bhp_limit_bar,
             } => {
-                finite(*target_m3_per_day, &format!("{field}.target_m3_per_day"))?;
+                rate_target(*target_m3_per_day, &format!("{field}.target_m3_per_day"))?;
                 positive(*bhp_limit_bar, &format!("{field}.bhp_limit_bar"))?;
                 if *phase == SurfacePhaseConfig::Water && self.water.is_none() {
                     return Err(ConfigError::Rejected {

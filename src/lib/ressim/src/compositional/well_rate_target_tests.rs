@@ -1,0 +1,311 @@
+//! Rate targets near zero (#208, `comp_well_*`).
+//!
+//! The fixture is the issue's: SPE5 Case 1's payload cut to one cell holding its producer, with
+//! the producer's own surface-liquid control and 68.9476 bar limit. Before #208 a zero target ran
+//! the well at full capacity on its limit, and a feasible −0.001 m³/day target delivered about 34
+//! times that, because the control hysteresis was floored at one rate unit. The policy now: a zero
+//! target is refused at the configuration and schedule boundary with the instruction to use the
+//! explicit `shut-in` control (`docs/COMPOSITIONAL_WELL_DESIGN.md`, *Control switching and
+//! hysteresis*), and any nonzero feasible target is met within the rate equation's tolerance.
+
+use super::api::{
+    CaseConfig, CompletionConfig, CompositionalCase, ConfigError, Snapshot, SurfacePhaseConfig,
+    WellChangeConfig, WellConfig, WellControlConfig, WellEventConfig,
+};
+
+/// The SPE5 producer's BHP limit [bar].
+const LIMIT_BAR: f64 = 68.9476;
+/// The issue's step [day].
+const DT: f64 = 0.01;
+/// The issue's small well index: the limit delivers a few hundredths of a m³/day.
+const SMALL_WELL_INDEX: f64 = 5e-5;
+/// The Newton tolerance on a rate row, `|achieved − target| / max(|target|, 1)`
+/// (`newton::NewtonOptions::default().tolerance`).
+const RATE_TOLERANCE: f64 = 1e-8;
+
+fn spe5() -> CaseConfig {
+    serde_json::from_str(include_str!(
+        "../../../../../opm/compositional/spe5/case.json"
+    ))
+    .unwrap()
+}
+
+/// SPE5's producer alone in one cell, under `control`.
+fn single_cell(control: WellControlConfig, well_index: f64) -> CaseConfig {
+    let mut config = spe5();
+    config.grid.cells = 1;
+    config.grid.box_grid = None;
+    config.initial_pressure_gradient_bar_per_m = None;
+    config.schedule.clear();
+    let mut producer: WellConfig = config.wells[0].clone();
+    assert_eq!(producer.id, "PROD");
+    producer.control = control;
+    producer.completions = vec![CompletionConfig {
+        cell: 0,
+        well_index,
+        head_offset_bar: 0.0,
+    }];
+    config.wells = vec![producer];
+    config
+}
+
+fn liquid(target_m3_per_day: f64) -> WellControlConfig {
+    WellControlConfig::SurfaceRate {
+        target_m3_per_day,
+        phase: SurfacePhaseConfig::Liquid,
+        bhp_limit_bar: LIMIT_BAR,
+    }
+}
+
+fn molar(target_moles_per_day: f64) -> WellControlConfig {
+    WellControlConfig::MolarRate {
+        target_moles_per_day,
+        bhp_limit_bar: LIMIT_BAR,
+    }
+}
+
+fn event(time_days: f64, control: WellControlConfig) -> WellEventConfig {
+    WellEventConfig {
+        time_days,
+        well: "PROD".to_string(),
+        change: WellChangeConfig {
+            control: Some(control),
+            injection: None,
+        },
+    }
+}
+
+/// The producer's separator-liquid volume so far [m³], signed (negative produces).
+fn liquid_volume(snapshot: &Snapshot) -> f64 {
+    snapshot.cumulative_well_surface_volumes.as_ref().unwrap()[0].liquid_m3
+}
+
+/// The producer's total molar throughput so far [mol], water included, signed.
+fn total_moles(snapshot: &Snapshot) -> f64 {
+    snapshot.cumulative_well_moles[0].iter().sum()
+}
+
+/// Run one accepted `DT` step and return the snapshots on either side.
+fn one_step(config: CaseConfig) -> (CompositionalCase, Snapshot, Snapshot) {
+    let mut case = CompositionalCase::new(config).unwrap();
+    let before = case.snapshot();
+    let outcome = case.step(DT);
+    assert_eq!(outcome.accepted_dt_days, Some(DT), "{outcome:?}");
+    let after = case.snapshot();
+    (case, before, after)
+}
+
+/// What the limit delivers over `DT` with the well on BHP control there, per day: the liquid
+/// rate [m³/day] and the total molar rate [mol/day].
+fn capacity(well_index: f64) -> (f64, f64) {
+    let (_, _, after) = one_step(single_cell(
+        WellControlConfig::Bhp {
+            target_bar: LIMIT_BAR,
+        },
+        well_index,
+    ));
+    (liquid_volume(&after) / DT, total_moles(&after) / DT)
+}
+
+/// The hydrocarbon and water inventory the grid holds, per component [mol].
+fn grid_moles(snapshot: &Snapshot) -> Vec<f64> {
+    let mut moles = snapshot.inventory.clone();
+    if let Some(water) = &snapshot.water {
+        moles.push(water.inventory_moles);
+    }
+    moles
+}
+
+/// Every component the well moved is the grid's change, to roundoff.
+fn assert_closes(before: &Snapshot, after: &Snapshot) {
+    let (start, end) = (grid_moles(before), grid_moles(after));
+    let well = &after.cumulative_well_moles[0];
+    assert_eq!(well.len(), start.len());
+    for i in 0..start.len() {
+        let expected = start[i] + well[i];
+        assert!(
+            (end[i] - expected).abs() <= 1e-9 * start[i].abs().max(1.0),
+            "component {i}: grid {} against {expected}",
+            end[i]
+        );
+    }
+}
+
+/// **The first fixture.** An exactly zero target — either sign of zero, surface or molar, base
+/// or scheduled — is refused, and the reason names the control that does close a well.
+#[test]
+fn comp_well_a_zero_rate_target_is_refused_with_the_shut_in_instruction() {
+    let refused = |config: CaseConfig, field: &str| match CompositionalCase::new(config) {
+        Err(ConfigError::OutOfRange {
+            field: got,
+            value,
+            reason,
+        }) => {
+            assert_eq!(got, field);
+            assert_eq!(value, 0.0);
+            assert!(reason.contains("shut-in"), "{reason}");
+        }
+        other => panic!("{field}: expected a refusal, got {:?}", other.map(|_| ())),
+    };
+    for (control, unit) in [
+        (liquid(0.0), "target_m3_per_day"),
+        (liquid(-0.0), "target_m3_per_day"),
+        (molar(0.0), "target_moles_per_day"),
+        (molar(-0.0), "target_moles_per_day"),
+    ] {
+        refused(
+            single_cell(control.clone(), 1.0),
+            &format!("wells[PROD].control.{unit}"),
+        );
+        let mut scheduled = single_cell(liquid(-1.0), 1.0);
+        scheduled.schedule = vec![event(DT, control)];
+        refused(scheduled, &format!("schedule[0].control.{unit}"));
+    }
+}
+
+/// Small targets of either sign pass the same boundary, base and scheduled.
+#[test]
+fn comp_well_small_rate_targets_of_either_sign_are_accepted() {
+    for control in [liquid(-1e-3), liquid(1e-3), molar(-1e-3), molar(1e-3)] {
+        let mut config = single_cell(control.clone(), 1.0);
+        config.wells[0].injection_composition = Some(vec![0.77, 0.2, 0.03, 0.0, 0.0, 0.0]);
+        assert!(config.validate().is_ok(), "{control:?}");
+        config.schedule = vec![event(DT, control.clone())];
+        assert!(config.validate().is_ok(), "scheduled {control:?}");
+    }
+}
+
+/// **The second fixture.** A −0.001 m³/day liquid target that the limit can deliver many times
+/// over runs on its rate equation, meets the target within the rate tolerance, and integrates to
+/// target × dt. The well's component ledger closes against the grid.
+#[test]
+fn comp_well_a_small_feasible_surface_target_is_met_not_overdelivered() {
+    let target = -1e-3;
+    let (capacity_liquid, _) = capacity(SMALL_WELL_INDEX);
+    // Feasible outside the 5% band, and inside the band the old one-unit floor made: before #208
+    // this target was run on its limit and delivered `capacity_liquid`.
+    assert!(
+        capacity_liquid < 1.05 * target,
+        "capacity {capacity_liquid}"
+    );
+    assert!(
+        capacity_liquid > target - 0.05,
+        "capacity {capacity_liquid}"
+    );
+
+    let (case, before, after) = one_step(single_cell(liquid(target), SMALL_WELL_INDEX));
+    let control = case.accepted_well_controls()[0];
+    assert!(!control.on_bhp_limit, "the limit was reported as binding");
+    assert!(control.bhp_bar > LIMIT_BAR, "BHP {}", control.bhp_bar);
+    assert_eq!(after.well_bhp_bar, vec![control.bhp_bar]);
+
+    let rate = after.well_surface_rates.as_ref().unwrap()[0].liquid_m3_per_day;
+    assert!(
+        (rate - target).abs() <= RATE_TOLERANCE,
+        "liquid rate {rate} against {target}"
+    );
+    assert!(
+        (liquid_volume(&after) - target * DT).abs() <= RATE_TOLERANCE * DT,
+        "liquid volume {} against {}",
+        liquid_volume(&after),
+        target * DT
+    );
+    assert_closes(&before, &after);
+}
+
+/// The same for a molar target below one mol/day, a third of what the limit delivers.
+#[test]
+fn comp_well_a_small_feasible_molar_target_is_met_not_overdelivered() {
+    // Small enough that the limit's capacity is a fraction of one mol/day.
+    let well_index = SMALL_WELL_INDEX * 1e-4;
+    let (_, capacity_moles) = capacity(well_index);
+    let target = capacity_moles / 3.0;
+    assert!(
+        capacity_moles > target - 0.05,
+        "the fixture no longer exercises the old floor: capacity {capacity_moles}"
+    );
+
+    let (case, before, after) = one_step(single_cell(molar(target), well_index));
+    let control = case.accepted_well_controls()[0];
+    assert!(!control.on_bhp_limit);
+    assert!(control.bhp_bar > LIMIT_BAR, "BHP {}", control.bhp_bar);
+    let achieved = total_moles(&after) / DT;
+    assert!(
+        (achieved - target).abs() <= RATE_TOLERANCE,
+        "molar rate {achieved} against {target}"
+    );
+    assert_closes(&before, &after);
+}
+
+/// A target beyond what the limit can deliver runs on the limit and reports the rate the limit
+/// achieved, not the target.
+#[test]
+fn comp_well_a_capacity_limited_target_reports_the_limit_and_its_achieved_rate() {
+    let (capacity_liquid, _) = capacity(SMALL_WELL_INDEX);
+    let target = 10.0 * capacity_liquid;
+    let (case, before, after) = one_step(single_cell(liquid(target), SMALL_WELL_INDEX));
+    let control = case.accepted_well_controls()[0];
+    assert!(
+        control.on_bhp_limit,
+        "the limit must be reported as binding"
+    );
+    assert_eq!(control.bhp_bar, LIMIT_BAR);
+    assert_eq!(after.well_bhp_bar, vec![LIMIT_BAR]);
+
+    let rate = after.well_surface_rates.as_ref().unwrap()[0].liquid_m3_per_day;
+    assert!(
+        (rate - capacity_liquid).abs() <= 1e-9 * capacity_liquid.abs(),
+        "reported {rate}, the limit delivers {capacity_liquid}"
+    );
+    assert!(rate > target);
+    assert_closes(&before, &after);
+}
+
+/// Shut in by a scheduled event and reopened onto the same small target: no flow while shut,
+/// and the target again once open.
+#[test]
+fn comp_well_a_small_target_survives_a_shut_in_and_reopen() {
+    let target = -1e-3;
+    let mut config = single_cell(liquid(target), SMALL_WELL_INDEX);
+    config.schedule = vec![
+        event(DT, WellControlConfig::ShutIn),
+        event(2.0 * DT, liquid(target)),
+    ];
+    let mut case = CompositionalCase::new(config).unwrap();
+    let start = case.snapshot();
+
+    let mut volumes = Vec::new();
+    for step in 0..3 {
+        let outcome = case.step(DT);
+        assert_eq!(
+            outcome.accepted_dt_days,
+            Some(DT),
+            "step {step}: {outcome:?}"
+        );
+        volumes.push(liquid_volume(&case.snapshot()));
+        if step == 1 {
+            // Shut in over the whole step: nothing moves.
+            assert_eq!(volumes[1], volumes[0], "a shut-in well produced");
+        } else {
+            let produced = volumes[step] - if step == 0 { 0.0 } else { volumes[1] };
+            assert!(
+                (produced - target * DT).abs() <= RATE_TOLERANCE * DT,
+                "step {step}: produced {produced} against {}",
+                target * DT
+            );
+            let control = case.accepted_well_controls()[0];
+            assert!(!control.on_bhp_limit, "step {step}");
+            assert!(
+                control.bhp_bar > LIMIT_BAR,
+                "step {step}: BHP {}",
+                control.bhp_bar
+            );
+        }
+    }
+    let end = case.snapshot();
+    assert_eq!(
+        end.well_bhp_bar[0],
+        case.accepted_well_controls()[0].bhp_bar
+    );
+    assert_closes(&start, &end);
+}

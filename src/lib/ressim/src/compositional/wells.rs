@@ -335,6 +335,11 @@ pub enum WellError {
     },
     /// A well has no completions.
     NoCompletions { well: String },
+    /// A rate control whose target is zero or not finite.
+    ///
+    /// A zero rate is not a closed well: for a multiphase well a zero surface-liquid target could
+    /// still flow gas or water. Closing a well is [`WellControl::ShutIn`] (#208).
+    InvalidRateTarget { well: String, target: f64 },
 }
 
 impl core::fmt::Display for WellError {
@@ -383,6 +388,11 @@ impl core::fmt::Display for WellError {
             Self::NoWaterPhase { well } => {
                 write!(f, "well {well} needs a water phase, and the case has none")
             }
+            Self::InvalidRateTarget { well, target } => write!(
+                f,
+                "well {well}: a rate target of {target} is not finite and nonzero; use the \
+                 shut-in control to close a well"
+            ),
         }
     }
 }
@@ -514,14 +524,35 @@ pub(super) fn rate_bhp_interval(target: f64, bhp_limit_bar: f64) -> (f64, f64) {
     }
 }
 
+/// Refuse a rate target that has no direction.
+///
+/// The configuration boundary refuses these first (`compositional::api`); this keeps a well
+/// built directly from [`WellControl`] from reaching the BHP bracket with a zero target, where the
+/// bracket would treat it as a producer and the limit check as an injector.
+fn check_rate_target(well: &CompositionalWell, target: f64) -> Result<(), WellError> {
+    if target.is_finite() && target != 0.0 {
+        Ok(())
+    } else {
+        Err(WellError::InvalidRateTarget {
+            well: well.id.clone(),
+            target,
+        })
+    }
+}
+
 /// Whether a rate target is close enough to the limit's capacity that the limit should control.
 ///
 /// This is the black-oil hysteresis rule (`well_control.rs`'s `bhp_margin`): a well stays on its
 /// BHP limit until the limit can deliver the target by a margin of 5% of that target. Without the
 /// margin a well sitting exactly at capacity flips control mode on every Newton iterate.
-fn rate_limit_binds(achieved_at_limit: f64, target: f64) -> bool {
-    let margin = 0.05 * target.abs().max(1.0);
-    if target >= 0.0 {
+///
+/// The margin is 5% of the target itself, with no floor. Until #208 it was floored at one rate
+/// unit, so a target below one m³/day or mol/day kept a well on its limit while the limit
+/// delivered many times the target. The injector side is `target > 0`, the same test as
+/// [`rate_bhp_interval`]; a zero target is refused before it reaches either.
+pub(super) fn rate_limit_binds(achieved_at_limit: f64, target: f64) -> bool {
+    let margin = 0.05 * target.abs();
+    if target > 0.0 {
         achieved_at_limit < target + margin
     } else {
         achieved_at_limit > target - margin
@@ -1141,6 +1172,7 @@ fn evaluate_rate_control(
     measure: RateMeasure,
     bhp_bar: f64,
 ) -> Result<WellEvaluation, WellError> {
+    check_rate_target(well, target)?;
     let (lo, hi) = rate_bhp_interval(target, bhp_limit_bar);
     let limit_bhp = if target > 0.0 { hi } else { lo };
 
@@ -1581,6 +1613,7 @@ fn solve_for_rate<F>(
 where
     F: Fn(&WellResult, &FluidSpecification) -> Result<f64, WellError>,
 {
+    check_rate_target(well, target)?;
     let injecting = target > 0.0;
 
     // The limit is a maximum for an injector and a minimum for a producer, so it is one end of the

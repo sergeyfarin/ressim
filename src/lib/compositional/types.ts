@@ -159,7 +159,8 @@ export type CompositionalSurfacePhase = 'liquid' | 'vapour' | 'total' | 'water';
 
 /**
  * A well control. The engine flattens the discriminator into the well object, so `control` sits
- * alongside `id` rather than under a nested key.
+ * alongside `id` rather than under a nested key. A rate target is signed (positive injects,
+ * negative produces) and must be nonzero: the engine refuses zero and asks for `shut-in` (#208).
  */
 export type CompositionalWellControl =
   | { control: 'bhp'; target_bar: number }

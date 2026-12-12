@@ -13,7 +13,7 @@ use super::timestep::{CompositionalRun, TimestepOptions};
 use super::wells::{
     Completion, CompositionalWell, InjectedFluid, RateMeasure, SurfacePhase, WellControl,
     WellError, WellResult, WellSource, evaluate_well_control, rate_constraint_at_bhp,
-    take_well_source_evaluations, well_source, well_source_at_bhp,
+    rate_limit_binds, take_well_source_evaluations, well_source, well_source_at_bhp,
 };
 use crate::fluid::flash::{PhaseState, flash};
 use crate::fluid::specification::{FluidSpecification, SurfaceConditions};
@@ -1355,6 +1355,96 @@ fn comp_well_rate_control_holds_its_target_through_the_newton_system() {
     }
     assert!(run.state().cell(0).pressure_bar < 220.0);
     assert_eq!(run.well_bhp_bar().len(), 1);
+}
+
+/// The switching margin is 5% of the target at every scale, for both directions (#208). Until
+/// #208 it was floored at one rate unit, so the −0.001 target below stayed on a limit delivering
+/// −0.034 (the issue's replay).
+#[test]
+fn comp_well_rate_limit_margin_is_five_percent_of_any_target() {
+    for target in [-1e3, -1.0, -1e-3, -1e-6, 1e-6, 1e-3, 1.0, 1e3] {
+        assert!(
+            rate_limit_binds(1.03 * target, target),
+            "{target}: a limit 3% beyond the target is inside the band"
+        );
+        assert!(
+            !rate_limit_binds(1.10 * target, target),
+            "{target}: a limit 10% beyond the target is outside the band"
+        );
+        assert!(
+            rate_limit_binds(0.5 * target, target),
+            "{target}: a limit short of the target binds"
+        );
+    }
+    assert!(!rate_limit_binds(-0.034_060_345_660_107_114, -1e-3));
+}
+
+/// The well model refuses a zero or non-finite rate target itself, so a well built without the
+/// configuration boundary cannot reach the BHP bracket with no direction.
+#[test]
+fn comp_well_a_zero_rate_target_is_refused_by_the_well_model() {
+    let spec = spec_with_surface();
+    let c = one(cell(200.0, &[0.2, 0.5]));
+    for control in [
+        WellControl::MolarRate {
+            target_mol_per_day: 0.0,
+            bhp_limit_bar: 150.0,
+        },
+        WellControl::MolarRate {
+            target_mol_per_day: f64::NAN,
+            bhp_limit_bar: 150.0,
+        },
+        WellControl::SurfaceRate {
+            target_m3_per_day: -0.0,
+            phase: SurfacePhase::Liquid,
+            bhp_limit_bar: 150.0,
+        },
+    ] {
+        let well = CompositionalWell::single("P1", 0, WELL_INDEX, control.clone());
+        let refused = |result: Result<WellResult, WellError>| {
+            assert!(
+                matches!(result, Err(WellError::InvalidRateTarget { ref well, .. }) if well == "P1"),
+                "{control:?}: {result:?}"
+            );
+        };
+        refused(evaluate_well_control(&spec, &relperm(), &well, &c, 180.0).map(|e| e.result));
+        refused(well_source(&spec, &relperm(), &well, &c));
+    }
+}
+
+/// Hysteresis on a target below one mol/day, through the control evaluation: the same 3% and 10%
+/// cases as the test below, on a well index scaled so the limit delivers half a mol/day.
+#[test]
+fn comp_well_small_rate_limit_switches_with_hysteresis() {
+    let spec = pinned::ternary().unwrap();
+    let c = one(cell(200.0, &[0.2, 0.5]));
+    let full = well_source_at_bhp(&spec, &relperm(), &producer(150.0), &c, 150.0).unwrap();
+    let well_index = WELL_INDEX * 0.5 / full.total_moles_per_day().abs();
+    let small = |target_mol_per_day: f64| {
+        CompositionalWell::single(
+            "P1",
+            0,
+            well_index,
+            WellControl::MolarRate {
+                target_mol_per_day,
+                bhp_limit_bar: 150.0,
+            },
+        )
+    };
+    let capacity = well_source_at_bhp(&spec, &relperm(), &small(-1.0), &c, 150.0)
+        .unwrap()
+        .total_moles_per_day();
+    assert!((capacity + 0.5).abs() < 1e-9, "capacity {capacity}");
+
+    let inside =
+        evaluate_well_control(&spec, &relperm(), &small(capacity / 1.03), &c, 180.0).unwrap();
+    assert!(inside.result.on_bhp_limit);
+    assert!(inside.constraint.is_none());
+
+    let outside =
+        evaluate_well_control(&spec, &relperm(), &small(capacity / 1.10), &c, 180.0).unwrap();
+    assert!(!outside.result.on_bhp_limit);
+    assert!(outside.constraint.is_some());
 }
 
 /// Control selection uses the black-oil rule: a target within 5% of what the limit can deliver is
