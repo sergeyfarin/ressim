@@ -182,8 +182,10 @@ impl CompositionalCellState {
     /// An absent dependent component cannot be represented more precisely than that: when the
     /// other components sum to one, a Newton update that is analytically zero for it still rounds
     /// each large independent coordinate by up to half an ulp, and the sum can land one ulp above
-    /// one. The stored independent coordinates are never changed; only this derived value reads the
-    /// band as zero. Anything further below zero is returned as computed, and `validate`
+    /// one. An accepted state's independent coordinates are never changed; only this derived value
+    /// reads the band as zero. The Newton update starts each trial from the composition the cell
+    /// reads as (#174, [`Self::anchor_dependent`]), so the rounding does not accumulate from one
+    /// step to the next. Anything further below zero is returned as computed, and `validate`
     /// rejects it.
     ///
     /// The band applies only when it is finite. Finite coordinates whose sum overflows give
@@ -199,8 +201,40 @@ impl CompositionalCellState {
         }
     }
 
+    /// `1 - sum(z_0..z_(N-2))` as computed, when it lies within the roundoff band of zero and is
+    /// the rounding the stored coordinates carry rather than a composition (#174); `None`
+    /// otherwise. Below zero it reads as an absent component. Above zero it is
+    /// smaller than the roundoff of forming a sum of two or more coordinates, so `1 - sum` cannot
+    /// resolve it. With one independent coordinate there is no sum: `1 - z` is exact for every
+    /// `z >= 1/2`, and a step that is zero for the dependent leaves `z` unchanged, so a positive
+    /// value is the composition, however small, and is `None`.
+    pub(super) fn dependent_roundoff(&self) -> Option<f64> {
+        let raw = self.raw_dependent_z();
+        let band = self.dependent_roundoff_band();
+        let resolved = raw > 0.0 && self.independent_z.len() == 1;
+        (band.is_finite() && raw.abs() <= band && !resolved).then_some(raw)
+    }
+
+    /// Move the dependent coordinate's roundoff `deficit` (a [`Self::dependent_roundoff`] value)
+    /// into the largest independent coordinate, the first on a tie, so the independent coordinates
+    /// sum to one as nearly as one rounding allows (#174). The largest coordinate is at least
+    /// `sum / (N-1)`, and `deficit` is at most `(N-1) eps sum`, so it changes by a few ulps and
+    /// never changes sign. Only a trial calls this, through the Newton update.
+    pub(super) fn anchor_dependent(&mut self, deficit: f64) {
+        let largest = (0..self.independent_z.len()).reduce(|best, k| {
+            if self.independent_z[k] > self.independent_z[best] {
+                k
+            } else {
+                best
+            }
+        });
+        if let Some(k) = largest {
+            self.independent_z[k] += deficit;
+        }
+    }
+
     /// `1 - sum(z_0..z_(N-2))` as computed, with no roundoff band.
-    fn raw_dependent_z(&self) -> f64 {
+    pub(super) fn raw_dependent_z(&self) -> f64 {
         1.0 - self.independent_z.iter().sum::<f64>()
     }
 
