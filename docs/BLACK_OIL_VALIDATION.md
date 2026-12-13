@@ -907,7 +907,7 @@ refines.
 
 ### Bands and rules
 
-These are #216's **proposed** bands, which await the owner's decision:
+These are #216's proposed bands, **approved by the owner on 2026-12-13**:
 - closure within 1e-6 of initial oil in place, for oil and for water;
 - switch time inside the accepted step that holds the oracle's, and the reported control equal
   to the oracle's on every accepted step that does not hold the switch;
@@ -1205,7 +1205,7 @@ interval whose oracle rate is ~0 is *unscored*, and its absolute error is given 
      | overdeliver | IMPES | -1.26e-09 / +1.2e-09 at 0.07212 d | +1.42e-08 / -1.4e-07 at 0.001097 d | +7.30e-08 / -1.5e-07 at 0.001622 d | +3.21e-08 / -1.4e-07 at 0.0007398 d | +2.31e-09 / +2.3e-09 at 5.232e-05 d |
      | overdeliver | FIM | -4.49e-08 / +2.0e-10 at 2 d | -4.49e-08 / +9.9e-11 at 1.5 d | -4.49e-08 / +4.9e-11 at 0.5 d | -1.22e-08 / +2.5e-11 at 0.75 d | -3.00e-09 / +1.2e-11 at 0.125 d |
 
-   - For `early` at L0–L2 the closure is 1.3e-6 of oil in place, just over the proposed band
+   - For `early` at L0–L2 the closure is 1.3e-6 of oil in place, just over the closure band
      (see *Bands met by level*). At L4 it is 3.6e-8, and with report steps of 0.004 d or less
      it falls to 1e-10.
    - Recorded, not filed: it is the solver's declared tolerance.

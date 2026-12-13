@@ -6,7 +6,7 @@ same runs through ressim-py, `run_native.py`; native solver work comes from ther
 (`oracle.py`) is integrated at every time the engine accepted, so substep-level diagnostics are
 made at the engine's own times.
 
-The bands are #216's proposed bands (BANDS). The issue left three things open; they are settled
+The bands are #216's proposed bands (BANDS), approved by the owner on 2026-12-13. The issue left three things open; they are settled
 here, in code, so the result cannot choose them:
 
 * "Achieved rate" is the interval-average surface oil rate over each report interval (cumulative
@@ -59,7 +59,7 @@ here, in code, so the result cannot choose them:
   needs; its end-of-step rate is reconstructed from the reported (p, Sw) and control by the
   oracle's laws. A first version compared the transported rate.
 * Cumulative water is judged against the oracle with the cumulative-oil band; #216 lists it as an
-  observable but its proposed bands name oil only, so this is an extension, disclosed.
+  observable but its bands name oil only, so this is an extension, disclosed.
 
     python3 tools/blackoil_control_switch/judge.py [--markdown out.md]
 """
