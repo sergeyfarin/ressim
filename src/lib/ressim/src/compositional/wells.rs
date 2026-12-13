@@ -469,26 +469,40 @@ pub struct WellEvaluation {
 /// between, so the midpoint is the least arbitrary guess that needs no history. A rejected
 /// timestep therefore starts from the same place as a fresh one, which is what keeps a retry
 /// reproducible.
+///
+/// The midpoint uses the *mean* connection pressure, so for a multi-completion well it can lie
+/// above a deeper completion's `p_cell - head`, where that completion cross-flows. Every guess is
+/// therefore put on the flowing side of every completion by the same bound a Newton step gets
+/// ([`super::newton::admissible_rate_bhp`]); one that already flows is unchanged. Without it a
+/// feasible target failed every retry, because a retry starts from the same guess (PR #214
+/// review).
 pub fn initial_bhp_guesses(
     wells: &[CompositionalWell],
     cells: &[CompositionalCellState],
 ) -> Vec<f64> {
     wells
         .iter()
-        .map(|well| match &well.control {
-            WellControl::Bhp { target_bar } => *target_bar,
-            WellControl::MolarRate {
-                target_mol_per_day,
-                bhp_limit_bar,
-            } => rate_initial_bhp(well, cells, *target_mol_per_day, *bhp_limit_bar),
-            WellControl::SurfaceRate {
-                target_m3_per_day,
-                bhp_limit_bar,
-                ..
-            } => rate_initial_bhp(well, cells, *target_m3_per_day, *bhp_limit_bar),
-            WellControl::ShutIn => 0.0,
+        .map(|well| {
+            let guess = control_bhp_guess(well, cells);
+            super::newton::admissible_rate_bhp(well, cells, guess, guess)
         })
         .collect()
+}
+
+fn control_bhp_guess(well: &CompositionalWell, cells: &[CompositionalCellState]) -> f64 {
+    match &well.control {
+        WellControl::Bhp { target_bar } => *target_bar,
+        WellControl::MolarRate {
+            target_mol_per_day,
+            bhp_limit_bar,
+        } => rate_initial_bhp(well, cells, *target_mol_per_day, *bhp_limit_bar),
+        WellControl::SurfaceRate {
+            target_m3_per_day,
+            bhp_limit_bar,
+            ..
+        } => rate_initial_bhp(well, cells, *target_m3_per_day, *bhp_limit_bar),
+        WellControl::ShutIn => 0.0,
+    }
 }
 
 fn rate_initial_bhp(

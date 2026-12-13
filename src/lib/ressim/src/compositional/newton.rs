@@ -414,17 +414,11 @@ fn starting_well_bhp(
     {
         for ((guess, well), last) in guesses.iter_mut().zip(problem.wells).zip(accepted) {
             if well.control.is_rate() && last.is_finite() && *last > 0.0 {
-                *guess = *last;
+                // The cells may have moved since it was accepted: keep it on the flowing side, as
+                // the control's own guess is.
+                *guess = admissible_rate_bhp(well, state.cells(), *last, *last);
             }
         }
-    }
-    // Start on the flowing side of every completion, with the same bound a Newton step gets. The
-    // control's guess sits between the limit and the *mean* connection pressure, which for a
-    // multi-completion well can be above a deeper completion's `p_cell - head`: that completion
-    // then cross-flows on the first assembly, and every retry fails the same way because a retry
-    // starts from the same guess (PR #214 review). A guess that already flows is unchanged.
-    for (guess, well) in guesses.iter_mut().zip(problem.wells) {
-        *guess = admissible_rate_bhp(well, state.cells(), *guess, *guess);
     }
     guesses
 }
