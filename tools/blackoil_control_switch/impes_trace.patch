@@ -1,0 +1,77 @@
+diff --git a/src/lib/ressim/src/impes/pressure.rs b/src/lib/ressim/src/impes/pressure.rs
+index 05d895b6..3cab26b4 100644
+--- a/src/lib/ressim/src/impes/pressure.rs
++++ b/src/lib/ressim/src/impes/pressure.rs
+@@ -484,6 +484,17 @@ impl ReservoirSimulator {
+                 }
+                 None => well_rate_totals.push((key, q_old, q_new)),
+             }
++            if std::env::var("PROBE216").is_ok() {
++                let fmt = |c: Option<ResolvedWellControl>| match c {
++                    Some(c) => format!("bhp_limited={} flowing_bhp={:?}", c.bhp_limited, c.flowing_bhp),
++                    None => "none".to_string(),
++                };
++                eprintln!(
++                    "PROBE216 control start[{}] q_old={q_old:.12e} trial[{}] q_new={q_new:.12e}",
++                    fmt(old_control),
++                    fmt(new_control)
++                );
++            }
+             if !Self::well_control_mode_matches(old_control, new_control) {
+                 crossed_control_mode = true;
+             }
+@@ -507,6 +518,19 @@ impl ReservoirSimulator {
+         let stable_dt_factor = change_factor
+             .min(control_transition_factor)
+             .clamp(0.01, 1.0);
++        if std::env::var("PROBE216").is_ok() {
++            let vp = self.pore_volume_m3(0);
++            let sw_after = self.sat_water[0] + deltas.water_m3[0] / vp;
++            eprintln!(
++                "PROBE216 transport oil_sc={:.12e} water_sc={:.12e} water_m3={:.12e} sw_start={:.12} sw_after={:.12} (bounds [{}, {}])",
++                deltas.oil_sc[0], deltas.water_sc[0], deltas.water_m3[0], self.sat_water[0], sw_after,
++                self.scal.s_wc, 1.0 - self.scal.s_or
++            );
++            eprintln!(
++                "PROBE216 factors dt={dt_days:.17e} sat={sat_factor:.6} thr={well_throughput_factor:.6} rs={rs_factor:.6} p={pressure_factor:.6} rate={rate_factor:.6} (rel_change={max_well_rate_rel_change:.3e}) crossed_control={crossed_control_mode} linear_conv={linear_converged} volume_conv={volume_balance_converged} p_new={:.12}",
++                p_new[0]
++            );
++        }
+         PressureStep {
+             p_new,
+             deltas,
+diff --git a/src/lib/ressim/src/impes/timestep.rs b/src/lib/ressim/src/impes/timestep.rs
+index 5c6f3905..a943d823 100644
+--- a/src/lib/ressim/src/impes/timestep.rs
++++ b/src/lib/ressim/src/impes/timestep.rs
+@@ -43,6 +43,13 @@ pub(crate) fn step_internal(sim: &mut ReservoirSimulator, target_dt_days: f64) {
+                 .min(solver_retry_factor)
+                 .min(physics_retry_factor);
+ 
++            if std::env::var("PROBE216").is_ok() {
++                eprintln!(
++                    "PROBE216 trial t0={:.17e} dt={trial_dt:.17e} stable={stable_dt_factor} change={change_factor} solver_conv={solver_converged} physical={pressure_physical} -> {}",
++                    sim.time_days + time_stepped,
++                    if retry_factor >= 1.0 { "ACCEPT" } else { "REJECT" }
++                );
++            }
+             if retry_factor >= 1.0 {
+                 actual_dt = trial_dt;
+                 accepted = step;
+diff --git a/src/lib/ressim/src/tests/physics/wells_sources.rs b/src/lib/ressim/src/tests/physics/wells_sources.rs
+index 8f3f2a85..544fe306 100644
+--- a/src/lib/ressim/src/tests/physics/wells_sources.rs
++++ b/src/lib/ressim/src/tests/physics/wells_sources.rs
+@@ -203,3 +203,12 @@ fn physics_wells_sources_zero_rate_producer_produces_nothing_on_both_solvers() {
+         );
+     }
+ }
++
++#[test]
++#[ignore]
++fn probe216_impes_switch_trace() {
++    let q: f64 = std::env::var("PROBE216_Q").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
++    let mut sim = one_cell_rate_producer(false, q);
++    sim.step(1.0);
++    eprintln!("PROBE216 end t={} p={} warning={}", sim.get_time(), sim.pressure[0], sim.last_solver_warning);
++}
