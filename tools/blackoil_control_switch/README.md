@@ -12,8 +12,8 @@ timestep levels, against an independent ODE oracle. Results and verdicts:
 | `run_worker.mjs` | Runs every ladder entry through the production `sim.worker.ts` and the shipped wasm bundle, and records the worker's setter calls. |
 | `run_native.py` | Replays those calls through `ressim-py`, records FIM solver work, and fails unless native equals the worker bit for bit. |
 | `judge.py` | Compares every accepted substep with the oracle, applies #216's bands, refinement and sensitivity rules, and writes the evidence tables. Carries a checked copy of `richardson()` from `tools/opm_flow/grid_refinement_referee.py`. |
-| `check_judge.py` | Tampers with copies of recorded runs (control flipped, rate history or terminal message removed, worker error, flowing BHP missing) and fails unless the judge returns contradicted or inconclusive. |
-| `impes_trace.patch` | Diagnostic only, never committed to the engine: prints every IMPES trial's step factors, start and trial control, transported masses and saturation bounds, plus an ignored driver test. |
+| `check_judge.py` | Tampers with copies of recorded runs and fails unless the judge returns contradicted or inconclusive. The tampers: control flipped; rate history, a scheduled report, the terminal message or the flowing BHP removed; a worker error; production at a zero target. |
+| `impes_trace.patch` | Diagnostic only, never committed to the engine. For every IMPES trial it prints the control the transport used, the controls the crossing check re-resolves at the start and trial pressures, each volume-balance iteration's pressure-equation, volume and well-rate residuals, every step factor with the one that set the retry size, the transported masses and the saturation bounds. It also adds an ignored driver test. |
 
 From the repository root:
 

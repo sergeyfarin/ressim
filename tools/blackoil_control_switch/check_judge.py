@@ -41,6 +41,35 @@ def no_terminal_message(runs):
     runs[4]["terminal"] = []
 
 
+def one_report_missing_at_l4(runs):
+    """Drop one of the 32 reports of the finest run (the review's probe)."""
+    states = runs[4]["states"]
+    drop = next(i for i, s in enumerate(states) if s["stepIndex"] == 7)
+    # Keep the rate history continuous: move the dropped report's substeps onto the next one.
+    states[drop + 1]["rateHistoryDelta"] = states[drop]["rateHistoryDelta"] + states[drop + 1]["rateHistoryDelta"]
+    del states[drop]
+
+
+def no_flowing_bhp_at_l4(runs):
+    """A never-switching run without any flowing BHP (the review's probe)."""
+    for s in runs[4]["states"]:
+        s["producerFlowingBhp"] = None
+
+
+def zero_target_produces(runs):
+    """A constant 1.19e-7 Sm3/day of oil at a zero target (the review's probe)."""
+    for r in runs:
+        for s in r["states"]:
+            for h in s["rateHistoryDelta"]:
+                h["total_production_oil"] += 1.19e-7
+
+
+def zero_target_produces_at_l0(runs):
+    """The same production at L0 only: outside the refinement levels and the finest bands, so
+    only the explicit zero-rate check can see it."""
+    zero_target_produces(runs[:1])
+
+
 def no_flowing_bhp_after_switch(runs):
     for r in runs:
         for s in r["states"]:
@@ -54,6 +83,10 @@ CASES = (
     ("stay", 0.0037, "no rate history at L2", no_history_at_one_level, "inconclusive"),
     ("stay", 0.0037, "no terminal message at L4", no_terminal_message, "inconclusive"),
     ("q209", 1.0, "no flowing BHP after the switch", no_flowing_bhp_after_switch, "inconclusive"),
+    ("stay", 0.0037, "one of 32 reports missing at L4", one_report_missing_at_l4, "inconclusive"),
+    ("stay", 0.0037, "no flowing BHP at L4", no_flowing_bhp_at_l4, "inconclusive"),
+    ("zero", 0.0, "1.19e-7 Sm³/day of oil at a zero target", zero_target_produces, "contradicted"),
+    ("zero", 0.0, "the same at L0 only", zero_target_produces_at_l0, "contradicted"),
 )
 
 

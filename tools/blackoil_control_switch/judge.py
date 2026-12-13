@@ -32,14 +32,21 @@ here, in code, so the result cannot choose them:
   instead (contract to <= 0.8 x or sit below the closure band); that is kept as a diagnostic
   column only, because it is not the criterion #216 specified.
 * Sensitivity is #216's rule: a change between neighbouring targets is resolved when it exceeds
-  twice the larger Richardson error estimate, |fine - extrapolated|, from the finest pair. When
-  the referee finds no observed order (the sequence does not contract monotonically) there is no
-  estimate and the pair is "not estimable".
+  twice the larger Richardson error estimate, |fine - extrapolated|, from the finest pair. Only a
+  sequence the referee passes has an estimate. A non-monotone or diverging one is "not
+  estimable"; a first version extrapolated diverging sequences too (review of #220).
 * A verdict needs its evidence. A worker `error` or `stopped` message contradicts; a run that does
-  not reach the horizon contradicts (#216); a missing terminal message, a report without its rate
-  history, or a missing flowing BHP after the switch makes the row inconclusive and names what is
-  missing. Control is checked both ways: every accepted step that ends before the oracle's switch
-  must report rate control and every step that starts after it must report BHP control.
+  not reach the horizon contradicts (#216). Any of the following makes the row inconclusive and
+  names what is missing: no terminal message; a report missing from the requested schedule
+  (one per step, at k x dt); a report without its rate history; a report without a flowing BHP.
+  Control is checked both ways: every accepted step that ends before the oracle's switch must
+  report rate control, and every step that starts after it must report BHP control.
+* A zero target must produce nothing: every substep's surface oil, surface water and reservoir
+  liquid rate within ZERO_RATE_ABS (1e-12 m3/day, the Rust regression's bound). The relative
+  bands cannot see production when the oracle's is zero.
+* An interval-average rate whose oracle value is below RATE_FLOOR x target (after a switch) is
+  unscored: a relative error is meaningless there. Its absolute error is published instead and
+  the cumulative bands cover it. The tables say "unscored"; a first version printed 0.
 * Cumulative water is judged against the oracle with the cumulative-oil band; #216 lists it as an
   observable but its proposed bands name oil only, so this is an extension, disclosed.
 
@@ -118,7 +125,8 @@ BANDS = {
     "cum_rel": 1e-3,               # cumulative surface oil and water at report times, finest level
 }
 TARGET_REL = 1e-6          # reservoir liquid rate against the target while on rate control
-RATE_FLOOR = 1e-6          # fraction of the target below which an interval rate is judged by cum
+RATE_FLOOR = 1e-6          # fraction of the target below which an interval rate is unscored (relative)
+ZERO_RATE_ABS = 1e-12      # m3/day: a zero target's rates, the Rust regression's bound
 P_ERROR_FLOOR_BAR = 1e-4   # diagnostic only: oracle-error contraction floor for pressure
 ROUNDOFF_REL = 1e-9        # all three levels within this of the oracle (of 300 bar, or of N_0): converged
 ORACLE_H = 1e-4            # oracle RK4 step, days
@@ -143,7 +151,7 @@ def engine_series(states, missing: list[str]):
             cum_o += q_o * dt
             cum_w += q_w * dt
             out.append({
-                "t": h["time"], "t_prev": t_prev, "dt": dt, "q_o": q_o,
+                "t": h["time"], "t_prev": t_prev, "dt": dt, "q_o": q_o, "q_w": q_w,
                 "q_res": h["total_production_liquid_reservoir"], "cum_o": cum_o, "cum_w": cum_w,
                 "p": h["avg_reservoir_pressure"], "sw": h["avg_water_saturation"],
                 "bhp_limited": h["producer_bhp_limited_fraction"] > 0,
@@ -192,14 +200,28 @@ def judge_level(cell: Cell, run: dict, native: dict, q: float, t_s_horizon: floa
         missing.append("terminal message")
     if not series:
         missing.append("rate history")
+    # The worker must post one report per requested step, at k x dt. A stalled run reports the
+    # same time repeatedly and is contradicted by its achieved time; it is not checked here.
+    reached = achieved >= run["requestedDays"] - 1e-9
+    if reached:
+        by_index = {s["stepIndex"]: s for s in stepped}
+        for k in range(run["steps"]):
+            want_t = (k + 1) * run["deltaTDays"]
+            s = by_index.get(k)
+            if s is None:
+                missing.append(f"report {k} (t={want_t:.6g} d)")
+            elif abs(s["time"] - want_t) > 1e-9 * max(1.0, want_t):
+                missing.append(f"report {k} at t={s['time']:.12g} d, expected {want_t:.6g} d")
 
     closure, target_err, inst_rate_on_rate, worst_p = 0.0, 0.0, 0.0, 0.0
+    max_abs_rate = 0.0  # largest |surface oil|, |surface water| or |reservoir liquid| rate
     control_bad = []
     for e, o in zip(series, oracle["points"]):
         n_o = (1.0 - e["sw"]) * cell.pv(e["p"]) / cell.b_o(e["p"])
         n_w = e["sw"] * cell.pv(e["p"]) / cell.b_w(e["p"])
         closure = max(closure, abs(n_o - (n0[0] - e["cum_o"])) / n0[0], abs(n_w - (n0[1] - e["cum_w"])) / n0[1])
         worst_p = max(worst_p, abs(e["p"] - o["p"]))
+        max_abs_rate = max(max_abs_rate, abs(e["q_o"]), abs(e["q_w"]), abs(e["q_res"]))
         want = expected_control(e["t_prev"], e["t"], t_s)
         got = "bhp" if e["bhp_limited"] else "rate"
         if want is not None and got != want:
@@ -225,7 +247,7 @@ def judge_level(cell: Cell, run: dict, native: dict, q: float, t_s_horizon: floa
             missing.append(f"rate history for the report at t={s['time']:.6g} d")
             continue
         e, o = pair
-        if t_s is not None and s["time"] > t_s and s.get("producerFlowingBhp") is None:
+        if s.get("producerFlowingBhp") is None:
             missing.append(f"flowing BHP at t={s['time']:.6g} d")
         dt = s["time"] - prev[0]
         reports[f"{s['time']:g}"] = {
@@ -243,7 +265,7 @@ def judge_level(cell: Cell, run: dict, native: dict, q: float, t_s_horizon: floa
     return {
         "id": run["id"], "level": run["id"].rsplit("-", 1)[1], "dt_report": run["deltaTDays"],
         "achieved": achieved, "requested": run["requestedDays"],
-        "reached": achieved >= run["requestedDays"] - 1e-9,
+        "reached": reached, "max_abs_rate": max_abs_rate,
         "terminal": terminal, "terminal_failure": terminal_failure, "missing": missing,
         "warnings": sorted({s["solverWarning"] for s in stepped if s["solverWarning"]}),
         "substeps": len(series), "first_step": series[0]["dt"] if series else None,
@@ -262,7 +284,8 @@ def rel(a: float, b: float) -> float:
 
 def report_errors(level: dict, q: float, bhp_min: float, window=None) -> dict:
     """Worst report-time errors against the oracle; `window(report)` selects reports."""
-    out = {"cum_rel": 0.0, "cum_w_rel": 0.0, "rate_rel": 0.0, "inst_rate": 0.0, "bhp": 0.0, "p": 0.0}
+    out = {"cum_rel": 0.0, "cum_w_rel": 0.0, "rate_rel": 0.0, "inst_rate": 0.0, "bhp": 0.0, "p": 0.0,
+           "rate_scored": 0, "rate_unscored": 0, "rate_unscored_abs": 0.0}
     for r in level["reports"].values():
         if window is not None and not window(r):
             continue
@@ -272,7 +295,13 @@ def report_errors(level: dict, q: float, bhp_min: float, window=None) -> dict:
         if r["cum_w_oracle"] > 0:
             out["cum_w_rel"] = max(out["cum_w_rel"], rel(r["cum_w"], r["cum_w_oracle"]))
         if r["avg_rate_oracle"] > RATE_FLOOR * max(q, 1e-12):
+            out["rate_scored"] += 1
             out["rate_rel"] = max(out["rate_rel"], rel(r["avg_rate"], r["avg_rate_oracle"]))
+        else:
+            # The oracle's interval rate is ~0 (after a switch, or a zero target): a relative
+            # error is meaningless, so the comparison is unscored and its absolute error published.
+            out["rate_unscored"] += 1
+            out["rate_unscored_abs"] = max(out["rate_unscored_abs"], abs(r["avg_rate"] - r["avg_rate_oracle"]))
         # Instantaneous end-of-step rate: relative to the target (the exact rate decays to zero
         # after a switch, so a relative error there is meaningless); absolute for a zero target.
         out["inst_rate"] = max(out["inst_rate"], abs(r["inst_rate"] - r["inst_rate_oracle"]) / (q if q > 0 else 1.0))
@@ -287,6 +316,10 @@ def level_band_failures(level: dict, q: float, bhp_min: float) -> list[str]:
     bad = []
     if not level["reached"]:
         bad.append("horizon")
+    if level["missing"]:
+        bad.append("evidence")
+    if q == 0 and level["max_abs_rate"] > ZERO_RATE_ABS:
+        bad.append("zero rate")
     if level["closure"] > BANDS["closure_rel"]:
         bad.append("closure")
     if level["control_bad"] or (level["switch"] and not level["switch"].get("within_step", True)):
@@ -347,6 +380,12 @@ def verdict(q: float, levels: list[dict], scales: dict, bhp_min: float) -> tuple
     if missing:
         return "inconclusive", ["missing " + "; ".join(missing[:4])], detail
     reasons = []
+    if q == 0:
+        producing = [lv for lv in levels if lv["max_abs_rate"] > ZERO_RATE_ABS]
+        if producing:
+            worst = max(producing, key=lambda lv: lv["max_abs_rate"])
+            reasons.append(f"zero target produces {worst['max_abs_rate']:.2e} m³/day at {worst['level']} "
+                           f"(> {ZERO_RATE_ABS:g})")
     if finest["closure"] > BANDS["closure_rel"]:
         reasons.append(f"closure {finest['closure']:.2e} > {BANDS['closure_rel']:g}")
     if finest["target_err"] > TARGET_REL:
@@ -402,11 +441,14 @@ def first_report_cum_errors(levels: list[dict]) -> str:
 
 def richardson_error(levels: list[dict], value) -> float | None:
     """|fine - extrapolated| over the three finest levels, or None when not estimable."""
+    # (None also when any level lacks the value.)
     vals = [value(lv) for lv in levels[-3:]]
     if any(v is None for v in vals):
         return None
     res = richardson(vals, 2.0)
-    if res["extrapolated"] is None:
+    # Only a sequence the referee passes (monotone, contracting) has an error estimate: a
+    # diverging one extrapolates away from the data, even to before the run starts.
+    if not res["passes"] or res["extrapolated"] is None:
         return None
     return abs(vals[2] - res["extrapolated"])
 
@@ -453,6 +495,16 @@ def sensitivity(ladder: dict, results: dict) -> str:
     return "\n".join(lines)
 
 
+def fmt_rate(e: dict) -> str:
+    """Interval-average rate error: relative where scored; unscored intervals give an absolute error."""
+    scored = f"{e['rate_rel']:.1e}" if e["rate_scored"] else "unscored"
+    if e["rate_unscored"] and e["rate_scored"]:
+        scored += f" (+{e['rate_unscored']} unscored, abs {e['rate_unscored_abs']:.1e} Sm³/d)"
+    elif e["rate_unscored"]:
+        scored += f" (abs {e['rate_unscored_abs']:.1e} Sm³/d)"
+    return scored
+
+
 def range_table(results: dict, cell: Cell) -> str:
     """Where each band holds, by level, split at the report interval that holds the switch."""
     lines = ["| Target | Solver | Window | " + " | ".join(f"L{k} ({dt:g} d)" for k, dt in enumerate((1, 0.5, 0.25, 0.125, 0.0625)))
@@ -468,7 +520,7 @@ def range_table(results: dict, cell: Cell) -> str:
             cells = []
             for lv in levels:
                 e = report_errors(lv, q, cell.bhp_min, window)
-                cells.append(f"{e['cum_rel']:.1e} / {e['cum_w_rel']:.1e} / {e['rate_rel']:.1e}")
+                cells.append(f"{e['cum_rel']:.1e} / {e['cum_w_rel']:.1e} / {fmt_rate(e)}")
             lines.append(f"| {res['target']['key']} | {key.split('-')[1].upper()} | {name} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
@@ -518,7 +570,7 @@ def main() -> int:
                 f"{('%.6g' % t_s) if t_s is not None else '—'} | "
                 f"{('%.6g (step from %.6g)' % (sw['t'], sw['step_start'])) if sw else '—'} | {control} | "
                 f"{f['closure']:.1e} | "
-                f"{e['cum_rel']:.1e} / {e['cum_w_rel']:.1e} / {e['rate_rel']:.1e} / {e['inst_rate']:.1e} | "
+                f"{e['cum_rel']:.1e} / {e['cum_w_rel']:.1e} / {fmt_rate(e)} / {e['inst_rate']:.1e} | "
                 f"{refinement_summary(detail['refinement'])} | {by_level} | "
                 f"{e['bhp']:.0e} | {work} | **{v}**{(': ' + '; '.join(reasons)) if reasons else ''} |"
             )
