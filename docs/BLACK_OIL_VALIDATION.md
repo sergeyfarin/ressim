@@ -868,7 +868,19 @@ and the BHP period uses the connection law at the limit. Two independent checks:
 
 - Its productivity index at t = 0, WI·λ_t = 1.23370732598, matches the engine's reported
   `productivity_index`, 1.2337073259832427, to 12 digits.
-- Its own error, h against h/2 at h = 1e-4 d, is at most 1.1e-10 on any observable.
+- Its own error, h against h/2, is measured by `judge.py` on every run at that run's accepted
+  times. A row whose oracle error exceeds 0.1 of a band it judges is inconclusive. Generated at
+  `1473caa4`:
+
+  > Oracle self-error, RK4 h = 0.0001 d against h/2, at every run's accepted times: pressure 1.4e-06 bar (overdeliver-impes-L3); cumulative 3.8e-07 rel (overdeliver-impes-L3); end-of-step oil rate 7.0e-08 of target (overdeliver-impes-L3); interval-average rate 6.2e-11 rel (mid-fim-L4); switch time 1.6e-12 d (mid-fim-L1). Judged against 0.1 x each band.
+
+  The largest errors are in `overdeliver`'s IMPES runs, where the cell is on BHP from t = 0 and
+  the transient's 1.2e-3 d time constant is only 12 RK4 steps of 1e-4 d. Pressure and the
+  end-of-step rate carry no band. Each banded error is at least 600 times below its band: 2,600
+  for cumulatives, and 640 for the switch time against the 1e-9 d control-window allowance. An earlier version quoted 1.1e-10 on any observable. That was
+  measured at the scheduled report times only; the review found 3.8e-8 bar at an accepted IMPES
+  time near 0.0052 d. The step remainders, and so the error, depend on which times the oracle
+  is asked for.
 
 The oracle is integrated at every time the engine accepted, so comparisons are made at the
 engine's own substeps.
@@ -912,7 +924,12 @@ Refinement and sensitivity follow #216's text:
 - **Evidence and terminal status**: a run that does not reach 2 d, or that ends with a worker
   `error` or `stopped` message, is contradicted. Any of the following makes the row
   inconclusive: a missing terminal message; a report missing from the requested schedule (one
-  per step, at k × dt); a report without its rate history; a report without a flowing BHP.
+  per step, at k × dt); a report without its rate history; a report without a flowing BHP; an
+  oracle whose own error is above 0.1 of a band it judges.
+- **Native parity of the judged records.** `judge.py` checks that the native replay equals the
+  production worker's record, bit for bit, on the two files it reads, and refuses to write any
+  table otherwise. `run_native.py` writes `native.json` even when it finds a difference, and the
+  FIM work counters come from that file.
 - **A zero target must produce nothing**: every substep's surface oil, surface water and
   reservoir liquid rate within 1e-12 m³/day, the bound of the Rust regression. The relative
   bands cannot see production when the oracle's is zero.
@@ -926,6 +943,15 @@ Refinement and sensitivity follow #216's text:
   instantaneous rate by order one. That is the method's first-order error, the one the C12
   forensics retracted a "1.29× connection-rate defect" for. First draft: also banded
   instantaneous rates, and required post-switch rates to fall below 1e-6 of the target.
+- **The instantaneous rate is the end-of-step rate on both solvers.** FIM reports it. IMPES
+  reports the rate it transported, split by phase with the mobilities at the *start* of the
+  substep. That is right for cumulative accounting but is not an end-of-step rate. For IMPES the
+  judge reconstructs it from the reported pressure, saturation and control by the oracle's
+  laws. Applied to FIM's records, the same reconstruction agrees with FIM's reported rate within
+  1.3e-6 of the rate on rate control. A first version compared IMPES's transported rate: 9.6e-6
+  of the target for `stay` and 6.5e-5 for `mid` at L4, where the end-of-step error is 1.7e-9 and
+  2.2e-8. For `stay` at day 1 the transported rate is 0.0030272727 Sm³/day and the end-of-step
+  rate 0.0030267022, against the oracle's 0.0030267022.
 - **On rate control, the reservoir liquid rate must equal the target within 1e-6.** First
   draft: 1e-9. That is below the tolerance FIM's Newton meets the well equation to (5e-9 and
   3e-8 were observed), so it judged the nonlinear tolerance rather than the control.
@@ -953,18 +979,27 @@ Refinement and sensitivity follow #216's text:
     for the 1 m³/day switch time, came from such a sequence and extrapolated to before the run
     started.
   - Unscored rate comparisons were printed as 0.
+- **Disclosed after the third review**, fixed in the same way:
+  - The judge trusted `run_native.py`'s exit status, not the records. Deleting a worker substep,
+    removing all native reports of a run, or moving a native pressure by 10 bar left a row
+    *supported*.
+  - The oracle's self-error was quoted at the scheduled report times only (see *Oracle*).
+  - IMPES's instantaneous rate compared a different observable (see above).
+  - Finding 5 below gave the switch step's closure the wrong sign for two targets, and the
+    other steps' closure as about 1e-12 Sm³ when it reaches 7.9e-9 Sm³.
 
 ### Results
 
-Generated by `judge.py` on the `fix/216-judge-followup` branch from the runs at `fd685ec2`. A row's verdict uses all
+Generated by `judge.py` at `1473caa4` from the runs at `fd685ec2`
+(`python3 tools/blackoil_control_switch/judge.py --markdown …`). A row's verdict uses all
 five levels; band values are at L4. *Bands met by level* applies the bands to each level on
 its own, without refinement, so it shows the report spacings where a workflow holds.
 
 | Target (m³/day) | Solver | Oracle cum oil at 2 d (Sm³) | Reached (d), L0 / L1 / L2 / L3 / L4 | Terminal status at L4 | Oracle switch (d) | Engine switch at L4 (d) | Control at L4 | Closure at L4 (rel) | Error at L4: cum oil / cum water / interval rate (rel) / instantaneous rate (of target) | Refinement, L2–L4 (referee 0.8 rule) | Bands met by level | BHP − limit after switch at L4 (bar) | Solver work at L4 | Verdict |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| stay (0.0037) | IMPES | 0.0060534 | 2 / 2 / 2 / 2 / 2 | batchComplete (32 steps) | — | — | matches oracle | 4.1e-09 | 5.9e-06 / 7.9e-06 / 5.9e-06 / 9.6e-06 | 24/24 pass; worst cum oil@2 0.50; oracle-error rule fails 0 | L0✓ L1✓ L2✓ L3✓ L4✓ | 0e+00 | 32 substeps | **supported** |
+| stay (0.0037) | IMPES | 0.0060534 | 2 / 2 / 2 / 2 / 2 | batchComplete (32 steps) | — | — | matches oracle | 4.1e-09 | 5.9e-06 / 7.9e-06 / 5.9e-06 / 1.7e-09 | 24/24 pass; worst cum oil@2 0.50; oracle-error rule fails 0 | L0✓ L1✓ L2✓ L3✓ L4✓ | 0e+00 | 32 substeps | **supported** |
 | stay (0.0037) | FIM | 0.0060534 | 2 / 2 / 2 / 2 / 2 | batchComplete (32 steps) | — | — | matches oracle | 3.2e-12 | 6.2e-06 / 9.3e-06 / 6.5e-06 / 5.2e-07 | 24/24 pass; worst cum water@1.5 0.50; oracle-error rule fails 0 | L0✓ L1✓ L2✓ L3✓ L4✓ | 0e+00 | 32 substeps, 96 Newton, 0 retries | **supported** |
-| mid (0.025) | IMPES | 0.0121052 | 0.590629 / 0.590605 / 0.59069 / 0.590732 / 0.59075 | batchComplete (32 steps); warning: Adaptive timestep collapsed to non-physical dt=0.000000000000608476486 | 0.590834 | — | matches oracle | 9.6e-09 | 4.0e-05 / 5.3e-05 / 4.0e-05 (+1 unscored, abs 0.0e+00 Sm³/d) / 6.5e-05 | 6/6 pass; worst p@0.5 0.63; oracle-error rule fails 0 | L0✗ L1✗ L2✗ L3✗ L4✗ | 0e+00 | 22 substeps | **contradicted**: never reaches 2 d: L0 stopped at 0.590628916856 d, L1 stopped at 0.590605376805 d, L2 stopped at 0.590689960286 d, L3 stopped at 0.590732106037 d, L4 stopped at 0.590750370854 d |
+| mid (0.025) | IMPES | 0.0121052 | 0.590629 / 0.590605 / 0.59069 / 0.590732 / 0.59075 | batchComplete (32 steps); warning: Adaptive timestep collapsed to non-physical dt=0.000000000000608476486 | 0.590834 | — | matches oracle | 9.6e-09 | 4.0e-05 / 5.3e-05 / 4.0e-05 (+1 unscored, abs 0.0e+00 Sm³/d) / 2.2e-08 | 6/6 pass; worst p@0.5 0.63; oracle-error rule fails 0 | L0✗ L1✗ L2✗ L3✗ L4✗ | 0e+00 | 22 substeps | **contradicted**: never reaches 2 d: L0 stopped at 0.590628916856 d, L1 stopped at 0.590605376805 d, L2 stopped at 0.590689960286 d, L3 stopped at 0.590732106037 d, L4 stopped at 0.590750370854 d |
 | mid (0.025) | FIM | 0.0121052 | 2 / 2 / 2 / 2 / 2 | batchComplete (32 steps) | 0.590834 | 0.624375 (step from 0.583125) | matches oracle | 1.2e-07 | 1.5e-04 / 1.6e-04 / 2.0e-03 (+22 unscored, abs 5.4e-05 Sm³/d) / 1.1e-01 | 11/24 pass; worst p@0.75 0.90, not monotone; oracle-error rule fails 0 | L0✓ L1✗ L2✗ L3✓ L4✗ | 1e-09 | 34 substeps, 128 Newton, 1 retries | **contradicted**: interval-average oil rate 1.99e-03 rel; refinement fails the referee at 13 of 24 report values, e.g. p@0.75 (0.90, not monotone), cum oil@0.75 (0.65, not monotone), cum water@0.75 (2.81, not monotone) |
 | early (0.3) | IMPES | 0.0121052 | 0.0480677 / 0.0480666 / 0.0480646 / 0.0480625 / 0.048074 | batchComplete (32 steps); warning: Adaptive timestep collapsed to non-physical dt=0.000000000000557275971 | 0.0481365 | — | matches oracle | 1.0e-08 | 5.9e-05 / 7.8e-05 / unscored (abs 0.0e+00 Sm³/d) / 2.5e-08 | — | L0✗ L1✗ L2✗ L3✗ L4✗ | 0e+00 | 49 substeps | **contradicted**: never reaches 2 d: L0 stopped at 0.0480676590799 d, L1 stopped at 0.0480665861404 d, L2 stopped at 0.0480646384077 d, L3 stopped at 0.0480625121595 d, L4 stopped at 0.0480739770981 d |
 | early (0.3) | FIM | 0.0121052 | 2 / 2 / 2 / 2 / 2 | batchComplete (32 steps) | 0.0481365 | 0.0611903 (step from 0.0432218) | matches oracle | 3.6e-08 | 3.7e-03 / 3.7e-03 / 3.7e-03 (+31 unscored, abs 7.1e-04 Sm³/d) / 1.2e-01 | 15/24 pass; worst cum water@0.25 0.05, not monotone; oracle-error rule fails 0 | L0✗ L1✗ L2✗ L3✓ L4✗ | 1e-10 | 36 substeps, 176 Newton, 3 retries | **contradicted**: interval-average oil rate 3.66e-03 rel; cumulative oil 3.66e-03 rel at a report; cumulative water 3.72e-03 rel at a report; refinement fails the referee at 9 of 24 report values, e.g. p@0.25 (4.98), cum water@0.25 (0.05, not monotone), cum water@0.5 (0.05, not monotone) |
@@ -972,7 +1007,7 @@ its own, without refinement, so it shows the report spacings where a workflow ho
 | q209 (1) | FIM | 0.0121052 | 2 / 2 / 2 / 2 / 2 | batchComplete (32 steps) | 0.0136012 | 0.0625 (step from 0) | matches oracle | 1.1e-07 | 1.9e-02 / 1.9e-02 / 1.9e-02 (+31 unscored, abs 3.6e-03 Sm³/d) / 1.9e-01 | 7/24 pass; worst cum oil@0.25 4.63, not monotone; oracle-error rule fails 0 | L0✓ L1✓ L2✓ L3✓ L4✗ | 2e-09 | 32 substeps, 105 Newton, 0 retries | **contradicted**: interval-average oil rate 1.89e-02 rel; cumulative oil 1.89e-02 rel at a report; cumulative water 1.91e-02 rel at a report; refinement fails the referee at 17 of 24 report values, e.g. p@0.25 (6.30), cum oil@0.25 (4.63, not monotone), cum water@0.25 (10.73) |
 | overdeliver (20) | IMPES | 0.0121052 | 2 / 2 / 2 / 2 / 2 | batchComplete (32 steps) | 0 | 2.61462e-05 (step from 0) | matches oracle | 9.4e-09 | 5.7e-05 / 5.6e-05 / 5.7e-05 (+31 unscored, abs 1.3e-05 Sm³/d) / 3.3e-05 | 16/24 pass; worst cum water@0.25 0.05, not monotone; oracle-error rule fails 0 | L0✓ L1✓ L2✓ L3✓ L4✓ | 0e+00 | 166 substeps | **contradicted**: refinement fails the referee at 8 of 24 report values, e.g. cum water@0.25 (0.05, not monotone), cum water@0.5 (3.39, not monotone), cum water@0.75 (4.72, not monotone) |
 | overdeliver (20) | FIM | 0.0121052 | 2 / 2 / 2 / 2 / 2 | batchComplete (32 steps) | 0 | 0.0625 (step from 0) | matches oracle | 4.2e-10 | 1.9e-02 / 1.9e-02 / 1.9e-02 (+31 unscored, abs 3.6e-03 Sm³/d) / 9.5e-03 | 11/24 pass; worst cum oil@0.5 0.03, not monotone; oracle-error rule fails 0 | L0✓ L1✓ L2✗ L3✗ L4✗ | 3e-11 | 32 substeps, 96 Newton, 0 retries | **contradicted**: interval-average oil rate 1.88e-02 rel; cumulative oil 1.88e-02 rel at a report; cumulative water 1.90e-02 rel at a report; refinement fails the referee at 13 of 24 report values, e.g. cum oil@0.5 (0.03, not monotone), cum oil@0.75 (1.99, not monotone), cum water@0.75 (1.47) |
-| zero (0) | IMPES | 0 | 2 / 2 / 2 / 2 / 2 | batchComplete (32 steps) | — | — | matches oracle | 7.4e-16 | 0.0e+00 / 0.0e+00 / unscored (abs 5.7e-14 Sm³/d) / 5.7e-14 | 24/24 pass; all at roundoff; oracle-error rule fails 0 | L0✓ L1✓ L2✓ L3✓ L4✓ | 0e+00 | 32 substeps | **supported** |
+| zero (0) | IMPES | 0 | 2 / 2 / 2 / 2 / 2 | batchComplete (32 steps) | — | — | matches oracle | 7.4e-16 | 0.0e+00 / 0.0e+00 / unscored (abs 5.7e-14 Sm³/d) / 0.0e+00 | 24/24 pass; all at roundoff; oracle-error rule fails 0 | L0✓ L1✓ L2✓ L3✓ L4✓ | 0e+00 | 32 substeps | **supported** |
 | zero (0) | FIM | 0 | 2 / 2 / 2 / 2 / 2 | batchComplete (32 steps) | — | — | matches oracle | 0.0e+00 | 0.0e+00 / 0.0e+00 / unscored (abs 0.0e+00 Sm³/d) / 0.0e+00 | 24/24 pass; all at roundoff; oracle-error rule fails 0 | L0✓ L1✓ L2✓ L3✓ L4✓ | 0e+00 | 32 substeps, 96 Newton, 0 retries | **supported** |
 
 Can the study tell neighbouring targets apart? Every target that switches ends at the same
@@ -1144,17 +1179,41 @@ interval whose oracle rate is ~0 is *unscored*, and its absolute error is given 
      oracle's 0.5908 d is 0.034 d. The pair is still resolved: the 0.54 d change is far larger
      than either.
 5. **FIM's switch step is accepted at its material-balance tolerance.**
-   - The step that crosses the switch books 1.7e-6 to 1.9e-5 Sm³ more oil than the cell lost.
-     This is the converged Newton residual (`material_balance_tolerance` 1e-5); every other
-     step closes to about 1e-12.
-   - The engine's own `material_balance_error_oil_m3` agrees with the independent closure.
+   - The step that reports the switch books between 1.55e-6 Sm³ *less* and 1.86e-5 Sm³ *more*
+     oil than the cell lost. It books less for `q209` at L4 and for `overdeliver` at every
+     level (3.0e-9 to 4.5e-8). This is the converged Newton residual
+     (`material_balance_tolerance` 1e-5).
+   - Every other FIM step closes to 7.9e-9 Sm³ or better. The largest is after `mid`'s switch,
+     at 2 d with 1 d reports, and the residual falls with the step: 4.9e-10 at L4. An earlier
+     version said about 1e-12.
+   - IMPES stalls before every switch (finding 1), so only `overdeliver`, on BHP from the start,
+     has a switch step there. Every IMPES step closes to 1.5e-7 Sm³ or better.
+   - The engine's own `material_balance_error_oil_m3` agrees with the independent closure in
+     magnitude. It reports the absolute value of the cumulative error (`reporting.rs:585`), so it
+     cannot show the sign.
+
+     Signed oil closure per accepted step (Sm³, oil booked minus oil the cell lost; positive books more). Each cell: the step that reports the switch / the largest other step, at its end time.
+
+     | Target | Solver | L0 | L1 | L2 | L3 | L4 |
+     |---|---|---|---|---|---|---|
+     | mid | IMPES | no switch / +8.9e-09 at 0.5794 d | no switch / +4.0e-08 at 0.5456 d | no switch / +4.8e-08 at 0.5506 d | no switch / +5.8e-08 at 0.5563 d | no switch / -1.3e-07 at 0.5625 d |
+     | mid | FIM | +6.35e-07 / +7.9e-09 at 2 d | +1.07e-05 / +4.0e-09 at 1.5 d | +1.85e-06 / +2.0e-09 at 1.25 d | +1.18e-06 / +9.9e-10 at 0.75 d | +1.72e-06 / +4.9e-10 at 0.6875 d |
+     | early | IMPES | no switch / +2.3e-08 at 0.04644 d | no switch / +1.1e-07 at 0.0404 d | no switch / -1.5e-07 at 0.04804 d | no switch / +8.7e-10 at 0.04793 d | no switch / +1.3e-07 at 0.02839 d |
+     | early | FIM | +1.86e-05 / +6.6e-10 at 2 d | +1.86e-05 / +3.3e-10 at 1 d | +1.86e-05 / +1.6e-10 at 0.5 d | +5.02e-07 / +8.2e-11 at 0.625 d | +5.04e-07 / +4.1e-11 at 0.125 d |
+     | q209 | IMPES | no switch / +6.3e-09 at 0.01325 d | no switch / +1.1e-07 at 0.01202 d | no switch / +8.2e-10 at 0.01351 d | no switch / +1.3e-09 at 0.01346 d | no switch / +3.7e-10 at 0.01353 d |
+     | q209 | FIM | +1.66e-06 / +2.0e-10 at 2 d | +1.66e-06 / +9.9e-11 at 1 d | +1.66e-06 / +4.9e-11 at 0.75 d | +2.27e-06 / +2.5e-11 at 0.5 d | -1.55e-06 / +1.2e-11 at 0.125 d |
+     | overdeliver | IMPES | -1.26e-09 / +1.2e-09 at 0.07212 d | +1.42e-08 / -1.4e-07 at 0.001097 d | +7.30e-08 / -1.5e-07 at 0.001622 d | +3.21e-08 / -1.4e-07 at 0.0007398 d | +2.31e-09 / +2.3e-09 at 5.232e-05 d |
+     | overdeliver | FIM | -4.49e-08 / +2.0e-10 at 2 d | -4.49e-08 / +9.9e-11 at 1.5 d | -4.49e-08 / +4.9e-11 at 0.5 d | -1.22e-08 / +2.5e-11 at 0.75 d | -3.00e-09 / +1.2e-11 at 0.125 d |
+
    - For `early` at L0–L2 the closure is 1.3e-6 of oil in place, just over the proposed band
      (see *Bands met by level*). At L4 it is 3.6e-8, and with report steps of 0.004 d or less
      it falls to 1e-10.
    - Recorded, not filed: it is the solver's declared tolerance.
 6. **A zero target produces nothing on either solver.** IMPES reports 7e-14 m³/day after a
    6e-14 bar roundoff move. This is unlike the compositional engine before #208.
-7. **Native equals the production worker, bit for bit,** on every report step of all 60 runs. The
+7. **Native equals the production worker, bit for bit,** on every report step of all 60 runs.
+   `judge.py` re-checks this on the records it judges, and `check_judge.py` shows it refuses a
+   one-sided change. The
    cost is negligible: 1.7 s for all 60 worker runs (at most 86 ms for one), 0.27 s native.
 
 ### Disposition for this study
