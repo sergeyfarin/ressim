@@ -836,6 +836,7 @@ python3 tools/blackoil_control_switch/oracle.py tools/blackoil_control_switch/la
 node tools/blackoil_control_switch/run_worker.mjs     # 60 runs through the production worker
 python3 tools/blackoil_control_switch/run_native.py   # same calls through ressim-py; must be bit-identical
 python3 tools/blackoil_control_switch/judge.py --markdown tools/blackoil_control_switch/records/table.md
+python3 tools/blackoil_control_switch/check_judge.py   # the judge refuses tampered evidence
 # IMPES trial trace: tools/blackoil_control_switch/README.md (impes_trace.patch, scratch worktree only)
 ```
 

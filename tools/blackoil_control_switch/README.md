@@ -12,6 +12,7 @@ timestep levels, against an independent ODE oracle. Results and verdicts:
 | `run_worker.mjs` | Runs every ladder entry through the production `sim.worker.ts` and the shipped wasm bundle, and records the worker's setter calls. |
 | `run_native.py` | Replays those calls through `ressim-py`, records FIM solver work, and fails unless native equals the worker bit for bit. |
 | `judge.py` | Compares every accepted substep with the oracle, applies #216's bands, refinement and sensitivity rules, and writes the evidence tables. Carries a checked copy of `richardson()` from `tools/opm_flow/grid_refinement_referee.py`. |
+| `check_judge.py` | Tampers with copies of recorded runs (control flipped, rate history or terminal message removed, worker error, flowing BHP missing) and fails unless the judge returns contradicted or inconclusive. |
 | `impes_trace.patch` | Diagnostic only, never committed to the engine: prints every IMPES trial's step factors, start and trial control, transported masses and saturation bounds, plus an ignored driver test. |
 
 From the repository root:
@@ -23,6 +24,7 @@ python3 tools/blackoil_control_switch/oracle.py tools/blackoil_control_switch/la
 node tools/blackoil_control_switch/run_worker.mjs
 python3 tools/blackoil_control_switch/run_native.py
 python3 tools/blackoil_control_switch/judge.py --markdown tools/blackoil_control_switch/records/table.md
+python3 tools/blackoil_control_switch/check_judge.py
 ```
 
 To trace the IMPES trials (#216 asks for the first failing attempt and the gate that rejected
