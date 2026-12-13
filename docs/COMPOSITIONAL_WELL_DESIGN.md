@@ -150,7 +150,22 @@ multiphase well: a zero surface-liquid target could still flow gas or water, and
 well with one phase held at zero would be a new control. The regression is
 `compositional/well_rate_target_tests.rs` on SPE5's producer cut to one cell: zero refused, a
 small surface and a small molar target met and integrated over the step, a capacity-limited target
-reported at the limit with its achieved rate, and a shut-in and reopen.
+reported at the limit with its achieved rate, a shut-in and reopen, and a two-completion producer
+(below). `src/lib/compositional/wellControl.test.ts` replays the same cell through the WASM
+binding.
+
+**Checkpoint compatibility.** A restore validates the checkpoint's whole embedded configuration,
+schedule included, so a checkpoint written before #208 whose configuration holds a zero target does
+not restore, even when a later event has already replaced that control. The error names the field.
+Replace the zero target with `shut-in` in the checkpoint's `config` (base well or event) and
+restore again; nothing else in the checkpoint depends on it. No catalog case or reference fixture
+used a zero target.
+
+**The active control is reported.** Each accepted step's `StepOutcome.well_controls` gives, per
+well in configuration order, the control the solve ran under (`bhp`, `rate`, `bhp-limit` or
+`shut-in`) and its BHP. `bhp-limit` is a rate control its limit could not deliver; the snapshot's
+surface rates and cumulative volumes are then what the limit achieved. An event at the end of the
+step does not rewrite the report, so a step that ends on a shut-in still says what it ran.
 
 ### The BHP update (#163, #175)
 
@@ -176,6 +191,14 @@ different things.
   The cells' direction is not wrong in this case, only the nonlinear BHP update overshot, so the
   cells keep their step and the stepped BHP alone is put 99% of the way from where it was to the
   edge. If it started past the edge too, it is put 99% of the way from the limit.
+- **The first guess is bounded the same way.** A rate control's guess is halfway between its
+  limit and the *mean* connection pressure, so for a multi-completion well it can lie past a
+  deeper completion's edge. Started there, that completion cross-flows on the first assembly, and
+  every retry fails the same way because a retry starts from the same guess. The guess is now put
+  on the flowing side by the same clip; one that already flows is unchanged. This surfaced once
+  #208 let small feasible targets reach the rate equation: a two-completion SPE5 producer (heads
+  0 and 5 bar, limit 269 bar) guessed 270.52 bar against a 269.54 bar edge and failed all ten
+  attempts (`comp_well_a_two_completion_small_target_starts_on_the_flowing_side`).
 
 The clip judges "flowing" by the potential the source term evaluates, `p_cell − (bhp + head)`, not
 by `p_cell − head`: one ulp short of the edge the two can round differently, and a clipped BHP

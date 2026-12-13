@@ -1696,6 +1696,13 @@ impl CompositionalCase {
             reference_pressure_bar: self.config.grid.rock_reference_pressure_bar,
             compressibility_per_bar: self.config.grid.rock_compressibility_per_bar,
         };
+        // The controls this step runs under, before an event at its end replaces them.
+        let shut_in: Vec<bool> = self
+            .wells
+            .iter()
+            .map(|well| matches!(well.control, WellControl::ShutIn))
+            .collect();
+        let rate_controlled: Vec<bool> = self.wells.iter().map(|w| w.control.is_rate()).collect();
         let report = self.run.step(
             &self.spec,
             &self.layout,
@@ -1731,6 +1738,27 @@ impl CompositionalCase {
                 kind: format!("{kind:?}"),
                 message: message.clone(),
             }),
+            well_controls: if report.succeeded() {
+                self.run
+                    .accepted_well_controls()
+                    .iter()
+                    .zip(shut_in.iter().zip(&rate_controlled))
+                    .map(|(accepted, (&shut_in, &rate))| WellControlReport {
+                        active: if shut_in {
+                            ActiveWellControl::ShutIn
+                        } else if !rate {
+                            ActiveWellControl::Bhp
+                        } else if accepted.on_bhp_limit {
+                            ActiveWellControl::BhpLimit
+                        } else {
+                            ActiveWellControl::Rate
+                        },
+                        bhp_bar: accepted.bhp_bar,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -1739,7 +1767,8 @@ impl CompositionalCase {
     ///
     /// The accepted-state value uses the checkpointed flowing BHPs, so a tiny `dt` isolates the
     /// accumulation term. Newton does **not** start there: it replaces those BHPs with
-    /// [`super::wells::initial_bhp_guesses`], which changes the well rates and constraint rows.
+    /// [`super::wells::initial_bhp_guesses`], moved onto every completion's flowing side, which
+    /// changes the well rates and constraint rows.
     /// Both numbers are returned separately; do not use the accepted-state value as Newton's
     /// starting residual.
     ///
@@ -2345,6 +2374,34 @@ pub struct StepOutcome {
     pub attempts: usize,
     pub newton_iterations: usize,
     pub failure: Option<StepFailure>,
+    /// Per well, in configuration order, the control the accepted solve ran under and its BHP.
+    /// Empty when no attempt succeeded. A schedule event at the end of the step does not change
+    /// this: it describes the step, not the control now in force (#208).
+    #[serde(default)]
+    pub well_controls: Vec<WellControlReport>,
+}
+
+/// The control a well actually ran under in an accepted step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ActiveWellControl {
+    /// A BHP control at its target.
+    Bhp,
+    /// A rate control meeting its target, with the BHP solved for.
+    Rate,
+    /// A rate control that its BHP limit could not deliver (within the 5% hysteresis), so the well
+    /// ran at the limit and produced or injected what the limit allows.
+    BhpLimit,
+    /// Shut in: no flow.
+    ShutIn,
+}
+
+/// One well's control in an accepted step.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WellControlReport {
+    pub active: ActiveWellControl,
+    /// The flowing BHP of the accepted solve [bar]; zero for a shut-in well.
+    pub bhp_bar: f64,
 }
 
 impl StepOutcome {

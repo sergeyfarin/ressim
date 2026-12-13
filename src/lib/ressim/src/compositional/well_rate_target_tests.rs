@@ -9,8 +9,9 @@
 //! hysteresis*), and any nonzero feasible target is met within the rate equation's tolerance.
 
 use super::api::{
-    CaseConfig, CompletionConfig, CompositionalCase, ConfigError, Snapshot, SurfacePhaseConfig,
-    WellChangeConfig, WellConfig, WellControlConfig, WellEventConfig,
+    ActiveWellControl, CaseConfig, CompletionConfig, CompositionalCase, ConfigError, Snapshot,
+    StepOutcome, SurfacePhaseConfig, WellChangeConfig, WellConfig, WellControlConfig,
+    WellEventConfig,
 };
 use super::newton::NewtonOptions;
 
@@ -86,14 +87,15 @@ fn total_moles(snapshot: &Snapshot) -> f64 {
     snapshot.cumulative_well_moles[0].iter().sum()
 }
 
-/// Run one accepted `DT` step and return the snapshots on either side.
-fn one_step(config: CaseConfig) -> (CompositionalCase, Snapshot, Snapshot) {
+/// Run one accepted `DT` step and return its public outcome and the snapshots on either side.
+fn one_step(config: CaseConfig) -> (StepOutcome, Snapshot, Snapshot) {
     let mut case = CompositionalCase::new(config).unwrap();
     let before = case.snapshot();
     let outcome = case.step(DT);
     assert_eq!(outcome.accepted_dt_days, Some(DT), "{outcome:?}");
+    assert_eq!(outcome.well_controls.len(), 1, "{outcome:?}");
     let after = case.snapshot();
-    (case, before, after)
+    (outcome, before, after)
 }
 
 /// The same single cell shrunk to a 0.3 m cube, 0.0081 m³ of pore volume.
@@ -227,9 +229,9 @@ fn comp_well_a_small_feasible_surface_target_is_met_not_overdelivered() {
         "capacity {capacity_liquid}"
     );
 
-    let (run, before, after) = one_step(case(liquid(target)));
-    let control = run.accepted_well_controls()[0];
-    assert!(!control.on_bhp_limit, "the limit was reported as binding");
+    let (outcome, before, after) = one_step(case(liquid(target)));
+    let control = outcome.well_controls[0];
+    assert_eq!(control.active, ActiveWellControl::Rate);
     assert!(control.bhp_bar > LIMIT_BAR, "BHP {}", control.bhp_bar);
     assert_eq!(after.well_bhp_bar, vec![control.bhp_bar]);
 
@@ -261,9 +263,9 @@ fn comp_well_a_small_feasible_molar_target_is_met_not_overdelivered() {
         "the fixture no longer exercises the old floor: capacity {capacity_moles}"
     );
 
-    let (run, before, after) = one_step(case(molar(target)));
-    let control = run.accepted_well_controls()[0];
-    assert!(!control.on_bhp_limit);
+    let (outcome, before, after) = one_step(case(molar(target)));
+    let control = outcome.well_controls[0];
+    assert_eq!(control.active, ActiveWellControl::Rate);
     assert!(control.bhp_bar > LIMIT_BAR, "BHP {}", control.bhp_bar);
     let achieved = total_moles(&after) / DT;
     assert!(
@@ -275,17 +277,15 @@ fn comp_well_a_small_feasible_molar_target_is_met_not_overdelivered() {
 }
 
 /// A target beyond what the limit can deliver runs on the limit and reports the rate the limit
-/// achieved, not the target.
+/// achieved, not the target, with `bhp-limit` as its active control in the public step outcome
+/// that the WASM binding returns.
 #[test]
 fn comp_well_a_capacity_limited_target_reports_the_limit_and_its_achieved_rate() {
     let (capacity_liquid, _) = capacity(|control| single_cell(control, SMALL_WELL_INDEX));
     let target = 10.0 * capacity_liquid;
-    let (case, before, after) = one_step(single_cell(liquid(target), SMALL_WELL_INDEX));
-    let control = case.accepted_well_controls()[0];
-    assert!(
-        control.on_bhp_limit,
-        "the limit must be reported as binding"
-    );
+    let (outcome, before, after) = one_step(single_cell(liquid(target), SMALL_WELL_INDEX));
+    let control = outcome.well_controls[0];
+    assert_eq!(control.active, ActiveWellControl::BhpLimit, "{outcome:?}");
     assert_eq!(control.bhp_bar, LIMIT_BAR);
     assert_eq!(after.well_bhp_bar, vec![LIMIT_BAR]);
 
@@ -320,9 +320,12 @@ fn comp_well_a_small_target_survives_a_shut_in_and_reopen() {
             "step {step}: {outcome:?}"
         );
         volumes.push(liquid_volume(&case.snapshot()));
+        let control = outcome.well_controls[0];
         if step == 1 {
             // Shut in over the whole step: nothing moves.
             assert_eq!(volumes[1], volumes[0], "a shut-in well produced");
+            assert_eq!(control.active, ActiveWellControl::ShutIn);
+            assert_eq!(control.bhp_bar, 0.0);
         } else {
             let produced = volumes[step] - if step == 0 { 0.0 } else { volumes[1] };
             assert!(
@@ -330,8 +333,8 @@ fn comp_well_a_small_target_survives_a_shut_in_and_reopen() {
                 "step {step}: produced {produced} against {}",
                 target * DT
             );
-            let control = case.accepted_well_controls()[0];
-            assert!(!control.on_bhp_limit, "step {step}");
+            // Step 0 ends on the shut-in event, which does not rewrite what the step ran.
+            assert_eq!(control.active, ActiveWellControl::Rate, "step {step}");
             assert!(
                 control.bhp_bar > LIMIT_BAR,
                 "step {step}: BHP {}",
@@ -380,18 +383,21 @@ fn comp_well_a_two_completion_small_target_starts_on_the_flowing_side() {
     }));
     let target = liquid_volume(&fixed) / DT;
     assert!(target < 0.0 && target > -1.0, "target {target}");
-    // Both completions produce at the fixed BHP.
-    for cell in 0..2 {
-        assert!(fixed.pressure[cell] - fixed_bar > 0.0);
+    // Both completions produce at the fixed BHP: `p_cell - (bhp + head)` is positive at each.
+    for (cell, head) in [(0, 0.0), (1, 5.0)] {
+        assert!(
+            fixed.pressure[cell] - (fixed_bar + head) > 0.0,
+            "cell {cell}"
+        );
     }
 
-    let (case, before, after) = one_step(two_completions(WellControlConfig::SurfaceRate {
+    let (outcome, before, after) = one_step(two_completions(WellControlConfig::SurfaceRate {
         target_m3_per_day: target,
         phase: SurfacePhaseConfig::Liquid,
         bhp_limit_bar: limit_bar,
     }));
-    let control = case.accepted_well_controls()[0];
-    assert!(!control.on_bhp_limit, "the limit was reported as binding");
+    let control = outcome.well_controls[0];
+    assert_eq!(control.active, ActiveWellControl::Rate);
     assert!(
         (control.bhp_bar - fixed_bar).abs() < 1e-4,
         "BHP {} against the fixed run's {fixed_bar}",
@@ -403,4 +409,32 @@ fn comp_well_a_two_completion_small_target_starts_on_the_flowing_side() {
         "liquid rate {rate} against {target}"
     );
     assert_closes(&before, &after, 1);
+}
+
+/// A checkpoint whose embedded configuration still holds a zero target, as one written before
+/// #208 could, is refused on restore even when a later event replaced that control. The documented
+/// remedy, `shut-in` in its place, restores (`docs/COMPOSITIONAL_WELL_DESIGN.md`, *Checkpoint
+/// compatibility*).
+#[test]
+fn comp_well_a_checkpoint_holding_a_zero_target_is_refused_until_it_says_shut_in() {
+    let mut config = single_cell(liquid(-1e-3), SMALL_WELL_INDEX);
+    config.schedule = vec![
+        event(DT, liquid(-2e-3)),
+        event(2.0 * DT, WellControlConfig::ShutIn),
+    ];
+    let mut case = CompositionalCase::new(config).unwrap();
+    for _ in 0..3 {
+        assert!(case.step(DT).succeeded());
+    }
+    let mut legacy = case.checkpoint();
+    legacy.config.schedule[0] = event(DT, liquid(0.0));
+    match CompositionalCase::restore(&legacy) {
+        Err(ConfigError::OutOfRange { field, .. }) => {
+            assert_eq!(field, "schedule[0].control.target_m3_per_day")
+        }
+        other => panic!("expected a refusal, got {:?}", other.map(|_| ())),
+    }
+    legacy.config.schedule[0] = event(DT, WellControlConfig::ShutIn);
+    let restored = CompositionalCase::restore(&legacy).unwrap();
+    assert_eq!(restored.time_days(), case.time_days());
 }

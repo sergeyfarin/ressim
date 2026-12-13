@@ -323,6 +323,19 @@ export interface CompositionalStepFailure {
   message: string;
 }
 
+/**
+ * The control a well actually ran under in an accepted step. `bhp-limit` is a rate control its
+ * BHP limit could not deliver, so the well ran at the limit and reports what the limit achieved.
+ */
+export type CompositionalActiveWellControl = 'bhp' | 'rate' | 'bhp-limit' | 'shut-in';
+
+/** One well's control in an accepted step. */
+export interface CompositionalWellControlReport {
+  active: CompositionalActiveWellControl;
+  /** The flowing BHP of the accepted solve [bar]; zero for a shut-in well. */
+  bhp_bar: number;
+}
+
 /** What one step did. A failure is reported here, not thrown. */
 export interface CompositionalStepOutcome {
   /** `null` when no attempt succeeded; `failure` then says why. */
@@ -331,6 +344,11 @@ export interface CompositionalStepOutcome {
   attempts: number;
   newton_iterations: number;
   failure: CompositionalStepFailure | null;
+  /**
+   * Per well, in configuration order, the control the accepted solve ran under. Empty when no
+   * attempt succeeded. An event at the end of the step does not rewrite it (#208).
+   */
+  well_controls: CompositionalWellControlReport[];
 }
 
 /**
