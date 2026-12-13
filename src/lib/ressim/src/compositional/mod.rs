@@ -104,4 +104,6 @@ mod timestep_tests;
 #[cfg(test)]
 mod water_tests;
 #[cfg(test)]
+mod well_rate_target_tests;
+#[cfg(test)]
 mod wells_tests;

@@ -134,6 +134,42 @@ at capacity flips mode on every Newton iterate. This is stateless, so a retry an
 the same decision from the same state. The switch is per assembly, and `WellResult.on_bhp_limit`
 reports the active mode; a BHP-limited well contributes no rate row and no BHP unknown.
 
+The margin is 5% of the target with no floor, as in black-oil. Until #208 it was 5% of
+`max(|target|, 1)`, so a target smaller than one m³/day or mol/day stayed on its limit while the
+limit delivered many times the target: a −0.001 m³/day SPE5 liquid target produced −0.034
+m³/day. Targets of one rate unit or more switch exactly as they did before. The rate row's
+convergence scale is still `max(|target|, 1)`, so a small target is met to 1e-8 in its own unit.
+
+**A rate target is nonzero.** Its sign is its direction (positive injects, negative produces), so
+zero has none: the bracket read it as a producer and the limit check as an injector, and a zero
+liquid target ran the well at full capacity on its limit. The configuration and every scheduled
+control refuse an exactly zero molar or surface target (either sign of zero), with a reason that
+says to use the `shut-in` control, and the well model refuses one it is handed directly
+(`WellError::InvalidRateTarget`). Zero is not read as shut-in because the two differ for a
+multiphase well: a zero surface-liquid target could still flow gas or water, and defining an open
+well with one phase held at zero would be a new control. The regression is
+`compositional/well_rate_target_tests.rs` on SPE5's producer cut to one cell: zero refused, a
+small surface and a small molar target met and integrated over the step, a capacity-limited target
+reported at the limit with its achieved rate, a shut-in and reopen, and a two-completion producer
+(below). `src/lib/compositional/wellControl.test.ts` replays the same cell through the WASM
+binding.
+
+**Checkpoint compatibility.** A restore validates the checkpoint's whole embedded configuration,
+schedule included, so a checkpoint written before #208 whose configuration holds a zero target does
+not restore, even when a later event has already replaced that control. The error names the field.
+Replace the zero target with `shut-in` in the checkpoint's `config` (base well or event) and
+restore again. If that well is shut in at the checkpoint's clock, the restore reports no flowing
+BHP for it, though the checkpoint carries the BHP its old control ran at; its production ledgers
+keep what it already made. No catalog case or reference fixture
+used a zero target.
+
+**The active control is reported.** Each accepted step's `StepOutcome.well_controls` gives, per
+well in configuration order, the control the solve ran under (`bhp`, `rate`, `bhp-limit` or
+`shut-in`) and its BHP. `bhp-limit` means the solve selected the limit under the 5% switching
+rule, so it includes a limit that delivers up to 5% more than the target; the snapshot's surface
+rates and cumulative volumes are then what the limit achieved. An event at the end of the
+step does not rewrite the report, so a step that ends on a shut-in still says what it ran.
+
 ### The BHP update (#163, #175)
 
 The BHP correction recovered from the rate row has two edges, and the Newton step
@@ -158,6 +194,19 @@ different things.
   The cells' direction is not wrong in this case, only the nonlinear BHP update overshot, so the
   cells keep their step and the stepped BHP alone is put 99% of the way from where it was to the
   edge. If it started past the edge too, it is put 99% of the way from the limit.
+- **The first guess is bounded the same way.** A rate control's guess is halfway between its
+  limit and the *mean* connection pressure, so for a multi-completion well it can lie past a
+  deeper completion's edge. Started there, that completion cross-flows on the first assembly, and
+  every retry fails the same way because a retry starts from the same guess. The guess is now put
+  on the flowing side by the same clip; one that already flows is unchanged. "Flows" is a strictly
+  positive drawdown at every completion, so a guess at exactly zero drawdown at one completion,
+  which the solve could recover from, also moves. A review replay of such a case (PR #214) found
+  the accepted cell pressure changed by 1.6e-9 bar and Newton took three iterations instead of
+  four. The SPE5 bands and every compositional fixture
+  and scorecard entry reproduce unchanged. This surfaced once
+  #208 let small feasible targets reach the rate equation: a two-completion SPE5 producer (heads
+  0 and 5 bar, limit 269 bar) guessed 270.52 bar against a 269.54 bar edge and failed all ten
+  attempts (`comp_well_a_two_completion_small_target_starts_on_the_flowing_side`).
 
 The clip judges "flowing" by the potential the source term evaluates, `p_cell − (bhp + head)`, not
 by `p_cell − head`: one ulp short of the edge the two can round differently, and a clipped BHP
@@ -391,7 +440,10 @@ Internal, since no external well oracle exists:
 - **Injectivity.** An injector delivering a vapour into a liquid-filled cell still injects — the
   specific failure the plan names.
 - **Control switching.** A rate target that exceeds what the BHP limit allows reverts to the limit,
-  and the reported rate is the achieved one. The 5% hysteresis band is tested in both directions.
+  and the reported rate is the achieved one. The 5% hysteresis band is tested in both directions,
+  for targets above and below one rate unit and of either sign; a zero target is refused
+  (`comp_well_rate_limit_margin_is_five_percent_of_any_target`,
+  `compositional/well_rate_target_tests.rs`, #208).
 - **Rate-row derivatives.** `d(rate)/d(cell primaries)` and `d(rate)/d(bhp)` against finite
   differences, for molar, surface-liquid/vapour and surface-total targets
   (`comp_well_rate_constraint_jacobian_matches_finite_differences`).

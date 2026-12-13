@@ -404,12 +404,13 @@ pub enum WellControlConfig {
     Bhp {
         target_bar: f64,
     },
-    /// Positive injects, negative produces.
+    /// Positive injects, negative produces. Zero is refused: close a well with [`Self::ShutIn`].
     MolarRate {
         target_moles_per_day: f64,
         bhp_limit_bar: f64,
     },
     /// Positive injects, negative produces. `phase` is which surface stream the target refers to.
+    /// Zero is refused, as for [`Self::MolarRate`].
     SurfaceRate {
         target_m3_per_day: f64,
         phase: SurfacePhaseConfig,
@@ -1071,14 +1072,19 @@ impl CaseConfig {
                 })
             }
         };
-        let finite = |value: f64, field: &str| -> Result<(), ConfigError> {
-            if value.is_finite() {
+        // A rate target carries its direction in its sign, so zero has none. It is refused rather
+        // than read as "closed": a zero surface-liquid target on a multiphase well could still
+        // flow gas or water, and the explicit `shut-in` control already closes a well (#208).
+        let rate_target = |value: f64, field: &str| -> Result<(), ConfigError> {
+            if value.is_finite() && value != 0.0 {
                 Ok(())
             } else {
                 Err(ConfigError::OutOfRange {
                     field: field.to_string(),
                     value,
-                    reason: "must be finite".to_string(),
+                    reason: "must be finite and nonzero (positive injects, negative produces); \
+                             use the shut-in control to close the well"
+                        .to_string(),
                 })
             }
         };
@@ -1090,7 +1096,7 @@ impl CaseConfig {
                 target_moles_per_day,
                 bhp_limit_bar,
             } => {
-                finite(
+                rate_target(
                     *target_moles_per_day,
                     &format!("{field}.target_moles_per_day"),
                 )?;
@@ -1101,7 +1107,7 @@ impl CaseConfig {
                 phase,
                 bhp_limit_bar,
             } => {
-                finite(*target_m3_per_day, &format!("{field}.target_m3_per_day"))?;
+                rate_target(*target_m3_per_day, &format!("{field}.target_m3_per_day"))?;
                 positive(*bhp_limit_bar, &format!("{field}.bhp_limit_bar"))?;
                 if *phase == SurfacePhaseConfig::Water && self.water.is_none() {
                     return Err(ConfigError::Rejected {
@@ -1690,6 +1696,13 @@ impl CompositionalCase {
             reference_pressure_bar: self.config.grid.rock_reference_pressure_bar,
             compressibility_per_bar: self.config.grid.rock_compressibility_per_bar,
         };
+        // The controls this step runs under, before an event at its end replaces them.
+        let shut_in: Vec<bool> = self
+            .wells
+            .iter()
+            .map(|well| matches!(well.control, WellControl::ShutIn))
+            .collect();
+        let rate_controlled: Vec<bool> = self.wells.iter().map(|w| w.control.is_rate()).collect();
         let report = self.run.step(
             &self.spec,
             &self.layout,
@@ -1725,6 +1738,27 @@ impl CompositionalCase {
                 kind: format!("{kind:?}"),
                 message: message.clone(),
             }),
+            well_controls: if report.succeeded() {
+                self.run
+                    .accepted_well_controls()
+                    .iter()
+                    .zip(shut_in.iter().zip(&rate_controlled))
+                    .map(|(accepted, (&shut_in, &rate))| WellControlReport {
+                        active: if shut_in {
+                            ActiveWellControl::ShutIn
+                        } else if !rate {
+                            ActiveWellControl::Bhp
+                        } else if accepted.on_bhp_limit {
+                            ActiveWellControl::BhpLimit
+                        } else {
+                            ActiveWellControl::Rate
+                        },
+                        bhp_bar: accepted.bhp_bar,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -1733,7 +1767,8 @@ impl CompositionalCase {
     ///
     /// The accepted-state value uses the checkpointed flowing BHPs, so a tiny `dt` isolates the
     /// accumulation term. Newton does **not** start there: it replaces those BHPs with
-    /// [`super::wells::initial_bhp_guesses`], which changes the well rates and constraint rows.
+    /// [`super::wells::initial_bhp_guesses`], moved onto every completion's flowing side, which
+    /// changes the well rates and constraint rows.
     /// Both numbers are returned separately; do not use the accepted-state value as Newton's
     /// starting residual.
     ///
@@ -2229,7 +2264,20 @@ impl CompositionalCase {
                     });
                 }
             }
-            case.run.set_well_bhp_bar(checkpoint.well_bhp_bar.clone());
+            // A well shut in at the checkpoint's clock has no flowing BHP, whatever the checkpoint
+            // says. A checkpoint the engine wrote already has zero there; one whose configuration
+            // was edited to shut a well in (the #208 remedy for a zero target that was in force)
+            // carries the BHP the old control ran at. The production ledgers are left alone.
+            let well_bhp_bar = checkpoint
+                .well_bhp_bar
+                .iter()
+                .zip(&case.wells)
+                .map(|(&bhp, well)| match well.control {
+                    WellControl::ShutIn => 0.0,
+                    _ => bhp,
+                })
+                .collect();
+            case.run.set_well_bhp_bar(well_bhp_bar);
         }
         Ok(case)
     }
@@ -2339,6 +2387,36 @@ pub struct StepOutcome {
     pub attempts: usize,
     pub newton_iterations: usize,
     pub failure: Option<StepFailure>,
+    /// Per well, in configuration order, the control the accepted solve ran under and its BHP.
+    /// Empty when no attempt succeeded. A schedule event at the end of the step does not change
+    /// this: it describes the step, not the control now in force (#208).
+    #[serde(default)]
+    pub well_controls: Vec<WellControlReport>,
+}
+
+/// The control a well actually ran under in an accepted step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ActiveWellControl {
+    /// A BHP control at its target.
+    Bhp,
+    /// A rate control meeting its target, with the BHP solved for.
+    Rate,
+    /// A rate control on which the solve selected the BHP limit under the 5% switching rule: the
+    /// limit could not deliver the target by more than 5% of it. That includes a limit that
+    /// delivers somewhat more than the target (up to 5%), so the well can over-deliver slightly
+    /// here; the reported rates are what the limit achieved.
+    BhpLimit,
+    /// Shut in: no flow.
+    ShutIn,
+}
+
+/// One well's control in an accepted step.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WellControlReport {
+    pub active: ActiveWellControl,
+    /// The flowing BHP of the accepted solve [bar]; zero for a shut-in well.
+    pub bhp_bar: f64,
 }
 
 impl StepOutcome {

@@ -76,6 +76,7 @@ function fakeEngine(
           attempts: 6,
           newton_iterations: 30,
           failure: { kind: options.failKind ?? 'Flash', message: 'the flash did not resolve' },
+          well_controls: [],
         };
       }
       const accepted = Math.min(dtDays, options.maxDtDays ?? Infinity);
@@ -86,6 +87,7 @@ function fakeEngine(
         attempts: 1,
         newton_iterations: 3,
         failure: null,
+        well_controls: [],
       };
     },
     getSnapshot: snapshot,

@@ -159,7 +159,8 @@ export type CompositionalSurfacePhase = 'liquid' | 'vapour' | 'total' | 'water';
 
 /**
  * A well control. The engine flattens the discriminator into the well object, so `control` sits
- * alongside `id` rather than under a nested key.
+ * alongside `id` rather than under a nested key. A rate target is signed (positive injects,
+ * negative produces) and must be nonzero: the engine refuses zero and asks for `shut-in` (#208).
  */
 export type CompositionalWellControl =
   | { control: 'bhp'; target_bar: number }
@@ -322,6 +323,21 @@ export interface CompositionalStepFailure {
   message: string;
 }
 
+/**
+ * The control a well actually ran under in an accepted step. `bhp-limit` is a rate control on
+ * which the solve selected the BHP limit under the 5% switching rule: the limit could not deliver
+ * the target by more than 5% of it. That includes a limit delivering up to 5% more than the
+ * target, so the reported rates (what the limit achieved) can slightly exceed the target.
+ */
+export type CompositionalActiveWellControl = 'bhp' | 'rate' | 'bhp-limit' | 'shut-in';
+
+/** One well's control in an accepted step. */
+export interface CompositionalWellControlReport {
+  active: CompositionalActiveWellControl;
+  /** The flowing BHP of the accepted solve [bar]; zero for a shut-in well. */
+  bhp_bar: number;
+}
+
 /** What one step did. A failure is reported here, not thrown. */
 export interface CompositionalStepOutcome {
   /** `null` when no attempt succeeded; `failure` then says why. */
@@ -330,6 +346,11 @@ export interface CompositionalStepOutcome {
   attempts: number;
   newton_iterations: number;
   failure: CompositionalStepFailure | null;
+  /**
+   * Per well, in configuration order, the control the accepted solve ran under. Empty when no
+   * attempt succeeded. An event at the end of the step does not rewrite it (#208).
+   */
+  well_controls: CompositionalWellControlReport[];
 }
 
 /**

@@ -414,7 +414,9 @@ fn starting_well_bhp(
     {
         for ((guess, well), last) in guesses.iter_mut().zip(problem.wells).zip(accepted) {
             if well.control.is_rate() && last.is_finite() && *last > 0.0 {
-                *guess = *last;
+                // The cells may have moved since it was accepted: keep it on the flowing side, as
+                // the control's own guess is.
+                *guess = admissible_rate_bhp(well, state.cells(), *last, *last);
             }
         }
     }
