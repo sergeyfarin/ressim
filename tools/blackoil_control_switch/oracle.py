@@ -150,6 +150,22 @@ class Cell:
         }
 
 
+def surface_rates_at(cell: Cell, p: float, sw: float, q_target: float, bhp_limited: bool) -> tuple[float, float]:
+    """Surface oil and water rates at a given (p, Sw) under the given control: the end-of-step
+    rate of a state the engine reports, by the same laws as `Cell.evaluate`."""
+    lam_o, lam_w = cell.mobilities(sw)
+    lam_t = lam_o + lam_w
+    if q_target <= 0:
+        return 0.0, 0.0
+    if bhp_limited:
+        q_t = max(cell.well_index() * lam_t * (p - cell.bhp_min), 0.0)
+    else:
+        q_t = q_target
+    return q_t * lam_o / lam_t / cell.b_o(p), q_t * lam_w / lam_t / cell.b_w(p)
+
+
+
+
 def integrate(cell: Cell, q_target: float, times: list[float], h: float):
     """RK4 from t = 0 to each requested time; the control switch is located inside its step."""
     n0 = cell.initial_inventory()
