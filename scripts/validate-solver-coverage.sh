@@ -153,6 +153,8 @@ run_fim() {
     # a lifecycle test without the prefix is gated too. The one `fim_repair_` test outside it,
     # in `fim::newton::tests`, is selected by `fim::newton::` below.
     run_test fim::tests::repair_lifecycle::
+    # #219: FIM honours the user's Timestep & Stability limits from the first accepted step.
+    run_test fim::tests::step_limits::
     run_test dep_pss_fim_closed_system_depletion_invariants_hold
     run_test dep_pss_fim_single_cell_local_newton_leaves_small_absolute_oil_residual
     run_test dep_pss_fim_single_cell_depletion_is_timestep_stable

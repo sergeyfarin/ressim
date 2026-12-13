@@ -265,7 +265,9 @@ fn physics_depletion_liberation_timestep_refinement_converges_and_conserves_comp
         sim.set_permeability_per_layer(vec![500.0], vec![500.0], vec![500.0])
             .unwrap();
         sim.set_gravity_enabled(false);
-        sim.set_stability_params(0.05, 75.0, 0.75);
+        // Refine the step FIM takes, not just the report step: with tight user limits, honoured
+        // since #219, the limits would set the substep and every dt here would coincide.
+        sim.set_stability_params(1.0, 2_000.0, 5.0);
         sim.add_well(0, 0, 0, 80.0, 0.1, 0.0, false).unwrap();
         let initial = total_component_inventory_sc_all_cells(&sim);
 
