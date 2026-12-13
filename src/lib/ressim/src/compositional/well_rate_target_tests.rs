@@ -12,6 +12,7 @@ use super::api::{
     CaseConfig, CompletionConfig, CompositionalCase, ConfigError, Snapshot, SurfacePhaseConfig,
     WellChangeConfig, WellConfig, WellControlConfig, WellEventConfig,
 };
+use super::newton::NewtonOptions;
 
 /// The SPE5 producer's BHP limit [bar].
 const LIMIT_BAR: f64 = 68.9476;
@@ -95,15 +96,25 @@ fn one_step(config: CaseConfig) -> (CompositionalCase, Snapshot, Snapshot) {
     (case, before, after)
 }
 
+/// The same single cell shrunk to a 0.3 m cube, 0.0081 m³ of pore volume.
+///
+/// The closure check can only be as tight as the Newton solve promises: each component's balance
+/// to `tolerance` (1e-8) of what the cell holds. A small rate in SPE5's 42 000 m³ cell moves less
+/// than that, so the check could not tell a correct step from one that never updated the grid
+/// (PR #214 review). In this cell the same rates move over a hundred times the bound.
+fn tiny(mut config: CaseConfig) -> CaseConfig {
+    config.grid.dx_m = 0.3;
+    config.grid.dy_m = 0.3;
+    config.grid.dz_m = 0.3;
+    config
+}
+
 /// What the limit delivers over `DT` with the well on BHP control there, per day: the liquid
-/// rate [m³/day] and the total molar rate [mol/day].
-fn capacity(well_index: f64) -> (f64, f64) {
-    let (_, _, after) = one_step(single_cell(
-        WellControlConfig::Bhp {
-            target_bar: LIMIT_BAR,
-        },
-        well_index,
-    ));
+/// rate [m³/day] and the total molar rate [mol/day]. `case` builds the fixture for a control.
+fn capacity(case: impl Fn(WellControlConfig) -> CaseConfig) -> (f64, f64) {
+    let (_, _, after) = one_step(case(WellControlConfig::Bhp {
+        target_bar: LIMIT_BAR,
+    }));
     (liquid_volume(&after) / DT, total_moles(&after) / DT)
 }
 
@@ -116,17 +127,39 @@ fn grid_moles(snapshot: &Snapshot) -> Vec<f64> {
     moles
 }
 
-/// Every component the well moved is the grid's change, to roundoff.
-fn assert_closes(before: &Snapshot, after: &Snapshot) {
+/// What the Newton solve guarantees for one component's balance over `steps` accepted steps
+/// [mol]: its scaled residual is below `tolerance`, and a row is scaled by the component's
+/// previous inventory (`newton::NewtonOptions`). The well ledger is the accepted rate times `dt`,
+/// not a difference of inventories, so the grid and the ledger agree to this and no better.
+fn closure_bound(start: f64, steps: usize) -> f64 {
+    steps as f64 * NewtonOptions::default().tolerance * start.abs()
+}
+
+/// Every component the well moved is the grid's change, within what the solve guarantees.
+fn assert_closes(before: &Snapshot, after: &Snapshot, steps: usize) {
     let (start, end) = (grid_moles(before), grid_moles(after));
     let well = &after.cumulative_well_moles[0];
     assert_eq!(well.len(), start.len());
     for i in 0..start.len() {
         let expected = start[i] + well[i];
         assert!(
-            (end[i] - expected).abs() <= 1e-9 * start[i].abs().max(1.0),
+            (end[i] - expected).abs() <= closure_bound(start[i], steps),
             "component {i}: grid {} against {expected}",
             end[i]
+        );
+    }
+}
+
+/// The closure check above would fail if the grid had not changed: every hydrocarbon component
+/// moved at least a hundred times its bound. Water is left out; it is immobile in this cell.
+fn assert_closure_detects_a_missing_update(before: &Snapshot, after: &Snapshot, steps: usize) {
+    let well = &after.cumulative_well_moles[0];
+    for (i, start) in before.inventory.iter().enumerate() {
+        assert!(
+            well[i].abs() >= 100.0 * closure_bound(*start, steps),
+            "component {i} moved {} against a closure bound of {}",
+            well[i],
+            closure_bound(*start, steps)
         );
     }
 }
@@ -181,7 +214,8 @@ fn comp_well_small_rate_targets_of_either_sign_are_accepted() {
 #[test]
 fn comp_well_a_small_feasible_surface_target_is_met_not_overdelivered() {
     let target = -1e-3;
-    let (capacity_liquid, _) = capacity(SMALL_WELL_INDEX);
+    let case = |control| tiny(single_cell(control, SMALL_WELL_INDEX));
+    let (capacity_liquid, _) = capacity(case);
     // Feasible outside the 5% band, and inside the band the old one-unit floor made: before #208
     // this target was run on its limit and delivered `capacity_liquid`.
     assert!(
@@ -193,8 +227,8 @@ fn comp_well_a_small_feasible_surface_target_is_met_not_overdelivered() {
         "capacity {capacity_liquid}"
     );
 
-    let (case, before, after) = one_step(single_cell(liquid(target), SMALL_WELL_INDEX));
-    let control = case.accepted_well_controls()[0];
+    let (run, before, after) = one_step(case(liquid(target)));
+    let control = run.accepted_well_controls()[0];
     assert!(!control.on_bhp_limit, "the limit was reported as binding");
     assert!(control.bhp_bar > LIMIT_BAR, "BHP {}", control.bhp_bar);
     assert_eq!(after.well_bhp_bar, vec![control.bhp_bar]);
@@ -210,7 +244,8 @@ fn comp_well_a_small_feasible_surface_target_is_met_not_overdelivered() {
         liquid_volume(&after),
         target * DT
     );
-    assert_closes(&before, &after);
+    assert_closes(&before, &after, 1);
+    assert_closure_detects_a_missing_update(&before, &after, 1);
 }
 
 /// The same for a molar target below one mol/day, a third of what the limit delivers.
@@ -218,15 +253,16 @@ fn comp_well_a_small_feasible_surface_target_is_met_not_overdelivered() {
 fn comp_well_a_small_feasible_molar_target_is_met_not_overdelivered() {
     // Small enough that the limit's capacity is a fraction of one mol/day.
     let well_index = SMALL_WELL_INDEX * 1e-4;
-    let (_, capacity_moles) = capacity(well_index);
+    let case = |control| tiny(single_cell(control, well_index));
+    let (_, capacity_moles) = capacity(case);
     let target = capacity_moles / 3.0;
     assert!(
         capacity_moles > target - 0.05,
         "the fixture no longer exercises the old floor: capacity {capacity_moles}"
     );
 
-    let (case, before, after) = one_step(single_cell(molar(target), well_index));
-    let control = case.accepted_well_controls()[0];
+    let (run, before, after) = one_step(case(molar(target)));
+    let control = run.accepted_well_controls()[0];
     assert!(!control.on_bhp_limit);
     assert!(control.bhp_bar > LIMIT_BAR, "BHP {}", control.bhp_bar);
     let achieved = total_moles(&after) / DT;
@@ -234,14 +270,15 @@ fn comp_well_a_small_feasible_molar_target_is_met_not_overdelivered() {
         (achieved - target).abs() <= RATE_TOLERANCE,
         "molar rate {achieved} against {target}"
     );
-    assert_closes(&before, &after);
+    assert_closes(&before, &after, 1);
+    assert_closure_detects_a_missing_update(&before, &after, 1);
 }
 
 /// A target beyond what the limit can deliver runs on the limit and reports the rate the limit
 /// achieved, not the target.
 #[test]
 fn comp_well_a_capacity_limited_target_reports_the_limit_and_its_achieved_rate() {
-    let (capacity_liquid, _) = capacity(SMALL_WELL_INDEX);
+    let (capacity_liquid, _) = capacity(|control| single_cell(control, SMALL_WELL_INDEX));
     let target = 10.0 * capacity_liquid;
     let (case, before, after) = one_step(single_cell(liquid(target), SMALL_WELL_INDEX));
     let control = case.accepted_well_controls()[0];
@@ -258,7 +295,7 @@ fn comp_well_a_capacity_limited_target_reports_the_limit_and_its_achieved_rate()
         "reported {rate}, the limit delivers {capacity_liquid}"
     );
     assert!(rate > target);
-    assert_closes(&before, &after);
+    assert_closes(&before, &after, 1);
 }
 
 /// Shut in by a scheduled event and reopened onto the same small target: no flow while shut,
@@ -307,5 +344,63 @@ fn comp_well_a_small_target_survives_a_shut_in_and_reopen() {
         end.well_bhp_bar[0],
         case.accepted_well_controls()[0].bhp_bar
     );
-    assert_closes(&start, &end);
+    assert_closes(&start, &end, 3);
+}
+
+/// A small target on a two-completion producer whose connection pressures straddle the control's
+/// first BHP guess (PR #214 review). The cells start at SPE5's 274.54 bar, the second completion
+/// is 5 bar deeper, and the limit is 269 bar: the guess, halfway between the limit and the mean
+/// connection pressure, is 270.52 bar, above the deeper completion's 269.54. Started there the
+/// deeper completion cross-flows and every retry fails, because a retry starts from the same
+/// guess. The target is what a fixed 269.25 bar delivers over the same step, so the accepted
+/// solve must land on 269.25 bar with both completions producing.
+#[test]
+fn comp_well_a_two_completion_small_target_starts_on_the_flowing_side() {
+    let limit_bar = 269.0;
+    let fixed_bar = 269.25;
+    let two_completions = |control: WellControlConfig| {
+        let mut config = single_cell(control, 1e-3);
+        config.grid.cells = 2;
+        config.wells[0].completions = vec![
+            CompletionConfig {
+                cell: 0,
+                well_index: 1e-3,
+                head_offset_bar: 0.0,
+            },
+            CompletionConfig {
+                cell: 1,
+                well_index: 1e-3,
+                head_offset_bar: 5.0,
+            },
+        ];
+        config
+    };
+    let (_, _, fixed) = one_step(two_completions(WellControlConfig::Bhp {
+        target_bar: fixed_bar,
+    }));
+    let target = liquid_volume(&fixed) / DT;
+    assert!(target < 0.0 && target > -1.0, "target {target}");
+    // Both completions produce at the fixed BHP.
+    for cell in 0..2 {
+        assert!(fixed.pressure[cell] - fixed_bar > 0.0);
+    }
+
+    let (case, before, after) = one_step(two_completions(WellControlConfig::SurfaceRate {
+        target_m3_per_day: target,
+        phase: SurfacePhaseConfig::Liquid,
+        bhp_limit_bar: limit_bar,
+    }));
+    let control = case.accepted_well_controls()[0];
+    assert!(!control.on_bhp_limit, "the limit was reported as binding");
+    assert!(
+        (control.bhp_bar - fixed_bar).abs() < 1e-4,
+        "BHP {} against the fixed run's {fixed_bar}",
+        control.bhp_bar
+    );
+    let rate = after.well_surface_rates.as_ref().unwrap()[0].liquid_m3_per_day;
+    assert!(
+        (rate - target).abs() <= RATE_TOLERANCE,
+        "liquid rate {rate} against {target}"
+    );
+    assert_closes(&before, &after, 1);
 }
