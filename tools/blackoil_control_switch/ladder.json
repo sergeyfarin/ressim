@@ -1,0 +1,1013 @@
+{
+ "comment": "#216 ladder. base is the #209 worker payload (buildCreatePayloadFromState input). Targets were fixed from oracle.py --design before any ResSim run of the ladder.",
+ "base": {
+  "nx": 1,
+  "ny": 1,
+  "nz": 1,
+  "initialPressure": 300,
+  "c_o": 0.0001,
+  "c_w": 1e-05,
+  "injectorEnabled": false,
+  "producerControlMode": "rate",
+  "targetProducerSurfaceRate": 0,
+  "bhpMin": 290,
+  "producerBhp": 290,
+  "permMode": "uniform"
+ },
+ "design_switch_times": [
+  4.0,
+  0.6,
+  0.05
+ ],
+ "compare_times": [
+  0.25,
+  0.5,
+  0.75,
+  1,
+  1.25,
+  1.5,
+  1.75,
+  2
+ ],
+ "targets": [
+  {
+   "key": "stay",
+   "q": 0.0037,
+   "role": "stays on rate through the 2 d horizon (oracle switch ~4 d)"
+  },
+  {
+   "key": "mid",
+   "q": 0.025,
+   "role": "switches near mid-horizon (oracle ~0.59 d)"
+  },
+  {
+   "key": "early",
+   "q": 0.3,
+   "role": "switches a few substeps in (oracle ~0.05 d)"
+  },
+  {
+   "key": "q209",
+   "q": 1.0,
+   "role": "the #209 payload: switches inside the first report step (~0.0136 d)"
+  },
+  {
+   "key": "overdeliver",
+   "q": 20.0,
+   "role": "above the 12.34 m3/day deliverability at 300 bar: on BHP from the first step"
+  },
+  {
+   "key": "zero",
+   "q": 0.0,
+   "role": "control: zero target"
+  }
+ ],
+ "levels": [
+  {
+   "key": "L0",
+   "deltaTDays": 1.0,
+   "steps": 2,
+   "max_sat_change_per_step": 0.1,
+   "max_pressure_change_per_step": 75,
+   "max_well_rate_change_fraction": 0.75
+  },
+  {
+   "key": "L1",
+   "deltaTDays": 0.5,
+   "steps": 4,
+   "max_sat_change_per_step": 0.05,
+   "max_pressure_change_per_step": 37.5,
+   "max_well_rate_change_fraction": 0.375
+  },
+  {
+   "key": "L2",
+   "deltaTDays": 0.25,
+   "steps": 8,
+   "max_sat_change_per_step": 0.025,
+   "max_pressure_change_per_step": 18.75,
+   "max_well_rate_change_fraction": 0.1875
+  },
+  {
+   "key": "L3",
+   "deltaTDays": 0.125,
+   "steps": 16,
+   "max_sat_change_per_step": 0.0125,
+   "max_pressure_change_per_step": 9.375,
+   "max_well_rate_change_fraction": 0.09375
+  },
+  {
+   "key": "L4",
+   "deltaTDays": 0.0625,
+   "steps": 32,
+   "max_sat_change_per_step": 0.01,
+   "max_pressure_change_per_step": 4.6875,
+   "max_well_rate_change_fraction": 0.046875
+  }
+ ],
+ "solvers": [
+  "impes",
+  "fim"
+ ],
+ "runs": [
+  {
+   "id": "stay-impes-L0",
+   "target": "stay",
+   "solver": "impes",
+   "level": "L0",
+   "state": {
+    "targetProducerRate": 0.0037,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.1,
+    "max_pressure_change_per_step": 75,
+    "max_well_rate_change_fraction": 0.75
+   },
+   "steps": 2,
+   "deltaTDays": 1.0
+  },
+  {
+   "id": "stay-impes-L1",
+   "target": "stay",
+   "solver": "impes",
+   "level": "L1",
+   "state": {
+    "targetProducerRate": 0.0037,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.05,
+    "max_pressure_change_per_step": 37.5,
+    "max_well_rate_change_fraction": 0.375
+   },
+   "steps": 4,
+   "deltaTDays": 0.5
+  },
+  {
+   "id": "stay-impes-L2",
+   "target": "stay",
+   "solver": "impes",
+   "level": "L2",
+   "state": {
+    "targetProducerRate": 0.0037,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.025,
+    "max_pressure_change_per_step": 18.75,
+    "max_well_rate_change_fraction": 0.1875
+   },
+   "steps": 8,
+   "deltaTDays": 0.25
+  },
+  {
+   "id": "stay-impes-L3",
+   "target": "stay",
+   "solver": "impes",
+   "level": "L3",
+   "state": {
+    "targetProducerRate": 0.0037,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.0125,
+    "max_pressure_change_per_step": 9.375,
+    "max_well_rate_change_fraction": 0.09375
+   },
+   "steps": 16,
+   "deltaTDays": 0.125
+  },
+  {
+   "id": "stay-impes-L4",
+   "target": "stay",
+   "solver": "impes",
+   "level": "L4",
+   "state": {
+    "targetProducerRate": 0.0037,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.01,
+    "max_pressure_change_per_step": 4.6875,
+    "max_well_rate_change_fraction": 0.046875
+   },
+   "steps": 32,
+   "deltaTDays": 0.0625
+  },
+  {
+   "id": "stay-fim-L0",
+   "target": "stay",
+   "solver": "fim",
+   "level": "L0",
+   "state": {
+    "targetProducerRate": 0.0037,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.1,
+    "max_pressure_change_per_step": 75,
+    "max_well_rate_change_fraction": 0.75
+   },
+   "steps": 2,
+   "deltaTDays": 1.0
+  },
+  {
+   "id": "stay-fim-L1",
+   "target": "stay",
+   "solver": "fim",
+   "level": "L1",
+   "state": {
+    "targetProducerRate": 0.0037,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.05,
+    "max_pressure_change_per_step": 37.5,
+    "max_well_rate_change_fraction": 0.375
+   },
+   "steps": 4,
+   "deltaTDays": 0.5
+  },
+  {
+   "id": "stay-fim-L2",
+   "target": "stay",
+   "solver": "fim",
+   "level": "L2",
+   "state": {
+    "targetProducerRate": 0.0037,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.025,
+    "max_pressure_change_per_step": 18.75,
+    "max_well_rate_change_fraction": 0.1875
+   },
+   "steps": 8,
+   "deltaTDays": 0.25
+  },
+  {
+   "id": "stay-fim-L3",
+   "target": "stay",
+   "solver": "fim",
+   "level": "L3",
+   "state": {
+    "targetProducerRate": 0.0037,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.0125,
+    "max_pressure_change_per_step": 9.375,
+    "max_well_rate_change_fraction": 0.09375
+   },
+   "steps": 16,
+   "deltaTDays": 0.125
+  },
+  {
+   "id": "stay-fim-L4",
+   "target": "stay",
+   "solver": "fim",
+   "level": "L4",
+   "state": {
+    "targetProducerRate": 0.0037,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.01,
+    "max_pressure_change_per_step": 4.6875,
+    "max_well_rate_change_fraction": 0.046875
+   },
+   "steps": 32,
+   "deltaTDays": 0.0625
+  },
+  {
+   "id": "mid-impes-L0",
+   "target": "mid",
+   "solver": "impes",
+   "level": "L0",
+   "state": {
+    "targetProducerRate": 0.025,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.1,
+    "max_pressure_change_per_step": 75,
+    "max_well_rate_change_fraction": 0.75
+   },
+   "steps": 2,
+   "deltaTDays": 1.0
+  },
+  {
+   "id": "mid-impes-L1",
+   "target": "mid",
+   "solver": "impes",
+   "level": "L1",
+   "state": {
+    "targetProducerRate": 0.025,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.05,
+    "max_pressure_change_per_step": 37.5,
+    "max_well_rate_change_fraction": 0.375
+   },
+   "steps": 4,
+   "deltaTDays": 0.5
+  },
+  {
+   "id": "mid-impes-L2",
+   "target": "mid",
+   "solver": "impes",
+   "level": "L2",
+   "state": {
+    "targetProducerRate": 0.025,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.025,
+    "max_pressure_change_per_step": 18.75,
+    "max_well_rate_change_fraction": 0.1875
+   },
+   "steps": 8,
+   "deltaTDays": 0.25
+  },
+  {
+   "id": "mid-impes-L3",
+   "target": "mid",
+   "solver": "impes",
+   "level": "L3",
+   "state": {
+    "targetProducerRate": 0.025,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.0125,
+    "max_pressure_change_per_step": 9.375,
+    "max_well_rate_change_fraction": 0.09375
+   },
+   "steps": 16,
+   "deltaTDays": 0.125
+  },
+  {
+   "id": "mid-impes-L4",
+   "target": "mid",
+   "solver": "impes",
+   "level": "L4",
+   "state": {
+    "targetProducerRate": 0.025,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.01,
+    "max_pressure_change_per_step": 4.6875,
+    "max_well_rate_change_fraction": 0.046875
+   },
+   "steps": 32,
+   "deltaTDays": 0.0625
+  },
+  {
+   "id": "mid-fim-L0",
+   "target": "mid",
+   "solver": "fim",
+   "level": "L0",
+   "state": {
+    "targetProducerRate": 0.025,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.1,
+    "max_pressure_change_per_step": 75,
+    "max_well_rate_change_fraction": 0.75
+   },
+   "steps": 2,
+   "deltaTDays": 1.0
+  },
+  {
+   "id": "mid-fim-L1",
+   "target": "mid",
+   "solver": "fim",
+   "level": "L1",
+   "state": {
+    "targetProducerRate": 0.025,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.05,
+    "max_pressure_change_per_step": 37.5,
+    "max_well_rate_change_fraction": 0.375
+   },
+   "steps": 4,
+   "deltaTDays": 0.5
+  },
+  {
+   "id": "mid-fim-L2",
+   "target": "mid",
+   "solver": "fim",
+   "level": "L2",
+   "state": {
+    "targetProducerRate": 0.025,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.025,
+    "max_pressure_change_per_step": 18.75,
+    "max_well_rate_change_fraction": 0.1875
+   },
+   "steps": 8,
+   "deltaTDays": 0.25
+  },
+  {
+   "id": "mid-fim-L3",
+   "target": "mid",
+   "solver": "fim",
+   "level": "L3",
+   "state": {
+    "targetProducerRate": 0.025,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.0125,
+    "max_pressure_change_per_step": 9.375,
+    "max_well_rate_change_fraction": 0.09375
+   },
+   "steps": 16,
+   "deltaTDays": 0.125
+  },
+  {
+   "id": "mid-fim-L4",
+   "target": "mid",
+   "solver": "fim",
+   "level": "L4",
+   "state": {
+    "targetProducerRate": 0.025,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.01,
+    "max_pressure_change_per_step": 4.6875,
+    "max_well_rate_change_fraction": 0.046875
+   },
+   "steps": 32,
+   "deltaTDays": 0.0625
+  },
+  {
+   "id": "early-impes-L0",
+   "target": "early",
+   "solver": "impes",
+   "level": "L0",
+   "state": {
+    "targetProducerRate": 0.3,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.1,
+    "max_pressure_change_per_step": 75,
+    "max_well_rate_change_fraction": 0.75
+   },
+   "steps": 2,
+   "deltaTDays": 1.0
+  },
+  {
+   "id": "early-impes-L1",
+   "target": "early",
+   "solver": "impes",
+   "level": "L1",
+   "state": {
+    "targetProducerRate": 0.3,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.05,
+    "max_pressure_change_per_step": 37.5,
+    "max_well_rate_change_fraction": 0.375
+   },
+   "steps": 4,
+   "deltaTDays": 0.5
+  },
+  {
+   "id": "early-impes-L2",
+   "target": "early",
+   "solver": "impes",
+   "level": "L2",
+   "state": {
+    "targetProducerRate": 0.3,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.025,
+    "max_pressure_change_per_step": 18.75,
+    "max_well_rate_change_fraction": 0.1875
+   },
+   "steps": 8,
+   "deltaTDays": 0.25
+  },
+  {
+   "id": "early-impes-L3",
+   "target": "early",
+   "solver": "impes",
+   "level": "L3",
+   "state": {
+    "targetProducerRate": 0.3,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.0125,
+    "max_pressure_change_per_step": 9.375,
+    "max_well_rate_change_fraction": 0.09375
+   },
+   "steps": 16,
+   "deltaTDays": 0.125
+  },
+  {
+   "id": "early-impes-L4",
+   "target": "early",
+   "solver": "impes",
+   "level": "L4",
+   "state": {
+    "targetProducerRate": 0.3,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.01,
+    "max_pressure_change_per_step": 4.6875,
+    "max_well_rate_change_fraction": 0.046875
+   },
+   "steps": 32,
+   "deltaTDays": 0.0625
+  },
+  {
+   "id": "early-fim-L0",
+   "target": "early",
+   "solver": "fim",
+   "level": "L0",
+   "state": {
+    "targetProducerRate": 0.3,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.1,
+    "max_pressure_change_per_step": 75,
+    "max_well_rate_change_fraction": 0.75
+   },
+   "steps": 2,
+   "deltaTDays": 1.0
+  },
+  {
+   "id": "early-fim-L1",
+   "target": "early",
+   "solver": "fim",
+   "level": "L1",
+   "state": {
+    "targetProducerRate": 0.3,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.05,
+    "max_pressure_change_per_step": 37.5,
+    "max_well_rate_change_fraction": 0.375
+   },
+   "steps": 4,
+   "deltaTDays": 0.5
+  },
+  {
+   "id": "early-fim-L2",
+   "target": "early",
+   "solver": "fim",
+   "level": "L2",
+   "state": {
+    "targetProducerRate": 0.3,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.025,
+    "max_pressure_change_per_step": 18.75,
+    "max_well_rate_change_fraction": 0.1875
+   },
+   "steps": 8,
+   "deltaTDays": 0.25
+  },
+  {
+   "id": "early-fim-L3",
+   "target": "early",
+   "solver": "fim",
+   "level": "L3",
+   "state": {
+    "targetProducerRate": 0.3,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.0125,
+    "max_pressure_change_per_step": 9.375,
+    "max_well_rate_change_fraction": 0.09375
+   },
+   "steps": 16,
+   "deltaTDays": 0.125
+  },
+  {
+   "id": "early-fim-L4",
+   "target": "early",
+   "solver": "fim",
+   "level": "L4",
+   "state": {
+    "targetProducerRate": 0.3,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.01,
+    "max_pressure_change_per_step": 4.6875,
+    "max_well_rate_change_fraction": 0.046875
+   },
+   "steps": 32,
+   "deltaTDays": 0.0625
+  },
+  {
+   "id": "q209-impes-L0",
+   "target": "q209",
+   "solver": "impes",
+   "level": "L0",
+   "state": {
+    "targetProducerRate": 1.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.1,
+    "max_pressure_change_per_step": 75,
+    "max_well_rate_change_fraction": 0.75
+   },
+   "steps": 2,
+   "deltaTDays": 1.0
+  },
+  {
+   "id": "q209-impes-L1",
+   "target": "q209",
+   "solver": "impes",
+   "level": "L1",
+   "state": {
+    "targetProducerRate": 1.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.05,
+    "max_pressure_change_per_step": 37.5,
+    "max_well_rate_change_fraction": 0.375
+   },
+   "steps": 4,
+   "deltaTDays": 0.5
+  },
+  {
+   "id": "q209-impes-L2",
+   "target": "q209",
+   "solver": "impes",
+   "level": "L2",
+   "state": {
+    "targetProducerRate": 1.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.025,
+    "max_pressure_change_per_step": 18.75,
+    "max_well_rate_change_fraction": 0.1875
+   },
+   "steps": 8,
+   "deltaTDays": 0.25
+  },
+  {
+   "id": "q209-impes-L3",
+   "target": "q209",
+   "solver": "impes",
+   "level": "L3",
+   "state": {
+    "targetProducerRate": 1.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.0125,
+    "max_pressure_change_per_step": 9.375,
+    "max_well_rate_change_fraction": 0.09375
+   },
+   "steps": 16,
+   "deltaTDays": 0.125
+  },
+  {
+   "id": "q209-impes-L4",
+   "target": "q209",
+   "solver": "impes",
+   "level": "L4",
+   "state": {
+    "targetProducerRate": 1.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.01,
+    "max_pressure_change_per_step": 4.6875,
+    "max_well_rate_change_fraction": 0.046875
+   },
+   "steps": 32,
+   "deltaTDays": 0.0625
+  },
+  {
+   "id": "q209-fim-L0",
+   "target": "q209",
+   "solver": "fim",
+   "level": "L0",
+   "state": {
+    "targetProducerRate": 1.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.1,
+    "max_pressure_change_per_step": 75,
+    "max_well_rate_change_fraction": 0.75
+   },
+   "steps": 2,
+   "deltaTDays": 1.0
+  },
+  {
+   "id": "q209-fim-L1",
+   "target": "q209",
+   "solver": "fim",
+   "level": "L1",
+   "state": {
+    "targetProducerRate": 1.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.05,
+    "max_pressure_change_per_step": 37.5,
+    "max_well_rate_change_fraction": 0.375
+   },
+   "steps": 4,
+   "deltaTDays": 0.5
+  },
+  {
+   "id": "q209-fim-L2",
+   "target": "q209",
+   "solver": "fim",
+   "level": "L2",
+   "state": {
+    "targetProducerRate": 1.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.025,
+    "max_pressure_change_per_step": 18.75,
+    "max_well_rate_change_fraction": 0.1875
+   },
+   "steps": 8,
+   "deltaTDays": 0.25
+  },
+  {
+   "id": "q209-fim-L3",
+   "target": "q209",
+   "solver": "fim",
+   "level": "L3",
+   "state": {
+    "targetProducerRate": 1.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.0125,
+    "max_pressure_change_per_step": 9.375,
+    "max_well_rate_change_fraction": 0.09375
+   },
+   "steps": 16,
+   "deltaTDays": 0.125
+  },
+  {
+   "id": "q209-fim-L4",
+   "target": "q209",
+   "solver": "fim",
+   "level": "L4",
+   "state": {
+    "targetProducerRate": 1.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.01,
+    "max_pressure_change_per_step": 4.6875,
+    "max_well_rate_change_fraction": 0.046875
+   },
+   "steps": 32,
+   "deltaTDays": 0.0625
+  },
+  {
+   "id": "overdeliver-impes-L0",
+   "target": "overdeliver",
+   "solver": "impes",
+   "level": "L0",
+   "state": {
+    "targetProducerRate": 20.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.1,
+    "max_pressure_change_per_step": 75,
+    "max_well_rate_change_fraction": 0.75
+   },
+   "steps": 2,
+   "deltaTDays": 1.0
+  },
+  {
+   "id": "overdeliver-impes-L1",
+   "target": "overdeliver",
+   "solver": "impes",
+   "level": "L1",
+   "state": {
+    "targetProducerRate": 20.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.05,
+    "max_pressure_change_per_step": 37.5,
+    "max_well_rate_change_fraction": 0.375
+   },
+   "steps": 4,
+   "deltaTDays": 0.5
+  },
+  {
+   "id": "overdeliver-impes-L2",
+   "target": "overdeliver",
+   "solver": "impes",
+   "level": "L2",
+   "state": {
+    "targetProducerRate": 20.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.025,
+    "max_pressure_change_per_step": 18.75,
+    "max_well_rate_change_fraction": 0.1875
+   },
+   "steps": 8,
+   "deltaTDays": 0.25
+  },
+  {
+   "id": "overdeliver-impes-L3",
+   "target": "overdeliver",
+   "solver": "impes",
+   "level": "L3",
+   "state": {
+    "targetProducerRate": 20.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.0125,
+    "max_pressure_change_per_step": 9.375,
+    "max_well_rate_change_fraction": 0.09375
+   },
+   "steps": 16,
+   "deltaTDays": 0.125
+  },
+  {
+   "id": "overdeliver-impes-L4",
+   "target": "overdeliver",
+   "solver": "impes",
+   "level": "L4",
+   "state": {
+    "targetProducerRate": 20.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.01,
+    "max_pressure_change_per_step": 4.6875,
+    "max_well_rate_change_fraction": 0.046875
+   },
+   "steps": 32,
+   "deltaTDays": 0.0625
+  },
+  {
+   "id": "overdeliver-fim-L0",
+   "target": "overdeliver",
+   "solver": "fim",
+   "level": "L0",
+   "state": {
+    "targetProducerRate": 20.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.1,
+    "max_pressure_change_per_step": 75,
+    "max_well_rate_change_fraction": 0.75
+   },
+   "steps": 2,
+   "deltaTDays": 1.0
+  },
+  {
+   "id": "overdeliver-fim-L1",
+   "target": "overdeliver",
+   "solver": "fim",
+   "level": "L1",
+   "state": {
+    "targetProducerRate": 20.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.05,
+    "max_pressure_change_per_step": 37.5,
+    "max_well_rate_change_fraction": 0.375
+   },
+   "steps": 4,
+   "deltaTDays": 0.5
+  },
+  {
+   "id": "overdeliver-fim-L2",
+   "target": "overdeliver",
+   "solver": "fim",
+   "level": "L2",
+   "state": {
+    "targetProducerRate": 20.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.025,
+    "max_pressure_change_per_step": 18.75,
+    "max_well_rate_change_fraction": 0.1875
+   },
+   "steps": 8,
+   "deltaTDays": 0.25
+  },
+  {
+   "id": "overdeliver-fim-L3",
+   "target": "overdeliver",
+   "solver": "fim",
+   "level": "L3",
+   "state": {
+    "targetProducerRate": 20.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.0125,
+    "max_pressure_change_per_step": 9.375,
+    "max_well_rate_change_fraction": 0.09375
+   },
+   "steps": 16,
+   "deltaTDays": 0.125
+  },
+  {
+   "id": "overdeliver-fim-L4",
+   "target": "overdeliver",
+   "solver": "fim",
+   "level": "L4",
+   "state": {
+    "targetProducerRate": 20.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.01,
+    "max_pressure_change_per_step": 4.6875,
+    "max_well_rate_change_fraction": 0.046875
+   },
+   "steps": 32,
+   "deltaTDays": 0.0625
+  },
+  {
+   "id": "zero-impes-L0",
+   "target": "zero",
+   "solver": "impes",
+   "level": "L0",
+   "state": {
+    "targetProducerRate": 0.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.1,
+    "max_pressure_change_per_step": 75,
+    "max_well_rate_change_fraction": 0.75
+   },
+   "steps": 2,
+   "deltaTDays": 1.0
+  },
+  {
+   "id": "zero-impes-L1",
+   "target": "zero",
+   "solver": "impes",
+   "level": "L1",
+   "state": {
+    "targetProducerRate": 0.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.05,
+    "max_pressure_change_per_step": 37.5,
+    "max_well_rate_change_fraction": 0.375
+   },
+   "steps": 4,
+   "deltaTDays": 0.5
+  },
+  {
+   "id": "zero-impes-L2",
+   "target": "zero",
+   "solver": "impes",
+   "level": "L2",
+   "state": {
+    "targetProducerRate": 0.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.025,
+    "max_pressure_change_per_step": 18.75,
+    "max_well_rate_change_fraction": 0.1875
+   },
+   "steps": 8,
+   "deltaTDays": 0.25
+  },
+  {
+   "id": "zero-impes-L3",
+   "target": "zero",
+   "solver": "impes",
+   "level": "L3",
+   "state": {
+    "targetProducerRate": 0.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.0125,
+    "max_pressure_change_per_step": 9.375,
+    "max_well_rate_change_fraction": 0.09375
+   },
+   "steps": 16,
+   "deltaTDays": 0.125
+  },
+  {
+   "id": "zero-impes-L4",
+   "target": "zero",
+   "solver": "impes",
+   "level": "L4",
+   "state": {
+    "targetProducerRate": 0.0,
+    "fimEnabled": false,
+    "max_sat_change_per_step": 0.01,
+    "max_pressure_change_per_step": 4.6875,
+    "max_well_rate_change_fraction": 0.046875
+   },
+   "steps": 32,
+   "deltaTDays": 0.0625
+  },
+  {
+   "id": "zero-fim-L0",
+   "target": "zero",
+   "solver": "fim",
+   "level": "L0",
+   "state": {
+    "targetProducerRate": 0.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.1,
+    "max_pressure_change_per_step": 75,
+    "max_well_rate_change_fraction": 0.75
+   },
+   "steps": 2,
+   "deltaTDays": 1.0
+  },
+  {
+   "id": "zero-fim-L1",
+   "target": "zero",
+   "solver": "fim",
+   "level": "L1",
+   "state": {
+    "targetProducerRate": 0.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.05,
+    "max_pressure_change_per_step": 37.5,
+    "max_well_rate_change_fraction": 0.375
+   },
+   "steps": 4,
+   "deltaTDays": 0.5
+  },
+  {
+   "id": "zero-fim-L2",
+   "target": "zero",
+   "solver": "fim",
+   "level": "L2",
+   "state": {
+    "targetProducerRate": 0.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.025,
+    "max_pressure_change_per_step": 18.75,
+    "max_well_rate_change_fraction": 0.1875
+   },
+   "steps": 8,
+   "deltaTDays": 0.25
+  },
+  {
+   "id": "zero-fim-L3",
+   "target": "zero",
+   "solver": "fim",
+   "level": "L3",
+   "state": {
+    "targetProducerRate": 0.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.0125,
+    "max_pressure_change_per_step": 9.375,
+    "max_well_rate_change_fraction": 0.09375
+   },
+   "steps": 16,
+   "deltaTDays": 0.125
+  },
+  {
+   "id": "zero-fim-L4",
+   "target": "zero",
+   "solver": "fim",
+   "level": "L4",
+   "state": {
+    "targetProducerRate": 0.0,
+    "fimEnabled": true,
+    "max_sat_change_per_step": 0.01,
+    "max_pressure_change_per_step": 4.6875,
+    "max_well_rate_change_fraction": 0.046875
+   },
+   "steps": 32,
+   "deltaTDays": 0.0625
+  }
+ ],
+ "levels_note": "L0-L2 were declared before any run. L3-L4 were added after the first judgement because FIM's first accepted step was 0.25 d at L0-L2, so those levels could not show whether its first-report error contracts. max_sat_change_per_step is clamped at 0.01 by the payload builder, so L4 keeps 0.01."
+}
