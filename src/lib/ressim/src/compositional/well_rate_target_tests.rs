@@ -437,4 +437,53 @@ fn comp_well_a_checkpoint_holding_a_zero_target_is_refused_until_it_says_shut_in
     legacy.config.schedule[0] = event(DT, WellControlConfig::ShutIn);
     let restored = CompositionalCase::restore(&legacy).unwrap();
     assert_eq!(restored.time_days(), case.time_days());
+    assert_eq!(restored.snapshot().well_bhp_bar, vec![0.0]);
+    assert_eq!(
+        restored.snapshot().cumulative_well_moles,
+        case.snapshot().cumulative_well_moles
+    );
+}
+
+/// The same remedy when the zero target was the control **in force** at the checkpoint (PR #214
+/// review). Before #208 such a well ran on its limit, so its checkpoint carries the limit as its
+/// flowing BHP. Once the control says `shut-in`, the restored snapshot reports no flowing BHP,
+/// as a well shut in by an event does, while the production the well already made stays in its
+/// ledger, and the next step moves nothing.
+#[test]
+fn comp_well_a_checkpoint_with_a_zero_target_in_force_restores_shut_in_without_flowing_bhp() {
+    // A pre-#208 zero target ran at the limit: a capacity-limited target reproduces that state.
+    let mut case = CompositionalCase::new(single_cell(liquid(-1e3), SMALL_WELL_INDEX)).unwrap();
+    for _ in 0..2 {
+        let outcome = case.step(DT);
+        assert_eq!(outcome.well_controls[0].active, ActiveWellControl::BhpLimit);
+    }
+    let mut legacy = case.checkpoint();
+    assert_eq!(legacy.well_bhp_bar, vec![LIMIT_BAR]);
+    legacy.config.wells[0].control = liquid(0.0);
+    assert!(CompositionalCase::restore(&legacy).is_err());
+
+    legacy.config.wells[0].control = WellControlConfig::ShutIn;
+    let mut restored = CompositionalCase::restore(&legacy).unwrap();
+    let snapshot = restored.snapshot();
+    assert_eq!(
+        snapshot.well_bhp_bar,
+        vec![0.0],
+        "a shut-in well reports a flowing BHP"
+    );
+    let produced = case.snapshot();
+    assert_eq!(
+        snapshot.cumulative_well_moles,
+        produced.cumulative_well_moles
+    );
+    assert_eq!(
+        snapshot.cumulative_well_surface_volumes,
+        produced.cumulative_well_surface_volumes
+    );
+    assert!(total_moles(&snapshot) < 0.0);
+
+    let outcome = restored.step(DT);
+    assert_eq!(outcome.well_controls[0].active, ActiveWellControl::ShutIn);
+    let after = restored.snapshot();
+    assert_eq!(after.cumulative_well_moles, produced.cumulative_well_moles);
+    assert_eq!(after.well_bhp_bar, vec![0.0]);
 }

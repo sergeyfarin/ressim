@@ -2264,7 +2264,20 @@ impl CompositionalCase {
                     });
                 }
             }
-            case.run.set_well_bhp_bar(checkpoint.well_bhp_bar.clone());
+            // A well shut in at the checkpoint's clock has no flowing BHP, whatever the checkpoint
+            // says. A checkpoint the engine wrote already has zero there; one whose configuration
+            // was edited to shut a well in (the #208 remedy for a zero target that was in force)
+            // carries the BHP the old control ran at. The production ledgers are left alone.
+            let well_bhp_bar = checkpoint
+                .well_bhp_bar
+                .iter()
+                .zip(&case.wells)
+                .map(|(&bhp, well)| match well.control {
+                    WellControl::ShutIn => 0.0,
+                    _ => bhp,
+                })
+                .collect();
+            case.run.set_well_bhp_bar(well_bhp_bar);
         }
         Ok(case)
     }
@@ -2389,8 +2402,10 @@ pub enum ActiveWellControl {
     Bhp,
     /// A rate control meeting its target, with the BHP solved for.
     Rate,
-    /// A rate control that its BHP limit could not deliver (within the 5% hysteresis), so the well
-    /// ran at the limit and produced or injected what the limit allows.
+    /// A rate control on which the solve selected the BHP limit under the 5% switching rule: the
+    /// limit could not deliver the target by more than 5% of it. That includes a limit that
+    /// delivers somewhat more than the target (up to 5%), so the well can over-deliver slightly
+    /// here; the reported rates are what the limit achieved.
     BhpLimit,
     /// Shut in: no flow.
     ShutIn,

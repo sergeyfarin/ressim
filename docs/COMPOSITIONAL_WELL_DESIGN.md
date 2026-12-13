@@ -158,13 +158,16 @@ binding.
 schedule included, so a checkpoint written before #208 whose configuration holds a zero target does
 not restore, even when a later event has already replaced that control. The error names the field.
 Replace the zero target with `shut-in` in the checkpoint's `config` (base well or event) and
-restore again; nothing else in the checkpoint depends on it. No catalog case or reference fixture
+restore again. If that well is shut in at the checkpoint's clock, the restore reports no flowing
+BHP for it, though the checkpoint carries the BHP its old control ran at; its production ledgers
+keep what it already made. No catalog case or reference fixture
 used a zero target.
 
 **The active control is reported.** Each accepted step's `StepOutcome.well_controls` gives, per
 well in configuration order, the control the solve ran under (`bhp`, `rate`, `bhp-limit` or
-`shut-in`) and its BHP. `bhp-limit` is a rate control its limit could not deliver; the snapshot's
-surface rates and cumulative volumes are then what the limit achieved. An event at the end of the
+`shut-in`) and its BHP. `bhp-limit` means the solve selected the limit under the 5% switching
+rule, so it includes a limit that delivers up to 5% more than the target; the snapshot's surface
+rates and cumulative volumes are then what the limit achieved. An event at the end of the
 step does not rewrite the report, so a step that ends on a shut-in still says what it ran.
 
 ### The BHP update (#163, #175)
@@ -195,7 +198,12 @@ different things.
   limit and the *mean* connection pressure, so for a multi-completion well it can lie past a
   deeper completion's edge. Started there, that completion cross-flows on the first assembly, and
   every retry fails the same way because a retry starts from the same guess. The guess is now put
-  on the flowing side by the same clip; one that already flows is unchanged. This surfaced once
+  on the flowing side by the same clip; one that already flows is unchanged. "Flows" is a strictly
+  positive drawdown at every completion, so a guess at exactly zero drawdown at one completion,
+  which the solve could recover from, also moves. A review replay of such a case (PR #214) found
+  the accepted cell pressure changed by 1.6e-9 bar and Newton took three iterations instead of
+  four. The SPE5 bands and every compositional fixture
+  and scorecard entry reproduce unchanged. This surfaced once
   #208 let small feasible targets reach the rate equation: a two-completion SPE5 producer (heads
   0 and 5 bar, limit 269 bar) guessed 270.52 bar against a 269.54 bar edge and failed all ten
   attempts (`comp_well_a_two_completion_small_target_starts_on_the_flowing_side`).

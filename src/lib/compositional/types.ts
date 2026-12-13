@@ -324,8 +324,10 @@ export interface CompositionalStepFailure {
 }
 
 /**
- * The control a well actually ran under in an accepted step. `bhp-limit` is a rate control its
- * BHP limit could not deliver, so the well ran at the limit and reports what the limit achieved.
+ * The control a well actually ran under in an accepted step. `bhp-limit` is a rate control on
+ * which the solve selected the BHP limit under the 5% switching rule: the limit could not deliver
+ * the target by more than 5% of it. That includes a limit delivering up to 5% more than the
+ * target, so the reported rates (what the limit achieved) can slightly exceed the target.
  */
 export type CompositionalActiveWellControl = 'bhp' | 'rate' | 'bhp-limit' | 'shut-in';
 
