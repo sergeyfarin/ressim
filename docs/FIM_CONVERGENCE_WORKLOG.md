@@ -31,6 +31,26 @@ and are reported as `step-limit` retry rungs and `FimStepStats::step_limit_retri
 Accepted-step growth is capped at 0.9 of each limit's linear estimate. Both nonlinear flavors are
 affected; the Newton update chop keeps its internal 0.2 / 200 bar targets.
 
+**Review round** (`c5694252`, `175f9d9d`; Codex on PR #224). The review found two holes, both
+now closed:
+
+- **The linear retry can spend its 32-retry budget without converging.** A cell relaxing to its
+  well's BHP much faster than any step has a pressure change that barely shrinks with dt. One
+  such step was accepted at 1.0056 bar against a 1 bar cap, at 6.5e-3 d after 32 retries, with
+  no warning (`near_bhp_producer` in `fim::tests::step_limits`). Now two consecutive rejections
+  by the same limit measure the change's exponent in dt. If it is below 0.5, the retry
+  extrapolates on it, floored at 0.1. This is IMPES's `sublinear_retry_factor` rule (#10). The
+  last retry in the budget is at the 1e-6 d minimum step, and a step accepted past a limit
+  raises a solver warning.
+- **The saturation measure missed oil.** It took water and free gas only, so a 0.02 cap let
+  S_o move 0.0238 while S_w moved 0.0129 and S_g 0.0149. It now also takes |ΔS_w + ΔS_g|.
+  IMPES has the same gap: #225.
+
+The #216 ladder rerun with #221's judge is in `docs/BLACK_OIL_VALIDATION.md` #219. The exponent
+rule moves `early` from supported to "contradicted on refinement only": its errors fall, but
+the sign of a 1e-5 residual flips between levels. The SPE1 catalog case is retuned against
+time-converged Flow; see "SPE1 against time-converged Flow" below.
+
 **Control matrix (wasm, OpmAligned).** Base `b9a5ced0`, then `ed6cd590`, with the commands of the
 `fim-solver-debug` skill. Every preset sets maxSatChange 0.05 and 75 bar. Columns: report steps,
 then substeps, retries (linear / nonlinear / mixed) and wall time, base → `ed6cd590`.
@@ -170,10 +190,11 @@ Field pressure at 720 d is 437.7 bar for coarse Flow, 440.6 for refined Flow and
 Before #219, FIM matched coarse Flow, early breakthrough included. `docs/benchmarks/explained.json`
 records this; JutulDarcy, which agrees with Flow at the same steps, gets the same explanation.
 
-**#216 ladder.** Every accepted FIM step is within all three limits on every level. The
-`overdeliver` and `early` rows now pass the referee. `q209` meets every band but fails the
-monotone rule at errors of a few 1e-7 Sm³. `mid` is unchanged, because the +1 m³/day floor in
-the rate measure hides a 0.025 m³/day well's switch. Details:
+**#216 ladder** (rerun after the review, #221's judge). Every accepted FIM step is within all
+three limits on every level. The `overdeliver` row now passes the referee. `q209` meets every
+band but fails the monotone rule at errors near 1e-5 relative. So does `early`, since the
+exponent rule. `mid` is unchanged, because the +1 m³/day floor in the rate measure hides a
+0.025 m³/day well's switch (#222). Details:
 [BLACK_OIL_VALIDATION.md → #219](BLACK_OIL_VALIDATION.md#219--the-216-ladder-with-fim-honouring-the-stability-limits-2026-12-13).
 
 **Fixtures.** Four tests had set tight limits that were inert before #219, and they pin something
