@@ -175,20 +175,69 @@ On the water-pressure decks, refined Flow itself is still moving toward new FIM.
 20x20x3 is 757.7 at Flow's own step, 798.5 at 0.0125 d, and 807.2 for new FIM at either
 spacing. The scorecard and benchmark records were re-recorded on this basis.
 
-**SPE1 at 20x20x3 (benchmark `spe1` section).** The worst producing-GOR gap to Flow moved from
-+0.67 % to −6.44 %, at 720 d on the breakthrough ramp. Rerunning the oracle's 20x20x3 deck with
-`TSTEP 1200*3` instead of `120*30` shows that coarse Flow breaks through early:
+**SPE1 against time-converged Flow** (after the PR #224 review). The review found Flow's 30 d
+report step hiding a large breakthrough error. Flow takes its report step as its largest step, and
+on SPE1 that step moves the gas breakthrough.
 
-| t (d) | Flow, 30 d reports | Flow, 3 d reports | FIM after #219 |
+*Catalog `spe1_gas_injection` (10x10x3).* Flow's producing GOR at 720 d on the catalog deck,
+against the largest step Flow may take:
+
+| Flow max step | 30 d | 3 d | 0.3 d | 0.1 d |
+|---|---|---|---|---|
+| GOR at 720 d | 360.3 | 284.5 | 276.91 | 276.34 |
+
+0.3 d is converged to 0.2 %, so the artifact is now Flow at `--solver-max-time-step-in-days=0.3`,
+sampled on the 30 d report grid (`tools/opm_flow/opm_flow_tool/cases.py`). Against it, the FIM
+worst error over the run, by saturation limit:
+
+| max ΔS | FPR | FOPR | GOR (at 720 d) |
 |---|---|---|---|
-| 630 | 238.9 | 225.4 | 226.2 |
-| 720 | 450.0 | 407.4 | 421.0 |
-| 810 | 745.7 | 769.7 | 745.1 |
-| 900 | 998.1 | 1044.6 | 1007.6 |
+| 0.05 (shipped) | 1.03 % | 1.66 % | 29.0 % |
+| 0.03 | | | 18.0 % |
+| 0.02 | | | 13.3 % |
+| 0.015 | | | 10.3 % |
+| 0.01 | 0.30 % | 0.94 % | 7.06 % |
 
-Field pressure at 720 d is 437.7 bar for coarse Flow, 440.6 for refined Flow and 439.2 for FIM.
-Before #219, FIM matched coarse Flow, early breakthrough included. `docs/benchmarks/explained.json`
-records this; JutulDarcy, which agrees with Flow at the same steps, gets the same explanation.
+The scenario now ships 0.01: 402 substeps and 13.5 s against 140 and 4.5 s. Lower limits get
+closer only slowly, so the GOR band moves from 3 % to 8 % (7.06 % measured plus headroom,
+`spe1_gas_injection.test.ts`). The former band passed only because it compared FIM with Flow at
+the same coarse step: both broke through early.
+
+*20x20x3 (benchmark `spe1` section).* The oracle's deck still compares with Flow at 30 d
+reports, and its replay still uses the former 0.05 limit. The worst producing-GOR gap moved from
++0.67 % to −6.46 % at 720 d. Rerunning the deck with finer TSTEPs:
+
+| t (d) | Flow, 30 d | Flow, 3 d | Flow, 0.3 d | FIM after #219 |
+|---|---|---|---|---|
+| 630 | 238.9 | 225.4 | 225.25 | 226.2 |
+| 720 | 450.0 | 407.4 | 400.56 | 420.9 |
+| 810 | 745.7 | 769.7 | 772.74 | 745.1 |
+| 900 | 998.1 | 1044.6 | 1050.69 | 1007.6 |
+
+Field pressure at 720 d is 437.7 bar for coarse Flow, 440.6 for 3 d Flow and 439.2 for FIM. FIM
+is 5.1 % above time-converged Flow at 720 d, then 3.1–4.1 % below from 810 to 1080 d. That is
+the worst over the 0.3 d run's span, which ends at 3000 d. FIM's values are this branch's
+benchmark series at `a135a275`. The
+catalog sweep points at FIM's own time error at 0.05. This is not measured here, so
+`explained.json` marks the entry `tracked`: #226.
+
+**JutulDarcy final rates against time-refined Flow.** The JutulDarcy section compares
+end-of-run rates. FIM's differ from JutulDarcy's by 1–5 % on six decks, while the refinement
+above checked cumulatives and final fields only. The rates against Flow at a 10× finer report
+step (`src/lib/ressim/target/tmp/fim219r/refine`, scorecard records at `33bc7ba6`):
+
+| Case (refined step) | Rate | FIM vs Jutul | FIM vs refined Flow | Jutul vs refined Flow |
+|---|---|---|---|---|
+| ow-1d-96 (0.025 d) | FOPR / FWPR | −4.50 / +1.34 % | +1.05 / −0.30 % | +5.81 / −1.62 % |
+| ow-2d-12x12 (0.025 d) | FOPR / FWPR / FWIR | −3.31 / +3.00 / +1.13 % | +2.71 / −2.04 / −0.74 % | +6.23 / −4.90 / −1.86 % |
+| sweep-areal (0.5 d) | FOPR / FWPR | −4.85 / +1.02 % | +0.76 / −0.14 % | +5.90 / −1.15 % |
+| sweep-crossflow (0.1 d) | FOPR | −3.48 % | +1.79 % | +5.46 % |
+| sweep-vertical (0.05 d) | FWPR | +1.01 % | −0.26 % | −1.26 % |
+| wf-gravity-stability (0.05 d) | FOPR | −4.31 % | +1.24 % | +5.80 % |
+
+Each flagged rate is 3–5× closer to refined Flow for FIM than for JutulDarcy. Flow at its own
+step is as far off as JutulDarcy. `explained.json` now names these cases and rates; it no longer
+uses a wildcard. The largest remaining FIM residual is ow-2d-12x12 FOPR at +2.7 %.
 
 **#216 ladder** (rerun after the review, #221's judge). Every accepted FIM step is within all
 three limits on every level. The `overdeliver` row now passes the referee. `q209` meets every
