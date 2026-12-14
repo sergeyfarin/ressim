@@ -238,15 +238,15 @@ reference solving the same discrete model, and the commit it was measured on. Th
 <!-- GENERATED:summary -->
 | Area | Reference | Tightest criterion | Band | Band used | Largest same-model gap | Measured on |
 |---|---|---|---|---|---|---|
-| 1D waterflood breakthrough | Buckley-Leverett + Welge | BL-Case-A nx=24: breakthrough_rel_err 9.54 % | 15.0 % | 64% | — | `99dac756` |
-| SPE1 Case 1, 10 years | Published SPE1 / Flow | 10x10x3: gor_rel_err 1.42 % | 12.0 % | 12% | 10x10x3: vs_flow.WGOR_rel_err -0.92 % (explained) | `746c7b4d` |
-| Three-phase gas drive and injection | OPM Flow | gas_drive: gor_rel_err 0.56 % | 1.0 % | 56% | gas_drive: vs_jutul.FOPR_rel_err +4.49 % (explained) | `99dac756` |
-| Black-oil depletion column | Grid self-convergence, Flow | FIM: sat_gas_finest_pair_gap 1.20 % | 1.5 % | 80% | — | `99dac756` |
-| Generated decks, three solvers | OPM Flow, generated decks | no banded criterion | — | — | water-heavy-step1: sparse.cum.FWPT 70.44 % (explained) | `746c7b4d` |
-| Native vs wasm bindings | Each other | buckley-impes (IMPES): cells_max_abs_diff 0 abs | 1e-09 abs | 0% | — | `99dac756` |
-| FIM convergence, long horizons | Substeps per report step | no banded criterion | — | — | — | `99dac756` |
-| Compositional, matched timestep | OPM flowexp_comp | depletion BHP: worst_pressure_diff 0.00951 bar | 0.02 bar | 48% | depletion BHP: cum_production_worst_component_rel_err +0.09 % | `99dac756` |
-| Second simulator on the same decks | JutulDarcy vs Flow and FIM | no banded criterion | — | — | dep-pvt-lab-report: fim_vs_jutul.final_FGPR_rel_err +1.31 % (explained) | `746c7b4d` |
+| 1D waterflood breakthrough | Buckley-Leverett + Welge | BL-Case-A nx=24: breakthrough_rel_err 9.54 % | 15.0 % | 64% | — | `68dbc959` |
+| SPE1 Case 1, 10 years | Published SPE1 / Flow | 10x10x3: gor_rel_err 2.13 % | 12.0 % | 18% | 20x20x3: vs_flow.WGOR_rel_err -6.44 % (explained) | `68dbc959` |
+| Three-phase gas drive and injection | OPM Flow | gas_drive: gor_rel_err 0.85 % | 1.0 % | 85% | gas_drive: vs_jutul.FOPR_rel_err +3.76 % (explained) | `68dbc959` |
+| Black-oil depletion column | Grid self-convergence, Flow | IMPES: sat_gas_finest_pair_gap 1.20 % | 1.5 % | 80% | — | `68dbc959` |
+| Generated decks, three solvers | OPM Flow, generated decks | no banded criterion | — | — | water-heavy-step1: sparse.cum.FWPT 99.36 % (explained) | `68dbc959` |
+| Native vs wasm bindings | Each other | buckley-impes (IMPES): cells_max_abs_diff 0 abs | 1e-09 abs | 0% | — | `68dbc959` |
+| FIM convergence, long horizons | Substeps per report step | no banded criterion | — | — | — | `68dbc959` |
+| Compositional, matched timestep | OPM flowexp_comp | depletion BHP: worst_pressure_diff 0.00951 bar | 0.02 bar | 48% | depletion BHP: cum_production_worst_component_rel_err +0.09 % | `68dbc959` |
+| Second simulator on the same decks | JutulDarcy vs Flow and FIM | no banded criterion | — | — | sweep-areal: fim_vs_jutul.final_FOPR_rel_err -4.85 % (explained) | `68dbc959` |
 <!-- /GENERATED:summary -->
 
 Scenario tests (`pnpm run test:scenarios`) also grade each case in the picker against its own

@@ -3,11 +3,19 @@
  "entries": [
   {
    "section": "spe1",
+   "case": "20x20x3",
+   "metric": "vs_flow.WGOR_rel_err",
+   "status": "explained",
+   "ref": "docs/FIM_CONVERGENCE_WORKLOG.md, \"FIM honours the user stability limits\" (#219)",
+   "note": "Flow's 30 d report step, not a ResSim gap. The worst value is at 720 d, on the breakthrough ramp. ResSim's producing GOR is 421.0 against Flow's 450.0 at 30 d reports. Flow at 3 d reports (TSTEP 1200*3 on the oracle's 20x20x3 deck) gives 407.4 there, and 225.4 at 630 d, where coarse Flow already reads 238.9: coarse Flow breaks through early. Against the 3 d run, ResSim is +3.3 % at 720 d, -3.2 % at 810 d and -3.5 % at 900 d; coarse Flow is +10.5 %, -3.1 % and -4.5 %. Before #219, FIM matched coarse Flow to 0.67 % because it took the same steps. No band changed."
+  },
+  {
+   "section": "spe1",
    "case": "*",
    "metric": "vs_flow.*",
    "status": "explained",
    "ref": "BLACK_OIL_VALIDATION.md §1 (#57)",
-   "note": "Against the faithful published-SPE1 deck. #57 aligned ResSim's SPE1 inputs with SPE1CASE1 (gas above the table incl. its 621.54 bar PVDG row, undersaturated oil branches, rock reference, EQUIL and top depth). Worst gaps now about 0.1 / 0.2 / 0.7 % (p / q_o / GOR); the GOR residual sits on the breakthrough ramp."
+   "note": "Against the faithful published-SPE1 deck. #57 aligned ResSim's SPE1 inputs with SPE1CASE1 (gas above the table incl. its 621.54 bar PVDG row, undersaturated oil branches, rock reference, EQUIL and top depth). Worst gaps now about 0.1 / 0.2 / 0.7 % (p / q_o / GOR); the GOR residual sits on the breakthrough ramp. Since #219, the 10x10x3 worst gaps are 0.13 / 0.35 / 1.1 % (FIM takes the steps the scenario's stability limits allow)."
   },
   {
    "section": "three_phase",
@@ -76,7 +84,7 @@
    ],
    "status": "explained",
    "ref": "opm/reference-decks/small-direct/README.md, \"Generated wasm-preset cumulatives are report-step error\" (#56)",
-   "note": "Report-step error: at the deck's native 1 d schedule the absolute FIM gaps are 27.36 / 70.44 / 15.80 %, but with twenty 0.05 d reports they are 0.00 / 0.27 / 0.01 %. The sparse and dense configurations agree; both are above the 512-row forced-direct threshold, so the agreement is not an independent LU check. No tolerance changed."
+   "note": "Report-step error: at the deck's native 1 d schedule the absolute FIM gaps are 27.36 / 70.44 / 15.80 %, but with twenty 0.05 d reports they are 0.00 / 0.27 / 0.01 %. The sparse and dense configurations agree; both are above the 512-row forced-direct threshold, so the agreement is not an independent LU check. No tolerance changed. Since #219, FIM honours the deck's stability limits, and the native-schedule gaps are 47.38 / 99.36 / 30.00 %. Against Flow at 0.01 d reports, FIM's FOPT is +0.04 % (it was -13.5 % before #219), while Flow's own 1 d run is -32 %: docs/FIM_CONVERGENCE_WORKLOG.md, \"FIM honours the user stability limits\" (#219)."
   },
   {
    "section": "cross_solver",
@@ -87,7 +95,7 @@
    ],
    "status": "explained",
    "ref": "opm/reference-decks/small-direct/README.md, \"Generated wasm-preset cumulatives are report-step error\" (#56)",
-   "note": "Report-step error: the three decks' native 0.25 d absolute FIM gaps of 2.17–2.91 % fall to 0.00 % with five 0.05 d reports. The sparse and dense configurations agree; both are above the 512-row forced-direct threshold, so the agreement is not an independent LU check. No tolerance changed."
+   "note": "Report-step error: the three decks' native 0.25 d absolute FIM gaps of 2.17–2.91 % fall to 0.00 % with five 0.05 d reports. The sparse and dense configurations agree; both are above the 512-row forced-direct threshold, so the agreement is not an independent LU check. No tolerance changed. Since #219, FIM honours the deck's stability limits, and the native-schedule gaps are 4.36-7.25 %. At 0.0125 d reports Flow's FOPT on 20x20x3 is 798.5 Sm3, against 757.7 at its own step and 807.2 for FIM: docs/FIM_CONVERGENCE_WORKLOG.md, \"FIM honours the user stability limits\" (#219)."
   },
   {
    "section": "cross_solver",
@@ -96,6 +104,59 @@
    "status": "tracked",
    "ref": "#104; FIM_G4_INJECTOR_RESV_LIFECYCLE_DESIGN.md §1–2",
    "note": "Does not close under report-step refinement: the absolute FGIT gaps are 9.29 % at six 0.25 d reports, 3.93 % at 0.05 d, 2.93 % at 0.0125 d and 2.67 % at 0.003125 d, while FOPT/FGPT agree to 0.04 % and the worst pressure gap is 3.39 bar at the finest step. The established RESV control difference comes first: Flow uses a report-step regional B_g,ref for the surface-rate constraint (0.006153846 rm3/Sm3 at 200 bar, so 500/B_g,ref = 81,250 Sm3/day; the lifecycle design's 0.0065 predates the G4c1 reciprocal-PVDG correction), while the historical ResSim route converts a local reservoir rate through the current cell B_g (FIM_G4_INJECTOR_RESV_LIFECYCLE_DESIGN.md §1-2; FIM_OPM_CONVERGENCE_EXECUTION_PLAN.md G4c0/G4c1). The sign (ResSim higher) and the shrinking residual are consistent with that difference; refinement alone does not isolate a gas-PVT interpolation defect."
+  },
+  {
+   "section": "cross_solver",
+   "case": "ow-1d-96",
+   "metric": [
+    "*.cum.FWPT",
+    "*.cum.FWIT"
+   ],
+   "status": "explained",
+   "ref": "docs/FIM_CONVERGENCE_WORKLOG.md, \"FIM honours the user stability limits\" (#219)",
+   "note": "Flow's report-step error, not a ResSim gap. Since #219, FIM takes the steps the deck's stability limits allow (404 substeps, against Flow's 121). Against Flow at 0.025 d reports, FIM's cumulatives are -0.11 / -0.25 / -0.18 % (FOPT / FWPT / FWIT), against -0.66 / -3.63 / -2.07 % before #219; Flow's own run is -0.63 / -3.53 / -2.01 %."
+  },
+  {
+   "section": "cross_solver",
+   "case": "ow-2d-12x12",
+   "metric": [
+    "*.cum.FOPT",
+    "*.cum.FWPT",
+    "*.cum.FWIT"
+   ],
+   "status": "explained",
+   "ref": "docs/FIM_CONVERGENCE_WORKLOG.md, \"FIM honours the user stability limits\" (#219)",
+   "note": "Flow's report-step error, not a ResSim gap. Against Flow at 0.025 d reports, FIM's final max |dp| is 0.57 bar (1.18 before #219) and its cumulatives are -0.62 / +0.39 / -0.44 %, against -1.76 / -3.81 / -2.13 % before #219; Flow's own run is -1.76 / -3.80 / -2.13 %."
+  },
+  {
+   "section": "cross_solver",
+   "case": "sweep-areal",
+   "metric": [
+    "*.cum.FWPT",
+    "*.cum.FWIT"
+   ],
+   "status": "explained",
+   "ref": "docs/FIM_CONVERGENCE_WORKLOG.md, \"FIM honours the user stability limits\" (#219)",
+   "note": "Flow's report-step error, not a ResSim gap. Against Flow at 0.5 d reports, FIM's final max |dp| is 0.13 bar (1.13 before #219) and its FWPT / FWIT are +0.37 / +0.22 %, against -2.18 / -1.63 % before #219; Flow's own run is -2.16 / -1.61 %."
+  },
+  {
+   "section": "cross_solver",
+   "case": "sweep-combined",
+   "metric": [
+    "*.cum.FWPT",
+    "*.cum.FWIT"
+   ],
+   "status": "explained",
+   "ref": "docs/FIM_CONVERGENCE_WORKLOG.md, \"FIM honours the user stability limits\" (#219)",
+   "note": "Flow's report-step error, not a ResSim gap. Against Flow at 0.5 d reports, FIM's final max |dp| is 0.76 bar (1.44 before #219) and its FWPT / FWIT are +0.22 / +0.18 %, against -1.44 / -1.29 % before #219; Flow's own run is -0.99 / -0.91 %."
+  },
+  {
+   "section": "jutul",
+   "case": "*",
+   "metric": "fim_vs_jutul.*",
+   "status": "explained",
+   "ref": "docs/FIM_CONVERGENCE_WORKLOG.md, \"FIM honours the user stability limits\" (#219)",
+   "note": "Report-step error shared by the two reference simulators, not a ResSim gap. JutulDarcy agrees with Flow at the same steps (jutul_vs_flow final FOPR within 0.6 % on ow-1d-96, ow-2d-12x12, sweep-areal, sweep-crossflow, sweep-vertical and wf-gravity-stability). Since #219, FIM takes the steps the decks' stability limits allow, and against Flow at a 10x finer report step it is closer than before on each of these decks (cross_solver entries above)."
   }
  ]
 }

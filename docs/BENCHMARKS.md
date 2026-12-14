@@ -37,15 +37,15 @@ it is never the tightest criterion, and it can be the larger error (see Signals 
 <!-- GENERATED:summary -->
 | Area | Reference | Tightest criterion | Band | Band used | Largest same-model gap | Measured on |
 |---|---|---|---|---|---|---|
-| 1D waterflood breakthrough | Buckley-Leverett + Welge | BL-Case-A nx=24: breakthrough_rel_err 9.54 % | 15.0 % | 64% | — | `99dac756` |
-| SPE1 Case 1, 10 years | Published SPE1 / Flow | 10x10x3: gor_rel_err 1.42 % | 12.0 % | 12% | 10x10x3: vs_flow.WGOR_rel_err -0.92 % (explained) | `746c7b4d` |
-| Three-phase gas drive and injection | OPM Flow | gas_drive: gor_rel_err 0.56 % | 1.0 % | 56% | gas_drive: vs_jutul.FOPR_rel_err +4.49 % (explained) | `99dac756` |
-| Black-oil depletion column | Grid self-convergence, Flow | FIM: sat_gas_finest_pair_gap 1.20 % | 1.5 % | 80% | — | `99dac756` |
-| Generated decks, three solvers | OPM Flow, generated decks | no banded criterion | — | — | water-heavy-step1: sparse.cum.FWPT 70.44 % (explained) | `746c7b4d` |
-| Native vs wasm bindings | Each other | buckley-impes (IMPES): cells_max_abs_diff 0 abs | 1e-09 abs | 0% | — | `99dac756` |
-| FIM convergence, long horizons | Substeps per report step | no banded criterion | — | — | — | `99dac756` |
-| Compositional, matched timestep | OPM flowexp_comp | depletion BHP: worst_pressure_diff 0.00951 bar | 0.02 bar | 48% | depletion BHP: cum_production_worst_component_rel_err +0.09 % | `99dac756` |
-| Second simulator on the same decks | JutulDarcy vs Flow and FIM | no banded criterion | — | — | dep-pvt-lab-report: fim_vs_jutul.final_FGPR_rel_err +1.31 % (explained) | `746c7b4d` |
+| 1D waterflood breakthrough | Buckley-Leverett + Welge | BL-Case-A nx=24: breakthrough_rel_err 9.54 % | 15.0 % | 64% | — | `68dbc959` |
+| SPE1 Case 1, 10 years | Published SPE1 / Flow | 10x10x3: gor_rel_err 2.13 % | 12.0 % | 18% | 20x20x3: vs_flow.WGOR_rel_err -6.44 % (explained) | `68dbc959` |
+| Three-phase gas drive and injection | OPM Flow | gas_drive: gor_rel_err 0.85 % | 1.0 % | 85% | gas_drive: vs_jutul.FOPR_rel_err +3.76 % (explained) | `68dbc959` |
+| Black-oil depletion column | Grid self-convergence, Flow | IMPES: sat_gas_finest_pair_gap 1.20 % | 1.5 % | 80% | — | `68dbc959` |
+| Generated decks, three solvers | OPM Flow, generated decks | no banded criterion | — | — | water-heavy-step1: sparse.cum.FWPT 99.36 % (explained) | `68dbc959` |
+| Native vs wasm bindings | Each other | buckley-impes (IMPES): cells_max_abs_diff 0 abs | 1e-09 abs | 0% | — | `68dbc959` |
+| FIM convergence, long horizons | Substeps per report step | no banded criterion | — | — | — | `68dbc959` |
+| Compositional, matched timestep | OPM flowexp_comp | depletion BHP: worst_pressure_diff 0.00951 bar | 0.02 bar | 48% | depletion BHP: cum_production_worst_component_rel_err +0.09 % | `68dbc959` |
+| Second simulator on the same decks | JutulDarcy vs Flow and FIM | no banded criterion | — | — | sweep-areal: fim_vs_jutul.final_FOPR_rel_err -4.85 % (explained) | `68dbc959` |
 <!-- /GENERATED:summary -->
 
 ## Signals
@@ -71,45 +71,75 @@ Cron sends these errors only to `~/.cache/ressim-nightly/cron.log`. The issue's 
 shows when its report was last refreshed.
 
 <!-- GENERATED:signals -->
-**Same-model gaps** — the reference solves the same discrete model, so a difference over 1 % (or 0.5 bar) is a finding until explained. 0 unexplained and untracked, 2 tracked, 24 explained.
+**Same-model gaps** — the reference solves the same discrete model, so a difference over 1 % (or 0.5 bar) is a finding until explained. 0 unexplained and untracked, 2 tracked, 53 explained.
 
 `cross_solver` cumulative rows are absolute relative differences (`abs(a-b)/abs(b)` in `compare_small_direct.py`) and do not assert a direction.
 
 | Section | Case | Metric | Value | Where | Status |
 |---|---|---|---|---|---|
-| cross_solver | gas-rate-10x10x3 | sparse.cum.FGIT | 9.29 % |  | tracked: #104; FIM_G4_INJECTOR_RESV_LIFECYCLE_DESIGN.md §1–2 |
-| cross_solver | gas-rate-10x10x3 | dense.cum.FGIT | 9.29 % |  | tracked: #104; FIM_G4_INJECTOR_RESV_LIFECYCLE_DESIGN.md §1–2 |
-| three_phase | gas_drive | cum_oil_rel_err | -1.37 % | t=20 d | explained: THREE_PHASE_VALIDATION.md §2 (#55) |
-| three_phase | gas_drive | oil_rate_rel_err | +3.92 % | t=20 d | explained: THREE_PHASE_VALIDATION.md §2 (#55) |
-| three_phase | gas_drive | vs_jutul.FOPR_rel_err | +4.49 % | t=20 d | explained: THREE_PHASE_VALIDATION.md §2 (#55) |
+| cross_solver | gas-rate-10x10x3 | sparse.cum.FGIT | 7.63 % |  | tracked: #104; FIM_G4_INJECTOR_RESV_LIFECYCLE_DESIGN.md §1–2 |
+| cross_solver | gas-rate-10x10x3 | dense.cum.FGIT | 7.63 % |  | tracked: #104; FIM_G4_INJECTOR_RESV_LIFECYCLE_DESIGN.md §1–2 |
+| spe1 | 10x10x3 | vs_flow.WGOR_rel_err | -1.14 % | t=720 d | explained: BLACK_OIL_VALIDATION.md §1 (#57) |
+| spe1 | 20x20x3 | vs_flow.WGOR_rel_err | -6.44 % | t=720 d | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| three_phase | gas_drive | oil_rate_rel_err | +3.19 % | t=20 d | explained: THREE_PHASE_VALIDATION.md §2 (#55) |
+| three_phase | gas_drive | vs_jutul.FOPR_rel_err | +3.76 % | t=20 d | explained: THREE_PHASE_VALIDATION.md §2 (#55) |
 | three_phase | gas_drive | jutul_vs_flow.FOPR_rel_err | -2.10 % | t=10 d | explained: THREE_PHASE_VALIDATION.md §2 (#55) |
-| cross_solver | water-heavy-step1 | sparse.cum.FOPT | 27.36 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-heavy-step1 | sparse.cum.FWPT | 70.44 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-heavy-step1 | sparse.cum.FWIT | 15.80 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-heavy-step1 | dense.cum.FOPT | 27.36 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-heavy-step1 | dense.cum.FWPT | 70.44 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-heavy-step1 | dense.cum.FWIT | 15.80 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-pressure-20x20x3 | sparse.cum.FOPT | 2.17 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-pressure-20x20x3 | sparse.cum.FWIT | 2.62 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-pressure-20x20x3 | dense.cum.FOPT | 2.17 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-pressure-20x20x3 | dense.cum.FWIT | 2.62 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-pressure-22x22x1 | sparse.cum.FOPT | 2.52 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-pressure-22x22x1 | sparse.cum.FWIT | 2.91 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-pressure-22x22x1 | dense.cum.FOPT | 2.52 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-pressure-22x22x1 | dense.cum.FWIT | 2.91 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-pressure-23x23x1 | sparse.cum.FOPT | 2.46 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-pressure-23x23x1 | sparse.cum.FWIT | 2.89 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-pressure-23x23x1 | dense.cum.FOPT | 2.46 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
-| cross_solver | water-pressure-23x23x1 | dense.cum.FWIT | 2.89 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | ow-1d-96 | sparse.cum.FWPT | 3.40 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | ow-1d-96 | sparse.cum.FWIT | 1.87 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | ow-1d-96 | dense.cum.FWPT | 3.40 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | ow-1d-96 | dense.cum.FWIT | 1.87 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | ow-2d-12x12 | sparse.cum.FOPT | 1.16 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | ow-2d-12x12 | sparse.cum.FWPT | 4.36 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | ow-2d-12x12 | sparse.cum.FWIT | 1.73 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | ow-2d-12x12 | dense.cum.FOPT | 1.16 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | ow-2d-12x12 | dense.cum.FWPT | 4.36 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | ow-2d-12x12 | dense.cum.FWIT | 1.73 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | sweep-areal | sparse.cum.FWPT | 2.58 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | sweep-areal | sparse.cum.FWIT | 1.86 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | sweep-areal | dense.cum.FWPT | 2.58 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | sweep-areal | dense.cum.FWIT | 1.86 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | sweep-combined | sparse.cum.FWPT | 1.23 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | sweep-combined | sparse.cum.FWIT | 1.09 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | sweep-combined | dense.cum.FWPT | 1.23 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | sweep-combined | dense.cum.FWIT | 1.09 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| cross_solver | water-heavy-step1 | sparse.cum.FOPT | 47.38 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-heavy-step1 | sparse.cum.FWPT | 99.36 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-heavy-step1 | sparse.cum.FWIT | 30.00 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-heavy-step1 | dense.cum.FOPT | 47.38 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-heavy-step1 | dense.cum.FWPT | 99.36 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-heavy-step1 | dense.cum.FWIT | 30.00 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-pressure-20x20x3 | sparse.cum.FOPT | 6.54 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-pressure-20x20x3 | sparse.cum.FWIT | 7.25 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-pressure-20x20x3 | dense.cum.FOPT | 6.54 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-pressure-20x20x3 | dense.cum.FWIT | 7.25 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-pressure-22x22x1 | sparse.cum.FOPT | 4.44 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-pressure-22x22x1 | sparse.cum.FWIT | 4.69 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-pressure-22x22x1 | dense.cum.FOPT | 4.44 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-pressure-22x22x1 | dense.cum.FWIT | 4.69 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-pressure-23x23x1 | sparse.cum.FOPT | 4.36 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-pressure-23x23x1 | sparse.cum.FWIT | 4.64 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-pressure-23x23x1 | dense.cum.FOPT | 4.36 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
+| cross_solver | water-pressure-23x23x1 | dense.cum.FWIT | 4.64 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
 | jutul | dep-pvt-lab-report | jutul_vs_flow.final_FGPR_rel_err | -1.31 % |  | explained: opm/reference-decks/small-direct/README.md, "Saturation tables: nodes above S_gc, and a table's own knots" (#55); OPEN_ITEMS_2026-09-21.md §11 |
 | jutul | dep-pvt-lab-report | fim_vs_jutul.final_FGPR_rel_err | +1.31 % |  | explained: opm/reference-decks/small-direct/README.md, "Saturation tables: nodes above S_gc, and a table's own knots" (#55); OPEN_ITEMS_2026-09-21.md §11 |
+| jutul | ow-1d-96 | fim_vs_jutul.final_FOPR_rel_err | -4.50 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| jutul | ow-1d-96 | fim_vs_jutul.final_FWPR_rel_err | +1.34 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| jutul | ow-2d-12x12 | fim_vs_jutul.final_FOPR_rel_err | -3.31 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| jutul | ow-2d-12x12 | fim_vs_jutul.final_FWIR_rel_err | +1.13 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| jutul | ow-2d-12x12 | fim_vs_jutul.final_FWPR_rel_err | +3.00 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| jutul | sweep-areal | fim_vs_jutul.final_FOPR_rel_err | -4.85 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| jutul | sweep-areal | fim_vs_jutul.final_FWPR_rel_err | +1.02 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| jutul | sweep-crossflow | fim_vs_jutul.final_FOPR_rel_err | -3.48 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| jutul | sweep-vertical | fim_vs_jutul.final_FWPR_rel_err | +1.01 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
+| jutul | wf-gravity-stability | fim_vs_jutul.final_FOPR_rel_err | -4.31 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
 
 **Near the band** — more than 70% of an acceptance band used, so one modest regression from failing:
 
 | Section | Case | Metric | Value | Band | Used | Status |
 |---|---|---|---|---|---|---|
-| depletion | FIM | sat_gas_finest_pair_gap | +1.20 % | 1.5 % | 80% | explained: depletion_grid_convergence.rs, FINEST_PAIR_TOLERANCE_SAT_GAS (#11) |
+| three_phase | gas_drive | gor_rel_err | +0.85 % | 1.0 % | 85% | explained: THREE_PHASE_VALIDATION.md §2 (#55) |
 | depletion | IMPES | sat_gas_finest_pair_gap | +1.20 % | 1.5 % | 80% | explained: depletion_grid_convergence.rs, FINEST_PAIR_TOLERANCE_SAT_GAS (#11) |
+| depletion | FIM | sat_gas_finest_pair_gap | +1.20 % | 1.5 % | 80% | explained: depletion_grid_convergence.rs, FINEST_PAIR_TOLERANCE_SAT_GAS (#11) |
 
 **Loose bands** — criteria using less than 33% of their band would not notice a threefold regression. Tighten one only with a written justification in the same commit.
 
@@ -117,7 +147,7 @@ shows when its report was last refreshed.
 |---|---|---|---|---|---|
 | buckley | 2 of 4 | — | BL-Case-A-dt0.50: report_interval_spread | 3.7% | — |
 | spe1 | 6 of 6 | — | 10x10x3: plateau_rel_err | < 0.1 % | — |
-| three_phase | 5 of 9 | 1 | gas_drive: mb_drift_oil | < 0.1 % | — |
+| three_phase | 5 of 9 | 2 | gas_drive: mb_drift_oil | < 0.1 % | — |
 | depletion | 2 of 8 | — | FIM: pressure_finest_pair_gap | 15.5% | — |
 | parity | 0 of 18 | 18 | buckley-impes (IMPES): cells_max_abs_diff | < 0.1 % | explained: crates/ressim-py/parity/compare_native.py, TOL |
 | compositional | 4 of 8 | 1 | 1D plain: cum_injection_rel_err | 1.9% | — |
@@ -131,7 +161,7 @@ BHP-controlled wells, breakthrough at 1 % water cut, compared with the Welge sho
 upstream smearing, and refining the grid brings it closer to the reference.
 
 <!-- GENERATED:buckley -->
-*Measured on `99dac756` (clean tree), 2026-11-02.*
+*Measured on `68dbc959` (clean tree), 2026-12-14.*
 
 | Case | PV_BT sim | PV_BT ref | Rel. error | Band |
 |---|---|---|---|---|
@@ -165,32 +195,32 @@ Owning document: [`BLACK_OIL_VALIDATION.md`](BLACK_OIL_VALIDATION.md) §1. Odeh 
 `tests/spe1_acceptance.rs`. No solver warnings are allowed at any step.
 
 <!-- GENERATED:spe1 -->
-*Measured on `746c7b4d` (clean tree), 2026-12-12, flow `flow 2026.10`.*
+*Measured on `68dbc959` (clean tree), 2026-12-14, flow `flow 2026.10`.*
 
 Against the published series:
 
 | Criterion | Band | Worst measured |
 |---|---|---|
-| Field average pressure, yearly to 3650 d | 3.0 % | 0.087 % (t=1460 d) |
-| Producer oil rate, yearly to 3650 d | 8.0 % | 0.309 % (t=2190 d) |
-| Producing GOR, yearly to 3650 d | 12.0 % | 1.422 % (t=730 d) |
-| Oil-rate plateau while the reference is on plateau (≤ 730 d) | 0.5 % | 2.3e-07 % (t=730 d) |
-| Oil material-balance drift | 1.0 % | 1.5e-04 % (t=3285 d) |
-| Gas material-balance drift | 1.0 % | 1.2e-04 % (t=2190 d) |
+| Field average pressure, yearly to 3650 d | 3.0 % | 0.077 % (t=3650 d) |
+| Producer oil rate, yearly to 3650 d | 8.0 % | 0.377 % (t=2190 d) |
+| Producing GOR, yearly to 3650 d | 12.0 % | 2.130 % (t=730 d) |
+| Oil-rate plateau while the reference is on plateau (≤ 730 d) | 0.5 % | 1.4e-07 % (t=730 d) |
+| Oil material-balance drift | 1.0 % | 1.6e-04 % (t=3285 d) |
+| Gas material-balance drift | 1.0 % | 1.3e-04 % (t=2920 d) |
 
 Characterization against the published 10×10×3 series (no band):
 
 | Grid | p | q_o | GOR |
 |---|---|---|---|
-| 10x10x3 | 0.09 % | 0.31 % | 1.26 % |
-| 20x20x3 | 1.22 % | 6.56 % | 23.74 % |
+| 10x10x3 | 0.09 % | 0.38 % | 2.16 % |
+| 20x20x3 | 1.03 % | 6.71 % | 17.06 % |
 
 Against OPM Flow run on the same grid (`tools/opm_flow/spe1_refinement_oracle.py`, 90-day checkpoints, worst signed ResSim − Flow):
 
 | Grid | p | q_o | GOR |
 |---|---|---|---|
-| 10x10x3 | -0.08 % | +0.24 % | -0.92 % |
-| 20x20x3 | -0.20 % | +0.56 % | +0.67 % |
+| 10x10x3 | +0.13 % | -0.35 % | -1.14 % |
+| 20x20x3 | +0.44 % | +0.55 % | -6.44 % |
 <!-- /GENERATED:spe1 -->
 
 Areal refinement (20×20×3) is a characterization, not a criterion: against the 10×10×3 published
@@ -218,33 +248,33 @@ discretization: matched refinement of both simulators to 1-day reports closes th
 recorded here came from the hand-written deck that `gas-drive-20` replaced (#55).
 
 <!-- GENERATED:three_phase -->
-*Measured on `99dac756` (clean tree), 2026-11-02.*
+*Measured on `68dbc959` (clean tree), 2026-12-14.*
 
 **Solution gas drive** (`gas_drive`, 20 cells, FIM, 60 × 10 d; signed ResSim − Flow):
 
 | Criterion | Band | Worst measured |
 |---|---|---|
-| Field average pressure, 11 checkpoints | 1.0 % | +0.284 % (t=20 d) |
-| Producing GOR | 1.0 % | +0.559 % (t=50 d) |
-| Cumulative surface oil | 3.0 % | -1.366 % (t=20 d) |
-| Producer oil rate while reference ≥ 10 Sm³/d | 8.0 % | +3.916 % (t=20 d) |
-| Oil material-balance drift | 1.0 % | +2.6e-06 % (t=600 d) |
-| Gas material-balance drift | 1.0 % | +1.3e-05 % (t=500 d) |
+| Field average pressure, 11 checkpoints | 1.0 % | +0.238 % (t=20 d) |
+| Producing GOR | 1.0 % | +0.854 % (t=50 d) |
+| Cumulative surface oil | 3.0 % | -0.926 % (t=20 d) |
+| Producer oil rate while reference ≥ 10 Sm³/d | 8.0 % | +3.191 % (t=20 d) |
+| Oil material-balance drift | 1.0 % | +3.4e-06 % (t=500 d) |
+| Gas material-balance drift | 1.0 % | +1.6e-05 % (t=600 d) |
 
 Against JutulDarcy on the same deck (worst signed difference over the 11 checkpoints; JutulDarcy ignores `STONE2`):
 
 | Pair | p | q_o | GOR |
 |---|---|---|---|
-| ResSim − JutulDarcy | +0.35 % | +4.49 % | +0.30 % |
+| ResSim − JutulDarcy | +0.30 % | +3.76 % | +0.48 % |
 | JutulDarcy − Flow | -0.10 % | -2.10 % | +0.37 % |
 
 **1D gas injection** (`gas_injection`'s Flow twin, `small-direct/go-1d-50`; signed):
 
 | Criterion | Band | Worst measured |
 |---|---|---|
-| Cumulative oil | 0.2 % | -0.003 % (t=100 d) |
-| Cumulative gas injected | 0.2 % | -0.043 % (t=200 d) |
-| Cumulative gas produced, after breakthrough | 1.5 % | -0.223 % (t=200 d) |
+| Cumulative oil | 0.2 % | +0.003 % (t=300 d) |
+| Cumulative gas injected | 0.2 % | -0.040 % (t=200 d) |
+| Cumulative gas produced, after breakthrough | 1.5 % | -0.211 % (t=200 d) |
 
 **Gas-front behavior** (20-cell gas flood): breakthrough at 4 d with dt = 1.0 and 4 d with dt = 0.5.
 <!-- /GENERATED:three_phase -->
@@ -265,21 +295,21 @@ and free-gas saturation at 100 d. The Flow column is the final report of the sma
 `bo-1d-10` and `bo-1d-40` decks (§5), which are the same column.
 
 <!-- GENERATED:depletion -->
-*Measured on `99dac756` (clean tree), 2026-11-02, flow `flow 2026.04`.*
+*Measured on `68dbc959` (clean tree), 2026-12-14, flow `flow 2026.10`.*
 
 | nx | IMPES p / Sg | FIM p / Sg | Flow p / Sg |
 |---|---|---|---|
-| 5 | 129.0729 / 0.024344 | 129.1342 / 0.024281 |  |
-| 10 | 129.7695 / 0.023406 | 129.8391 / 0.023330 | 129.8389 / 0.023330 |
-| 20 | 130.1506 / 0.022895 | 130.2213 / 0.022816 |  |
-| 40 | 130.3538 / 0.022623 | 130.4237 / 0.022545 | 130.4151 / 0.022556 |
+| 5 | 129.0729 / 0.024344 | 129.1347 / 0.024281 |  |
+| 10 | 129.7695 / 0.023406 | 129.8382 / 0.023331 | 129.8389 / 0.023330 |
+| 20 | 130.1506 / 0.022895 | 130.2193 / 0.022819 |  |
+| 40 | 130.3538 / 0.022623 | 130.4212 / 0.022548 | 130.4151 / 0.022556 |
 
 | Solver | Quantity | Worst contraction ratio | Finest-pair gap |
 |---|---|---|---|
 | IMPES | pressure | 0.547 (≤ 0.8) | 0.16 % (≤ 1.0 %) |
 | IMPES | sat_gas | 0.545 (≤ 0.8) | 1.20 % (≤ 1.5 %) |
-| FIM | pressure | 0.542 (≤ 0.8) | 0.16 % (≤ 1.0 %) |
-| FIM | sat_gas | 0.540 (≤ 0.8) | 1.20 % (≤ 1.5 %) |
+| FIM | pressure | 0.542 (≤ 0.8) | 0.15 % (≤ 1.0 %) |
+| FIM | sat_gas | 0.539 (≤ 0.8) | 1.20 % (≤ 1.5 %) |
 <!-- /GENERATED:depletion -->
 
 Both solvers must contract monotonically in every quantity. Agreement with Flow at the same 5-day
@@ -301,110 +331,110 @@ report steps are report-step error, except `gas-rate-10x10x3` FGIT, which is tra
 Signals).
 
 <!-- GENERATED:cross_solver -->
-*Measured on `746c7b4d` (clean tree), 2026-12-12, flow `flow 2026.10`.*
+*Measured on `68dbc959` (clean tree), 2026-12-14, flow `flow 2026.10`.*
 
 | Case | Simulator | Substeps | Newton | Retries / cuts | Wall ms | max \|Δp\| bar | max \|ΔSw\| | max \|ΔSg\| | Cumulatives vs Flow |
 |---|---|---|---|---|---|---|---|---|---|
 | bo-1d-10 | Flow | 22 | 51 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 22 | 52 | 0 | 13 | 0.000366 | 1.4e-08 | 5.5e-07 | FOPT 1.2e-03 %, FGPT 1.1e-03 % |
-|  | ResSim FIM dense | 22 | 52 | 0 | 10 | 0.000366 | 1.4e-08 | 5.5e-07 | FOPT 1.2e-03 %, FGPT 1.1e-03 % |
-|  | ResSim IMPES | 25 | — | — | 5 | 0.432 | 1.3e-07 | 0.00049 | FOPT 0.30 %, FGPT 2.56 % |
+|  | ResSim FIM sparse | 23 | 54 | 0 | 10 | 0.0836 | 2.3e-08 | 8.4e-05 | FOPT 2.2e-03 %, FGPT 0.02 % |
+|  | ResSim FIM dense | 23 | 54 | 0 | 9 | 0.0836 | 2.3e-08 | 8.4e-05 | FOPT 2.2e-03 %, FGPT 0.02 % |
+|  | ResSim IMPES | 25 | — | — | 4 | 0.432 | 1.3e-07 | 0.00049 | FOPT 0.30 %, FGPT 2.56 % |
 | bo-1d-20 | Flow | 22 | 52 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 22 | 53 | 0 | 24 | 0.00176 | 1.6e-08 | 7.2e-07 | FOPT 1.6e-03 %, FGPT 1.5e-03 % |
-|  | ResSim FIM dense | 22 | 53 | 0 | 20 | 0.00176 | 1.6e-08 | 7.2e-07 | FOPT 1.6e-03 %, FGPT 1.5e-03 % |
-|  | ResSim IMPES | 26 | — | — | 11 | 0.429 | 1.3e-07 | 0.00048 | FOPT 0.32 %, FGPT 2.46 % |
+|  | ResSim FIM sparse | 23 | 55 | 0 | 17 | 0.194 | 6e-08 | 7.7e-05 | FOPT 0.01 %, FGPT 0.04 % |
+|  | ResSim FIM dense | 23 | 55 | 0 | 16 | 0.194 | 6e-08 | 7.7e-05 | FOPT 0.01 %, FGPT 0.04 % |
+|  | ResSim IMPES | 26 | — | — | 8 | 0.429 | 1.3e-07 | 0.00048 | FOPT 0.32 %, FGPT 2.46 % |
 | bo-1d-40 | Flow | 23 | 54 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 22 | 54 | 0 | 47 | 0.274 | 8e-08 | 0.00033 | FOPT 0.05 %, FGPT 0.12 % |
-|  | ResSim FIM dense | 22 | 54 | 0 | 70 | 0.274 | 8e-08 | 0.00033 | FOPT 0.05 %, FGPT 0.12 % |
-|  | ResSim IMPES | 27 | — | — | 23 | 0.516 | 1.5e-07 | 0.00045 | FOPT 0.27 %, FGPT 2.27 % |
+|  | ResSim FIM sparse | 23 | 57 | 0 | 32 | 0.248 | 7.2e-08 | 0.0003 | FOPT 0.04 %, FGPT 0.07 % |
+|  | ResSim FIM dense | 23 | 57 | 0 | 42 | 0.248 | 7.2e-08 | 0.0003 | FOPT 0.04 %, FGPT 0.07 % |
+|  | ResSim IMPES | 27 | — | — | 18 | 0.516 | 1.5e-07 | 0.00045 | FOPT 0.27 %, FGPT 2.27 % |
 | dep-pvt-al-marhoun | Flow | 480 | 969 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 481 | 971 | 0 | 1161 | 0.179 | 4.6e-06 | 3.4e-05 | FOPT 6.2e-09 %, FGPT 0.04 % |
-|  | ResSim FIM dense | 481 | 971 | 0 | 1748 | 0.179 | 4.6e-06 | 3.4e-05 | FOPT 6.2e-09 %, FGPT 0.04 % |
-|  | ResSim IMPES | 536 | — | — | 720 | 1.17 | 1.7e-06 | 0.002 | FOPT 0.00 %, FGPT 1.37 % |
+|  | ResSim FIM sparse | 481 | 971 | 0 | 902 | 0.179 | 4.6e-06 | 3.4e-05 | FOPT 6.2e-09 %, FGPT 0.04 % |
+|  | ResSim FIM dense | 481 | 971 | 0 | 1194 | 0.179 | 4.6e-06 | 3.4e-05 | FOPT 6.2e-09 %, FGPT 0.04 % |
+|  | ResSim IMPES | 536 | — | — | 425 | 1.17 | 1.7e-06 | 0.002 | FOPT 0.00 %, FGPT 1.37 % |
 | dep-pvt-correlation | Flow | 480 | 968 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 481 | 969 | 0 | 1181 | 0.179 | 4.3e-06 | 3.2e-05 | FOPT 4.2e-09 %, FGPT 0.04 % |
-|  | ResSim FIM dense | 481 | 969 | 0 | 1676 | 0.179 | 4.3e-06 | 3.2e-05 | FOPT 4.2e-09 %, FGPT 0.04 % |
-|  | ResSim IMPES | 540 | — | — | 530 | 0.909 | 9.9e-07 | 0.0016 | FOPT 0.00 %, FGPT 1.21 % |
+|  | ResSim FIM sparse | 481 | 969 | 0 | 893 | 0.179 | 4.3e-06 | 3.2e-05 | FOPT 4.2e-09 %, FGPT 0.04 % |
+|  | ResSim FIM dense | 481 | 969 | 0 | 1193 | 0.179 | 4.3e-06 | 3.2e-05 | FOPT 4.2e-09 %, FGPT 0.04 % |
+|  | ResSim IMPES | 540 | — | — | 423 | 0.909 | 9.9e-07 | 0.0016 | FOPT 0.00 %, FGPT 1.21 % |
 | dep-pvt-lab-report | Flow | 480 | 970 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 481 | 972 | 0 | 1288 | 0.154 | 3.2e-06 | 0.00011 | FOPT 1.8e-09 %, FGPT 0.02 % |
-|  | ResSim FIM dense | 481 | 972 | 0 | 1606 | 0.154 | 3.2e-06 | 0.00011 | FOPT 1.8e-09 %, FGPT 0.02 % |
-|  | ResSim IMPES | 495 | — | — | 456 | 0.572 | 1.2e-06 | 0.00087 | FOPT 0.00 %, FGPT 1.11 % |
+|  | ResSim FIM sparse | 481 | 972 | 0 | 887 | 0.154 | 3.2e-06 | 0.00011 | FOPT 1.8e-09 %, FGPT 0.02 % |
+|  | ResSim FIM dense | 481 | 972 | 0 | 1200 | 0.154 | 3.2e-06 | 0.00011 | FOPT 1.8e-09 %, FGPT 0.02 % |
+|  | ResSim IMPES | 495 | — | — | 368 | 0.572 | 1.2e-06 | 0.00087 | FOPT 0.00 %, FGPT 1.11 % |
 | dep-pvt-petrosky-farshad | Flow | 480 | 967 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 481 | 969 | 0 | 1143 | 0.179 | 4e-06 | 2.3e-05 | FOPT 3.8e-09 %, FGPT 0.04 % |
-|  | ResSim FIM dense | 481 | 969 | 0 | 1697 | 0.179 | 4e-06 | 2.3e-05 | FOPT 3.8e-09 %, FGPT 0.04 % |
-|  | ResSim IMPES | 539 | — | — | 530 | 0.647 | 9.8e-07 | 0.0008 | FOPT 0.00 %, FGPT 0.88 % |
+|  | ResSim FIM sparse | 481 | 969 | 0 | 911 | 0.179 | 4e-06 | 2.3e-05 | FOPT 3.8e-09 %, FGPT 0.04 % |
+|  | ResSim FIM dense | 481 | 969 | 0 | 1203 | 0.179 | 4e-06 | 2.3e-05 | FOPT 3.8e-09 %, FGPT 0.04 % |
+|  | ResSim IMPES | 539 | — | — | 426 | 0.647 | 9.8e-07 | 0.0008 | FOPT 0.00 %, FGPT 0.88 % |
 | gas-drive-20 | Flow | 64 | 139 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 63 | 137 | 0 | 80 | 1.17 | 9.1e-07 | 0.0017 | FOPT 0.32 %, FGPT 0.02 % |
-|  | ResSim FIM dense | 63 | 137 | 0 | 77 | 1.17 | 9.1e-07 | 0.0017 | FOPT 0.32 %, FGPT 0.02 % |
-|  | ResSim IMPES | 111 | — | — | 149 | 2.22 | 1.8e-06 | 0.0055 | FOPT 4.63 %, FGPT 0.24 % |
+|  | ResSim FIM sparse | 64 | 139 | 0 | 53 | 0.972 | 7.5e-07 | 0.0015 | FOPT 0.36 %, FGPT 0.02 % |
+|  | ResSim FIM dense | 64 | 139 | 0 | 52 | 0.972 | 7.5e-07 | 0.0015 | FOPT 0.36 %, FGPT 0.02 % |
+|  | ResSim IMPES | 111 | — | — | 115 | 2.22 | 1.8e-06 | 0.0055 | FOPT 4.63 %, FGPT 0.24 % |
 | gas-rate-10x10x3 | Flow | 6 | 25 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 6 | 26 | 0 | 307 | 11 | 0.00015 | 0.016 | FOPT 0.16 %, FGPT 0.16 %, FGIT 9.29 % |
-|  | ResSim FIM dense | 6 | 26 | 0 | 415 | 11 | 0.00015 | 0.016 | FOPT 0.16 %, FGPT 0.16 %, FGIT 9.29 % |
-|  | ResSim IMPES | 27 | — | — | 1358 | 8.44 | 0.00011 | 0.1 | FOPT 0.02 %, FGPT 0.02 %, FGIT 7.03 % |
+|  | ResSim FIM sparse | 19 | 51 | 0 | 942 | 9.09 | 0.00012 | 0.077 | FOPT 0.11 %, FGPT 0.11 %, FGIT 7.63 % |
+|  | ResSim FIM dense | 19 | 51 | 0 | 761 | 9.09 | 0.00012 | 0.077 | FOPT 0.11 %, FGPT 0.11 %, FGIT 7.63 % |
+|  | ResSim IMPES | 27 | — | — | 754 | 8.44 | 0.00011 | 0.1 | FOPT 0.02 %, FGPT 0.02 %, FGIT 7.03 % |
 | go-1d-50 | Flow | 151 | 337 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 151 | 335 | 0 | 197 | 0.367 | 3e-06 | 0.0033 | FOPT 2.2e-03 %, FGPT 0.06 %, FGIT 0.03 % |
-|  | ResSim FIM dense | 151 | 335 | 0 | 508 | 0.367 | 3e-06 | 0.0033 | FOPT 2.2e-03 %, FGPT 0.06 %, FGIT 0.03 % |
-|  | ResSim IMPES | 213 | — | — | 107 | 12.4 | 8.3e-06 | 0.072 | FOPT 0.81 %, FGPT 0.55 %, FGIT 0.65 % |
+|  | ResSim FIM sparse | 158 | 348 | 0 | 159 | 1.77 | 3e-06 | 0.0032 | FOPT 2.6e-03 %, FGPT 0.05 %, FGIT 0.03 % |
+|  | ResSim FIM dense | 158 | 348 | 0 | 290 | 1.77 | 3e-06 | 0.0032 | FOPT 2.6e-03 %, FGPT 0.05 %, FGIT 0.03 % |
+|  | ResSim IMPES | 213 | — | — | 86 | 12.4 | 8.3e-06 | 0.072 | FOPT 0.81 %, FGPT 0.55 %, FGIT 0.65 % |
 | ow-1d-50-adverse | Flow | 13 | 33 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 12 | 36 | 0 | 15 | 0.413 | 0.0032 | 0 | FOPT 3.4e-03 %, FWIT 2.9e-03 % |
-|  | ResSim FIM dense | 12 | 36 | 0 | 34 | 0.413 | 0.0032 | 0 | FOPT 3.4e-03 %, FWIT 2.9e-03 % |
-|  | ResSim IMPES | 28 | — | — | 10 | 6.03 | 0.04 | 0 | FOPT 0.27 %, FWIT 0.28 % |
+|  | ResSim FIM sparse | 24 | 51 | 0 | 27 | 6.64 | 0.0085 | 0 | FOPT 0.01 %, FWIT 0.01 % |
+|  | ResSim FIM dense | 24 | 51 | 0 | 62 | 6.64 | 0.0085 | 0 | FOPT 0.01 %, FWIT 0.01 % |
+|  | ResSim IMPES | 28 | — | — | 8 | 6.03 | 0.04 | 0 | FOPT 0.27 %, FWIT 0.28 % |
 | ow-1d-96 | Flow | 121 | 259 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 120 | 257 | 0 | 228 | 1 | 0.032 | 0 | FOPT 0.03 %, FWPT 0.10 %, FWIT 0.06 % |
-|  | ResSim FIM dense | 120 | 257 | 0 | 1389 | 1 | 0.032 | 0 | FOPT 0.03 %, FWPT 0.10 %, FWIT 0.06 % |
-|  | ResSim IMPES | 632 | — | — | 524 | 7.66 | 0.19 | 0 | FOPT 0.85 %, FWPT 4.78 %, FWIT 2.70 % |
+|  | ResSim FIM sparse | 404 | 811 | 0 | 737 | 5.07 | 0.13 | 0 | FOPT 0.52 %, FWPT 3.40 %, FWIT 1.87 % |
+|  | ResSim FIM dense | 404 | 811 | 0 | 4061 | 5.07 | 0.13 | 0 | FOPT 0.52 %, FWPT 3.40 %, FWIT 1.87 % |
+|  | ResSim IMPES | 632 | — | — | 323 | 7.66 | 0.19 | 0 | FOPT 0.85 %, FWPT 4.78 %, FWIT 2.70 % |
 | ow-2d-12x12 | Flow | 40 | 114 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 40 | 92 | 0 | 237 | 0.172 | 0.0011 | 0 | FOPT 9.2e-06 %, FWPT 2.8e-03 %, FWIT 4.4e-04 % |
-|  | ResSim FIM dense | 40 | 92 | 0 | 1523 | 0.172 | 0.0011 | 0 | FOPT 9.2e-06 %, FWPT 2.8e-03 %, FWIT 4.4e-04 % |
-|  | ResSim IMPES | 227 | — | — | 526 | 24.3 | 0.15 | 0 | FOPT 2.46 %, FWPT 5.96 %, FWIT 3.08 % |
+|  | ResSim FIM sparse | 126 | 257 | 0 | 685 | 21 | 0.13 | 0 | FOPT 1.16 %, FWPT 4.36 %, FWIT 1.73 % |
+|  | ResSim FIM dense | 126 | 257 | 0 | 4411 | 21 | 0.13 | 0 | FOPT 1.16 %, FWPT 4.36 %, FWIT 1.73 % |
+|  | ResSim IMPES | 227 | — | — | 404 | 24.3 | 0.15 | 0 | FOPT 2.46 %, FWPT 5.96 %, FWIT 3.08 % |
 | spe1-10x10x3 | Flow | 124 | 306 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 124 | 314 | 0 | 4141 | 1.16 | 1.2e-05 | 0.0082 | FOPT 0.02 %, FGPT 3.6e-03 %, FGIT 1.7e-07 % |
-|  | ResSim FIM dense | 124 | 314 | 0 | 4635 | 1.16 | 1.2e-05 | 0.0082 | FOPT 0.02 %, FGPT 3.6e-03 %, FGIT 1.7e-07 % |
-|  | ResSim IMPES | 210 | — | — | 10112 | 24.3 | 0.00026 | 0.11 | FOPT 0.09 %, FGPT 0.22 %, FGIT 0.25 % |
+|  | ResSim FIM sparse | 140 | 345 | 0 | 3775 | 2.36 | 2.6e-05 | 0.039 | FOPT 0.05 %, FGPT 3.8e-03 %, FGIT 6.2e-07 % |
+|  | ResSim FIM dense | 140 | 345 | 0 | 3823 | 2.36 | 2.6e-05 | 0.039 | FOPT 0.05 %, FGPT 3.8e-03 %, FGIT 6.2e-07 % |
+|  | ResSim IMPES | 210 | — | — | 5869 | 24.3 | 0.00026 | 0.11 | FOPT 0.09 %, FGPT 0.22 %, FGIT 0.25 % |
 | spe1-case2-10x10x3 | Flow | 123 | 337 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 123 | 352 | 0 | 4599 | 0.217 | 2.5e-06 | 0.0094 | FOPT 0.01 %, FGPT 0.01 %, FGIT 3.1e-07 % |
-|  | ResSim FIM dense | 123 | 352 | 0 | 4347 | 0.217 | 2.5e-06 | 0.0094 | FOPT 0.01 %, FGPT 0.01 %, FGIT 3.1e-07 % |
-|  | ResSim IMPES | 376 | — | — | 17986 | 21.5 | 0.00023 | 0.065 | FOPT 0.07 %, FGPT 0.24 %, FGIT 0.30 % |
+|  | ResSim FIM sparse | 199 | 484 | 0 | 6408 | 12.1 | 0.00013 | 0.045 | FOPT 0.24 %, FGPT 0.09 %, FGIT 2.1e-06 % |
+|  | ResSim FIM dense | 199 | 484 | 0 | 6363 | 12.1 | 0.00013 | 0.045 | FOPT 0.24 %, FGPT 0.09 %, FGIT 2.1e-06 % |
+|  | ResSim IMPES | 376 | — | — | 11921 | 21.5 | 0.00023 | 0.065 | FOPT 0.07 %, FGPT 0.24 %, FGIT 0.30 % |
 | sweep-areal | Flow | 82 | 205 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 82 | 205 | 0 | 1592 | 0.0693 | 0.00064 | 0 | FOPT 3.0e-03 %, FWPT 0.02 %, FWIT 0.02 % |
-|  | ResSim FIM dense | 82 | 205 | 0 | 1615 | 0.0693 | 0.00064 | 0 | FOPT 3.0e-03 %, FWPT 0.02 %, FWIT 0.02 % |
-|  | ResSim IMPES | 1797 | — | — | 24500 | 20.2 | 0.17 | 0 | FOPT 0.73 %, FWPT 2.60 %, FWIT 1.93 % |
+|  | ResSim FIM sparse | 961 | 1922 | 0 | 12119 | 19 | 0.16 | 0 | FOPT 0.56 %, FWPT 2.58 %, FWIT 1.86 % |
+|  | ResSim FIM dense | 961 | 1922 | 0 | 12080 | 19 | 0.16 | 0 | FOPT 0.56 %, FWPT 2.58 %, FWIT 1.86 % |
+|  | ResSim IMPES | 1797 | — | — | 15472 | 20.2 | 0.17 | 0 | FOPT 0.73 %, FWPT 2.60 %, FWIT 1.93 % |
 | sweep-combined | Flow | 81 | 275 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 78 | 211 | 0 | 13446 | 3.33 | 0.11 | 0 | FOPT 0.06 %, FWPT 0.45 %, FWIT 0.39 % |
-|  | ResSim FIM dense | 78 | 211 | 0 | 15606 | 3.33 | 0.11 | 0 | FOPT 0.06 %, FWPT 0.45 %, FWIT 0.39 % |
-|  | ResSim IMPES | 2134 | — | — | 287670 | 28 | 0.23 | 0 | FOPT 0.57 %, FWPT 1.35 %, FWIT 1.21 % |
+|  | ResSim FIM sparse | 518 | 1036 | 0 | 68932 | 26.7 | 0.22 | 0 | FOPT 0.42 %, FWPT 1.23 %, FWIT 1.09 % |
+|  | ResSim FIM dense | 518 | 1036 | 0 | 69406 | 26.7 | 0.22 | 0 | FOPT 0.42 %, FWPT 1.23 %, FWIT 1.09 % |
+|  | ResSim IMPES | 2134 | — | — | 164514 | 28 | 0.23 | 0 | FOPT 0.57 %, FWPT 1.35 %, FWIT 1.21 % |
 | sweep-crossflow | Flow | 311 | 664 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 312 | 667 | 0 | 8653 | 1.76 | 0.051 | 0 | FOPT 4.8e-03 %, FWPT 0.01 %, FWIT 0.01 % |
-|  | ResSim FIM dense | 312 | 667 | 0 | 9654 | 1.76 | 0.051 | 0 | FOPT 4.8e-03 %, FWPT 0.01 %, FWIT 0.01 % |
-|  | ResSim IMPES | 707 | — | — | 1921 | 4.43 | 0.11 | 0 | FOPT 0.34 %, FWPT 1.60 %, FWIT 0.87 % |
+|  | ResSim FIM sparse | 597 | 1194 | 0 | 15890 | 2.6 | 0.086 | 0 | FOPT 0.16 %, FWPT 0.91 %, FWIT 0.48 % |
+|  | ResSim FIM dense | 597 | 1194 | 0 | 15688 | 2.6 | 0.086 | 0 | FOPT 0.16 %, FWPT 0.91 %, FWIT 0.48 % |
+|  | ResSim IMPES | 707 | — | — | 1359 | 4.43 | 0.11 | 0 | FOPT 0.34 %, FWPT 1.60 %, FWIT 0.87 % |
 | sweep-vertical | Flow | 301 | 615 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 302 | 616 | 0 | 8455 | 3.73 | 0.028 | 0 | FOPT 3.9e-03 %, FWPT 1.5e-04 %, FWIT 1.5e-03 % |
-|  | ResSim FIM dense | 302 | 616 | 0 | 8600 | 3.73 | 0.028 | 0 | FOPT 3.9e-03 %, FWPT 1.5e-04 %, FWIT 1.5e-03 % |
-|  | ResSim IMPES | 541 | — | — | 1361 | 4.4 | 0.099 | 0 | FOPT 0.38 %, FWPT 1.51 %, FWIT 1.04 % |
+|  | ResSim FIM sparse | 418 | 836 | 0 | 10393 | 3.95 | 0.044 | 0 | FOPT 0.07 %, FWPT 0.60 %, FWIT 0.38 % |
+|  | ResSim FIM dense | 418 | 836 | 0 | 10383 | 3.95 | 0.044 | 0 | FOPT 0.07 %, FWPT 0.60 %, FWIT 0.38 % |
+|  | ResSim IMPES | 541 | — | — | 1033 | 4.4 | 0.099 | 0 | FOPT 0.38 %, FWPT 1.51 %, FWIT 1.04 % |
 | water-heavy-step1 | Flow | 1 | 20 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 4 | 28 | 0 | 250 | 19.4 | 0.14 | 0 | FOPT 27.36 %, FWPT 70.44 %, FWIT 15.80 % |
-|  | ResSim FIM dense | 4 | 28 | 0 | 272 | 19.4 | 0.14 | 0 | FOPT 27.36 %, FWPT 70.44 %, FWIT 15.80 % |
-|  | ResSim IMPES | 132 | — | — | 12926 | 7.58 | 0.23 | 0 | FOPT 49.04 %, FWPT 100.00 %, FWIT 31.35 % |
+|  | ResSim FIM sparse | 102 | 208 | 0 | 1847 | 18.6 | 0.22 | 0 | FOPT 47.38 %, FWPT 99.36 %, FWIT 30.00 % |
+|  | ResSim FIM dense | 102 | 208 | 0 | 1795 | 18.6 | 0.22 | 0 | FOPT 47.38 %, FWPT 99.36 %, FWIT 30.00 % |
+|  | ResSim IMPES | 132 | — | — | 6599 | 7.58 | 0.23 | 0 | FOPT 49.04 %, FWPT 100.00 %, FWIT 31.35 % |
 | water-pressure-20x20x3 | Flow | 1 | 12 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 3 | 16 | 1 | 880 | 16.9 | 0.1 | 0 | FOPT 2.17 %, FWIT 2.62 % |
-|  | ResSim FIM dense | 3 | 16 | 1 | 919 | 16.9 | 0.1 | 0 | FOPT 2.17 %, FWIT 2.62 % |
-|  | ResSim IMPES | 61 | — | — | 10944 | 27.6 | 0.19 | 0 | FOPT 7.18 %, FWIT 7.93 % |
+|  | ResSim FIM sparse | 54 | 108 | 1 | 3076 | 26.2 | 0.17 | 0 | FOPT 6.54 %, FWIT 7.25 % |
+|  | ResSim FIM dense | 54 | 108 | 1 | 3209 | 26.2 | 0.17 | 0 | FOPT 6.54 %, FWIT 7.25 % |
+|  | ResSim IMPES | 61 | — | — | 5635 | 27.6 | 0.19 | 0 | FOPT 7.18 %, FWIT 7.93 % |
 | water-pressure-22x22x1 | Flow | 3 | 17 | 1 |  |  |  |  |  |
-|  | ResSim FIM sparse | 1 | 19 | 0 | 134 | 17.9 | 0.1 | 0 | FOPT 2.52 %, FWIT 2.91 % |
-|  | ResSim FIM dense | 1 | 19 | 0 | 202 | 17.9 | 0.1 | 0 | FOPT 2.52 %, FWIT 2.91 % |
-|  | ResSim IMPES | 71 | — | — | 3479 | 13.6 | 0.12 | 0 | FOPT 5.22 %, FWIT 5.52 % |
+|  | ResSim FIM sparse | 51 | 102 | 0 | 876 | 11.5 | 0.085 | 0 | FOPT 4.44 %, FWIT 4.69 % |
+|  | ResSim FIM dense | 51 | 102 | 0 | 869 | 11.5 | 0.085 | 0 | FOPT 4.44 %, FWIT 4.69 % |
+|  | ResSim IMPES | 71 | — | — | 1953 | 13.6 | 0.12 | 0 | FOPT 5.22 %, FWIT 5.52 % |
 | water-pressure-23x23x1 | Flow | 3 | 17 | 1 |  |  |  |  |  |
-|  | ResSim FIM sparse | 1 | 19 | 0 | 175 | 17.7 | 0.1 | 0 | FOPT 2.46 %, FWIT 2.89 % |
-|  | ResSim FIM dense | 1 | 19 | 0 | 348 | 17.7 | 0.1 | 0 | FOPT 2.46 %, FWIT 2.89 % |
-|  | ResSim IMPES | 69 | — | — | 2560 | 13.4 | 0.12 | 0 | FOPT 5.13 %, FWIT 5.46 % |
+|  | ResSim FIM sparse | 51 | 102 | 0 | 957 | 11.5 | 0.087 | 0 | FOPT 4.36 %, FWIT 4.64 % |
+|  | ResSim FIM dense | 51 | 102 | 0 | 947 | 11.5 | 0.087 | 0 | FOPT 4.36 %, FWIT 4.64 % |
+|  | ResSim IMPES | 69 | — | — | 1528 | 13.4 | 0.12 | 0 | FOPT 5.13 %, FWIT 5.46 % |
 | wf-capillary | Flow | 201 | 429 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 201 | 435 | 0 | 361 | 0.0112 | 0.0066 | 0 | FOPT 1.7e-03 %, FWPT 2.3e-03 %, FWIT 2.5e-03 % |
-|  | ResSim FIM dense | 201 | 428 | 0 | 2204 | 0.00935 | 0.005 | 0 | FOPT 1.7e-03 %, FWPT 2.7e-03 %, FWIT 2.8e-03 % |
-|  | ResSim IMPES | 785 | — | — | 796 | 0.487 | 0.051 | 0 | FOPT 0.33 %, FWPT 1.68 %, FWIT 1.27 % |
+|  | ResSim FIM sparse | 239 | 491 | 0 | 397 | 0.192 | 0.02 | 0 | FOPT 0.05 %, FWPT 0.31 %, FWIT 0.23 % |
+|  | ResSim FIM dense | 239 | 491 | 0 | 2144 | 0.192 | 0.02 | 0 | FOPT 0.05 %, FWPT 0.31 %, FWIT 0.23 % |
+|  | ResSim IMPES | 785 | — | — | 375 | 0.487 | 0.051 | 0 | FOPT 0.33 %, FWPT 1.68 %, FWIT 1.27 % |
 | wf-gravity-stability | Flow | 135 | 367 | 0 |  |  |  |  |  |
-|  | ResSim FIM sparse | 136 | 336 | 0 | 182 | 0.361 | 0.06 | 0 | FOPT 1.6e-03 %, FWPT 0.06 %, FWIT 0.03 % |
-|  | ResSim FIM dense | 136 | 335 | 0 | 534 | 0.361 | 0.06 | 0 | FOPT 1.6e-03 %, FWPT 0.06 %, FWIT 0.03 % |
-|  | ResSim IMPES | 532 | — | — | 453 | 1.67 | 0.3 | 0 | FOPT 0.33 %, FWPT 0.43 %, FWIT 0.03 % |
+|  | ResSim FIM sparse | 470 | 942 | 0 | 618 | 1.05 | 0.22 | 0 | FOPT 0.18 %, FWPT 0.26 %, FWIT 0.03 % |
+|  | ResSim FIM dense | 470 | 942 | 0 | 1546 | 1.05 | 0.22 | 0 | FOPT 0.18 %, FWPT 0.26 %, FWIT 0.03 % |
+|  | ResSim IMPES | 532 | — | — | 214 | 1.67 | 0.3 | 0 | FOPT 0.33 %, FWPT 0.43 %, FWIT 0.03 % |
 <!-- /GENERATED:cross_solver -->
 
 How to read it: FIM should track Flow's substep count closely and take somewhat more Newton
@@ -423,7 +453,7 @@ fixture: worst absolute difference in cell fields, rate history and grid state. 
 restore must be bit-identical. Runs in PR CI.
 
 <!-- GENERATED:parity -->
-*Measured on `99dac756` (clean tree), 2026-11-02.*
+*Measured on `68dbc959` (clean tree), 2026-12-14.*
 
 | Case | Cells | Rates | Grid state | Band |
 |---|---|---|---|---|
@@ -449,17 +479,17 @@ FIM-DIRECT-001 the linear routing is the same on every target, so these counts a
 wasm-specific (§6).
 
 <!-- GENERATED:fim_wasm -->
-*Measured on `99dac756` (clean tree), 2026-11-02, node `v24.22.1`.*
+*Measured on `68dbc959` (clean tree), 2026-12-14, node `v24.22.1`.*
 
 | Case | Report steps | Substeps | Ratio | Newton | Retries lin/nonlin/mixed | Newton in retries | FIM ms | Linear + precond. |
 |---|---|---|---|---|---|---|---|---|
-| water-pressure 20x20x3 dt 0.25 | 20 | 22 | 1.10 | 104 | 0/1/0 | 20 | 2650 | 51% |
-| water-pressure 22x22x1 dt 0.25 | 20 | 20 | 1.00 | 108 | 0/0/0 | 0 | 743 | 46% |
-| water-pressure 23x23x1 dt 0.25 | 20 | 20 | 1.00 | 109 | 0/0/0 | 0 | 807 | 45% |
-| water-pressure 12x12x3 dt 1 (heavy) | 20 | 23 | 1.15 | 103 | 0/0/0 | 0 | 813 | 47% |
-| gas-rate 10x10x3 dt 0.25 | 24 | 26 | 1.08 | 113 | 0/1/0 | 20 | 1126 | 21% |
-| gas-pressure 10x10x3 dt 0.25 | 20 | 25 | 1.25 | 148 | 0/3/0 | 60 | 1922 | 23% |
-| sweep-areal 21x21x1 dt 0.25 | 20 | 20 | 1.00 | 63 | 0/0/0 | 0 | 338 | 42% |
+| water-pressure 20x20x3 dt 0.25 | 20 | 180 | 9.00 | 544 | 0/1/0 | 208 | 13224 | 45% |
+| water-pressure 22x22x1 dt 0.25 | 20 | 177 | 8.85 | 541 | 0/0/0 | 207 | 4218 | 39% |
+| water-pressure 23x23x1 dt 0.25 | 20 | 183 | 9.15 | 555 | 0/0/0 | 219 | 4806 | 42% |
+| water-pressure 12x12x3 dt 1 (heavy) | 20 | 139 | 6.95 | 432 | 0/0/0 | 92 | 3255 | 41% |
+| gas-rate 10x10x3 dt 0.25 | 24 | 37 | 1.54 | 150 | 0/0/0 | 41 | 1599 | 20% |
+| gas-pressure 10x10x3 dt 0.25 | 20 | 76 | 3.80 | 321 | 0/3/0 | 266 | 4996 | 21% |
+| sweep-areal 21x21x1 dt 0.25 | 20 | 183 | 9.15 | 549 | 0/0/0 | 103 | 2667 | 36% |
 <!-- /GENERATED:fim_wasm -->
 
 ```bash
@@ -478,7 +508,7 @@ there. In the app the compositional engine runs as `comp_co2_1d`, which plots it
 compositional quantities (#29).
 
 <!-- GENERATED:compositional -->
-*Measured on `99dac756` (clean tree), 2026-11-02.*
+*Measured on `68dbc959` (clean tree), 2026-12-14.*
 
 | Case | Metric | Measured | Band | Where |
 |---|---|---|---|---|
@@ -517,30 +547,30 @@ reference itself is uncertain. The pinned project is `tools/jutul` (JutulDarcy 0
   starting with free gas (`gas_drive`); it changes no physics.
 
 <!-- GENERATED:jutul -->
-*Measured on `746c7b4d` (clean tree), 2026-12-12, flow `flow 2026.10`, jutuldarcy `0.3.7`, julia `julia version 1.12.7`.*
+*Measured on `68dbc959` (clean tree), 2026-12-14, flow `flow 2026.10`, jutuldarcy `0.3.7`, julia `julia version 1.12.7`.*
 
 | Deck | JutulDarcy ignores | Jutul − Flow: max \|Δp\| bar | max \|ΔS\| | final rates | FIM − Jutul: max \|Δp\| bar | final rates |
 |---|---|---|---|---|---|---|
-| bo-1d-10 | STONE2, DRSDT | 0.283 | 0.00035 | FGPR -0.08 %, FOPR -0.09 % | 0.283 | FGPR +0.08 %, FOPR +0.09 % |
-| bo-1d-20 | STONE2, DRSDT | 0.278 | 0.00034 | FGPR -0.09 %, FOPR -0.10 % | 0.278 | FGPR +0.09 %, FOPR +0.10 % |
-| bo-1d-40 | STONE2, DRSDT | 0.00617 | 6.1e-06 | FGPR +0.01 %, FOPR -3.0e-03 % | 0.273 | FGPR +0.08 %, FOPR +0.09 % |
+| bo-1d-10 | STONE2, DRSDT | 0.283 | 0.00035 | FGPR -0.08 %, FOPR -0.09 % | 0.286 | FGPR +0.07 %, FOPR +0.08 % |
+| bo-1d-20 | STONE2, DRSDT | 0.278 | 0.00034 | FGPR -0.09 %, FOPR -0.10 % | 0.26 | FGPR +0.06 %, FOPR +0.08 % |
+| bo-1d-40 | STONE2, DRSDT | 0.00617 | 6.1e-06 | FGPR +0.01 %, FOPR -3.0e-03 % | 0.248 | FGPR +0.06 %, FOPR +0.07 % |
 | dep-pvt-al-marhoun | STONE2 | 1.11 | 0.0014 | FGPR -0.46 % | 1.07 | FGPR +0.45 % |
 | dep-pvt-correlation | STONE2 | 0.938 | 0.0013 | FGPR -0.57 % | 0.907 | FGPR +0.57 % |
 | dep-pvt-lab-report | STONE2 | 0.706 | 0.0012 | FGPR -1.31 %, FOPR +0.00 % | 0.699 | FGPR +1.31 %, FOPR +6.7e-09 % |
 | dep-pvt-petrosky-farshad | STONE2 | 0.762 | 0.001 | FGPR -0.23 %, FOPR +0.00 % | 0.734 | FGPR +0.22 %, FOPR +3.3e-09 % |
-| gas-drive-20 | STONE2 | 0.766 | 0.0015 | FGPR -0.25 % | 1.43 | FGPR +0.67 % |
-| go-1d-50 | STONE2 | 1.05 | 0.0052 | FGIR -0.07 %, FGPR -0.09 %, FOPR +0.05 % | 0.77 | FGIR +0.05 %, FGPR +0.07 %, FOPR -0.10 % |
-| ow-1d-50-adverse | — | 1.26 | 0.016 | FOPR -0.20 %, FWIR -0.20 % | 1 | FOPR +0.20 %, FWIR +0.20 % |
-| ow-1d-96 | — | 1.04 | 0.038 | FOPR -0.08 %, FWIR +0.03 %, FWPR +0.04 % | 1.77 | FOPR +0.24 %, FWIR -0.08 %, FWPR -0.10 % |
-| ow-2d-12x12 | — | 4.4 | 0.032 | FOPR -0.27 %, FWIR +0.12 %, FWPR +0.28 % | 4.4 | FOPR +0.26 %, FWIR -0.12 %, FWPR -0.29 % |
-| spe1-10x10x3 | STONE2, DRSDT | 136 | 0.36 | FGIR +0.00 %, FGPR +6.38 % | 136 | FGIR +0.00 %, FGPR -6.00 % |
-| spe1-case2-10x10x3 | STONE2 | 6.05 | 0.034 | FGIR +0.00 %, FGPR -0.20 % | 6.26 | FGIR -3.5e-09 %, FGPR +0.20 % |
-| sweep-areal | — | 4.55 | 0.05 | FOPR -0.56 %, FWIR +0.10 %, FWPR +0.13 % | 4.55 | FOPR +0.57 %, FWIR -0.11 %, FWPR -0.14 % |
-| sweep-combined | — | 4.06 | 0.051 | FOPR -0.14 %, FWIR +0.02 %, FWPR +0.03 % | 4.53 | FOPR +0.34 %, FWIR -0.06 %, FWPR -0.08 % |
-| sweep-crossflow | — | 2.37 | 0.044 | FOPR +0.45 %, FWIR -0.27 %, FWPR -0.32 % | 3.25 | FOPR -0.44 %, FWIR +0.26 %, FWPR +0.31 % |
-| sweep-vertical | — | 2.36 | 0.048 | FOPR -0.47 %, FWIR -0.78 %, FWPR -0.81 % | 4.61 | FOPR +0.47 %, FWIR +0.78 %, FWPR +0.82 % |
-| wf-capillary | — | 0.14 | 0.011 | FOPR -0.07 %, FWIR +0.02 %, FWPR +0.02 % | 0.142 | FOPR +0.07 %, FWIR -0.02 %, FWPR -0.02 % |
-| wf-gravity-stability | — | 0.00301 | 0.032 | FOPR +0.16 %, FWIR +0.00 %, FWPR -0.01 % | 0.361 | FOPR -0.17 %, FWIR -0.03 %, FWPR -0.02 % |
+| gas-drive-20 | STONE2 | 0.766 | 0.0015 | FGPR -0.25 % | 1.24 | FGPR +0.59 % |
+| go-1d-50 | STONE2 | 1.05 | 0.0052 | FGIR -0.07 %, FGPR -0.09 %, FOPR +0.05 % | 1.75 | FGIR +0.05 %, FGPR +0.07 %, FOPR -0.10 % |
+| ow-1d-50-adverse | — | 1.26 | 0.016 | FOPR -0.20 %, FWIR -0.20 % | 7.25 | FOPR +0.20 %, FWIR +0.20 % |
+| ow-1d-96 | — | 1.04 | 0.038 | FOPR -0.08 %, FWIR +0.03 %, FWPR +0.04 % | 4.93 | FOPR -4.50 %, FWIR +0.91 %, FWPR +1.34 % |
+| ow-2d-12x12 | — | 4.4 | 0.032 | FOPR -0.27 %, FWIR +0.12 %, FWPR +0.28 % | 21.2 | FOPR -3.31 %, FWIR +1.13 %, FWPR +3.00 % |
+| spe1-10x10x3 | STONE2, DRSDT | 136 | 0.36 | FGIR +0.00 %, FGPR +6.38 % | 136 | FGIR +0.00 %, FGPR -6.01 % |
+| spe1-case2-10x10x3 | STONE2 | 6.05 | 0.034 | FGIR +0.00 %, FGPR -0.20 % | 6.02 | FGIR -3.5e-09 %, FGPR +0.17 % |
+| sweep-areal | — | 4.55 | 0.05 | FOPR -0.56 %, FWIR +0.10 %, FWPR +0.13 % | 19.5 | FOPR -4.85 %, FWIR +0.75 %, FWPR +1.02 % |
+| sweep-combined | — | 4.06 | 0.051 | FOPR -0.14 %, FWIR +0.02 %, FWPR +0.03 % | 27.8 | FOPR -0.98 %, FWIR +0.22 %, FWPR +0.29 % |
+| sweep-crossflow | — | 2.37 | 0.044 | FOPR +0.45 %, FWIR -0.27 %, FWPR -0.32 % | 3.37 | FOPR -3.48 %, FWIR +0.44 %, FWPR +0.67 % |
+| sweep-vertical | — | 2.36 | 0.048 | FOPR -0.47 %, FWIR -0.78 %, FWPR -0.81 % | 4.66 | FOPR +0.21 %, FWIR +0.93 %, FWPR +1.01 % |
+| wf-capillary | — | 0.14 | 0.011 | FOPR -0.07 %, FWIR +0.02 %, FWPR +0.02 % | 0.136 | FOPR -0.58 %, FWIR +0.07 %, FWPR +0.09 % |
+| wf-gravity-stability | — | 0.00301 | 0.032 | FOPR +0.16 %, FWIR +0.00 %, FWPR -0.01 % | 1.05 | FOPR -4.31 %, FWIR -0.03 %, FWPR +0.17 % |
 <!-- /GENERATED:jutul -->
 
 ```bash
