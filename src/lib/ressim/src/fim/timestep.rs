@@ -451,6 +451,12 @@ const STEP_LIMIT_GROWTH_TARGET: f64 = 0.9;
 const STEP_LIMIT_MIN_DT_DAYS: f64 = 1e-6;
 /// Limit rejections allowed in one substep; the last one retries at `STEP_LIMIT_MIN_DT_DAYS`.
 const MAX_STEP_LIMIT_RETRIES_PER_SUBSTEP: u32 = 32;
+/// Below this measured exponent a limited change is extrapolated as sublinear in dt; at or above
+/// it the linear retry stands. IMPES's `SATURATED_RESPONSE_EXPONENT`.
+const STEP_LIMIT_SUBLINEAR_EXPONENT: f64 = 0.5;
+/// Floor on the exponent a sublinear change is extrapolated with, so one retry never cuts by
+/// more than `(0.9 × limit/change)^10`. IMPES's `MIN_RESPONSE_EXPONENT`.
+const STEP_LIMIT_MIN_EXPONENT: f64 = 0.1;
 
 /// A trial of the current substep that a limit rejected, kept to measure how that change
 /// scales with dt when the next trial is rejected too.
@@ -516,13 +522,14 @@ impl FimStepLimits {
     /// is accepted as it is. `previous` is the substep's last rejection, `retries_used` the
     /// limit retries the substep has spent.
     ///
-    /// A first rejection assumes the change is linear in dt (`retry_factor`). A second
-    /// rejection by the same limit shows it is not: the change scales as `dt^alpha`, with
-    /// `alpha` measured between the two trials, and the retry aims at
-    /// `STEP_LIMIT_GROWTH_TARGET` of the limit on that law. A change that saturates with dt
-    /// (a cell relaxing to a well's BHP far faster than the step) has `alpha` near 0 and is
-    /// cut tenfold. The last retry in the budget is at `STEP_LIMIT_MIN_DT_DAYS`, so a step
-    /// accepted past a limit is always the minimum step.
+    /// A rejection assumes the change is linear in dt (`retry_factor`). That fails for a
+    /// change that completes faster than any practical step, such as a cell relaxing to its
+    /// well's BHP: it stays near its full size however far dt falls, and linear retries spend
+    /// the budget first. Two consecutive rejections by the same limit measure the change's
+    /// exponent `alpha` in `change ~ dt^alpha`. A clearly sublinear one is extrapolated with,
+    /// as IMPES does (`impes::timestep::sublinear_retry_factor`, #10), and anything closer to
+    /// linear keeps the linear rule. The last retry in the budget is at
+    /// `STEP_LIMIT_MIN_DT_DAYS`, so a step accepted past a limit is always the minimum step.
     pub(crate) fn retry_dt(
         rejection: FimStepLimitRejection,
         previous: Option<FimStepLimitRejection>,
@@ -542,11 +549,16 @@ impl FimStepLimits {
             Some(prev) => {
                 let alpha =
                     math::ln(rejection.ratio / prev.ratio) / math::ln(prev.dt_days / trial_dt);
-                if alpha.is_finite() && alpha > 0.0 {
-                    math::exp(math::ln(STEP_LIMIT_GROWTH_TARGET * rejection.ratio) / alpha)
-                        .clamp(0.1, 0.9)
+                if alpha.is_finite() && alpha >= STEP_LIMIT_SUBLINEAR_EXPONENT {
+                    Self::retry_factor(rejection.ratio)
                 } else {
-                    0.1
+                    let alpha = if alpha.is_finite() {
+                        alpha.max(STEP_LIMIT_MIN_EXPONENT)
+                    } else {
+                        STEP_LIMIT_MIN_EXPONENT
+                    };
+                    math::powf(STEP_LIMIT_GROWTH_TARGET * rejection.ratio, 1.0 / alpha)
+                        .clamp(0.1, 0.9)
                 }
             }
         };
@@ -2518,16 +2530,29 @@ mod tests {
         // A first rejection assumes linear response.
         let first = FimStepLimits::retry_dt(rejection(0.25, 0.5), None, 0).unwrap();
         assert!((first - 0.25 * 0.45).abs() < 1e-15);
-        // A change that halved when dt quartered scales as dt^0.5: aiming at 0.9 of the limit
-        // from ratio 0.8 needs dt * 0.72^2.
-        let second =
+        // A second one that scaled as dt^0.5 or faster keeps the linear rule.
+        let linear =
             FimStepLimits::retry_dt(rejection(0.0625, 0.8), Some(rejection(0.25, 0.4)), 1).unwrap();
-        assert!((second - 0.0625 * 0.72 * 0.72).abs() < 1e-12, "{second}");
-        // A change that barely moved with dt is cut tenfold.
+        assert!((linear - 0.0625 * 0.72).abs() < 1e-15, "{linear}");
+        // One that scaled as dt^0.4 is extrapolated on that law, to 0.9 of the limit.
+        let ratio = 0.4 * crate::math::powf(4.0, 0.4);
+        let sublinear =
+            FimStepLimits::retry_dt(rejection(0.0625, ratio), Some(rejection(0.25, 0.4)), 1)
+                .unwrap();
+        let expected = 0.0625 * crate::math::powf(0.9 * ratio, 2.5);
+        assert!(
+            (sublinear - expected).abs() < 1e-12,
+            "{sublinear} vs {expected}"
+        );
+        // A change that barely moved with dt is extrapolated at the floor exponent 0.1.
         let saturated =
             FimStepLimits::retry_dt(rejection(0.2, 0.99), Some(rejection(0.22, 0.989)), 1).unwrap();
-        assert!((saturated - 0.02).abs() < 1e-15, "{saturated}");
-        // A change that grew as dt shrank is cut tenfold too.
+        let expected = 0.2 * crate::math::powf(0.891, 10.0);
+        assert!(
+            (saturated - expected).abs() < 1e-12,
+            "{saturated} vs {expected}"
+        );
+        // A change that grew as dt shrank is cut by the most a retry may cut, tenfold.
         let grew =
             FimStepLimits::retry_dt(rejection(0.2, 0.5), Some(rejection(0.22, 0.6)), 1).unwrap();
         assert!((grew - 0.02).abs() < 1e-15, "{grew}");
