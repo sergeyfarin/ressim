@@ -1,5 +1,5 @@
 diff --git a/src/lib/ressim/src/impes/pressure.rs b/src/lib/ressim/src/impes/pressure.rs
-index 05d895b6..3cab26b4 100644
+index 05d895b6..a0e69506 100644
 --- a/src/lib/ressim/src/impes/pressure.rs
 +++ b/src/lib/ressim/src/impes/pressure.rs
 @@ -484,6 +484,17 @@ impl ReservoirSimulator {
@@ -12,7 +12,7 @@ index 05d895b6..3cab26b4 100644
 +                    None => "none".to_string(),
 +                };
 +                eprintln!(
-+                    "PROBE216 control start[{}] q_old={q_old:.12e} trial[{}] q_new={q_new:.12e}",
++                    "PROBE216 crossing-check resolved_at_start_pressure[{}] q_old={q_old:.12e} resolved_at_trial_pressure[{}] q_new={q_new:.12e}",
 +                    fmt(old_control),
 +                    fmt(new_control)
 +                );
@@ -40,8 +40,48 @@ index 05d895b6..3cab26b4 100644
          PressureStep {
              p_new,
              deltas,
+@@ -838,7 +862,7 @@ impl ReservoirSimulator {
+             (p, deltas, controls)
+         };
+ 
+-        for _ in 0..MAX_VOLUME_BALANCE_ITERATIONS {
++        for probe216_iteration in 0..MAX_VOLUME_BALANCE_ITERATIONS {
+             well_system.set_bhps(&x);
+             let (p, deltas, controls) = finish(&x, well_system);
+             #[cfg(test)]
+@@ -870,6 +894,30 @@ impl ReservoirSimulator {
+                 residual[n_cells + g] = r;
+                 wells_converged &= r.abs() <= VOLUME_BALANCE_RATE_TOLERANCE_M3_DAY;
+             }
++            if std::env::var("PROBE216").is_ok() {
++                let decisions: Vec<String> = controls
++                    .iter()
++                    .map(|c| match c.map(|c| (c.decision, c.bhp_limited)) {
++                        Some((WellControlDecision::Rate { q_m3_day }, limited)) => {
++                            format!("rate q={q_m3_day:.12e} bhp_limited={limited}")
++                        }
++                        Some((WellControlDecision::Bhp { bhp_bar }, limited)) => {
++                            format!("bhp {bhp_bar:.6} bhp_limited={limited}")
++                        }
++                        Some((WellControlDecision::Disabled, _)) => "disabled".to_string(),
++                        None => "none".to_string(),
++                    })
++                    .collect();
++                let pressure_residual = (0..n_cells).map(|id| residual[id].abs()).fold(0.0_f64, f64::max);
++                let rate_residual = (n_cells..n).map(|g| residual[g].abs()).fold(0.0_f64, f64::max);
++                eprintln!(
++                    "PROBE216 volume-balance it={probe216_iteration} transport_control=[{}] pressure_eq_residual={pressure_residual:.3e} m3/day volume_residual={:.3e} m3 closure_pressure_equiv={worst:.3e} bar (tol {VOLUME_BALANCE_PRESSURE_TOLERANCE_BAR:e}) well_rate_residual={rate_residual:.3e} m3/day (tol {VOLUME_BALANCE_RATE_TOLERANCE_M3_DAY:e}) linear_converged={} linear_iterations={}",
++                    decisions.join("; "),
++                    pressure_residual * dt_days,
++                    *linear_converged,
++                    *linear_iterations
++                );
++            }
+             if !worst.is_finite() {
+                 return (p, deltas, controls, false);
+             }
 diff --git a/src/lib/ressim/src/impes/timestep.rs b/src/lib/ressim/src/impes/timestep.rs
-index 5c6f3905..a943d823 100644
+index 5c6f3905..b0f7c02a 100644
 --- a/src/lib/ressim/src/impes/timestep.rs
 +++ b/src/lib/ressim/src/impes/timestep.rs
 @@ -43,6 +43,13 @@ pub(crate) fn step_internal(sim: &mut ReservoirSimulator, target_dt_days: f64) {
@@ -58,6 +98,18 @@ index 5c6f3905..a943d823 100644
              if retry_factor >= 1.0 {
                  actual_dt = trial_dt;
                  accepted = step;
+@@ -61,6 +68,11 @@ pub(crate) fn step_internal(sim: &mut ReservoirSimulator, target_dt_days: f64) {
+             } else {
+                 trial_dt * retry_factor * 0.9
+             };
++            if std::env::var("PROBE216").is_ok() {
++                eprintln!(
++                    "PROBE216 retry stable_dt_factor={stable_dt_factor} (change={change_factor}) solver_factor={solver_retry_factor} physics_factor={physics_retry_factor} retry_factor={retry_factor} limited_by_step_change={limited_by_step_change} next_dt={next_dt:.17e}"
++                );
++            }
+             previous_limited_trial = limited_by_step_change.then_some((trial_dt, change_factor));
+             retry_count += 1;
+ 
 diff --git a/src/lib/ressim/src/tests/physics/wells_sources.rs b/src/lib/ressim/src/tests/physics/wells_sources.rs
 index 8f3f2a85..544fe306 100644
 --- a/src/lib/ressim/src/tests/physics/wells_sources.rs

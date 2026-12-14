@@ -41,7 +41,8 @@ def load_ressim():
 
 
 load_ressim()
-from compare_native import decode_arg, same, snake_case  # noqa: E402  the parity gate's codecs
+from compare_native import decode_arg, snake_case  # noqa: E402  the parity gate's codecs
+from parity_records import check_same_copy, record_mismatches  # noqa: E402
 import ressim  # noqa: E402
 
 
@@ -88,19 +89,11 @@ def main() -> int:
     src = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "records" / "worker.json"
     dst = Path(sys.argv[2]) if len(sys.argv) > 2 else HERE / "records" / "native.json"
     worker = json.loads(src.read_text())
-    out, mismatches = {"runs": []}, []
-    for run in worker["runs"]:
-        native = replay(run)
-        out["runs"].append(native)
-        # The worker's first two snapshots are its pre-step states (the `create` and the t=0
-        # emission); the rest pair one-to-one with native report steps.
-        stepped = [s for s in run["states"] if s["stepIndex"] >= 0]
-        for w, n in zip(stepped, native["states"]):
-            for key in ("time", "pressure", "satWater", "producerFlowingBhp", "solverWarning", "rateHistoryDelta"):
-                if not same(n[key], w[key]):
-                    mismatches.append(f"{run['id']} step {w['stepIndex']} {key}")
-        if len(stepped) != len(native["states"]):
-            mismatches.append(f"{run['id']}: {len(stepped)} worker steps, {len(native['states'])} native")
+    check_same_copy()
+    out = {"runs": [replay(run) for run in worker["runs"]]}
+    mismatches = record_mismatches(worker["runs"], out["runs"])
+    # Written even on a mismatch, so the difference can be read; judge.py re-checks parity on
+    # these exact files and refuses to judge them while they differ.
     dst.write_text(json.dumps(out) + "\n")
     print(f"wrote {dst}: {len(out['runs'])} runs")
     if mismatches:
