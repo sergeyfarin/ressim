@@ -62,6 +62,11 @@ class OpmCase:
     deck_source: str = "tools/opm_flow/opm_flow_tool/cases.py"
     # Extra Flow options the deck must be run with, recorded for replay.
     flow_args: tuple[str, ...] = ()
+    # Publish only the summary rows at positive multiples of this many days: the deck's report
+    # grid. Flow's summary prints every step it takes, so a case whose `flow_args` cap Flow's
+    # steps far below its report interval sets this to keep the artifact to the report grid.
+    # None publishes every row.
+    report_interval_days: float | None = None
     # Where the model inputs come from and under what terms.
     origin: str = ORIGIN_RESSIM
 
@@ -368,6 +373,12 @@ SPE1_GAS_INJECTION = OpmCase(
         END
         """
     ),
+    # Flow's own steps are capped at 0.3 d, so the curves are the time-converged solution on
+    # the scenario's 30 d report grid (#219). At Flow's default, steps reach the 30 d report
+    # interval and producing GOR at 720 d reads 360.3, against 276.9 at 0.3 d and 276.3 at
+    # 0.1 d: the breakthrough ramp is a time error, not a model difference.
+    flow_args=("--solver-max-time-step-in-days=0.3",),
+    report_interval_days=30.0,
 )
 
 

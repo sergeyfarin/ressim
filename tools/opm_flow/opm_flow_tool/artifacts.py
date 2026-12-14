@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -229,6 +230,20 @@ def _build_x_axis(case: OpmCase, summary) -> dict | None:
     return axis if len(axis) > 1 else None
 
 
+def on_report_grid(summary: SummaryData, interval_days: float) -> SummaryData:
+    """`summary` reduced to its rows at positive multiples of `interval_days`."""
+    keep = [
+        index
+        for index, t in enumerate(summary.time_days)
+        if t > 0 and abs(t - interval_days * round(t / interval_days)) <= 1e-6
+    ]
+    return SummaryData(
+        time_days=[summary.time_days[index] for index in keep],
+        vectors=[replace(vector, values=[vector.values[index] for index in keep]) for vector in summary.vectors],
+        time_unit=summary.time_unit,
+    )
+
+
 def _build_series(case: OpmCase, run_dir: Path) -> tuple[list[dict], str, str, dict | None]:
     """Return (series, status, notes, x_axis) for a case's run directory.
 
@@ -255,6 +270,8 @@ def _build_series(case: OpmCase, run_dir: Path) -> tuple[list[dict], str, str, d
     if contract_error:
         return [], "error", f"{summary_path.name}: {contract_error}", None
 
+    if case.report_interval_days:
+        summary = on_report_grid(summary, case.report_interval_days)
     vectors_by_id = summary.by_curve_id()
     series: list[dict] = []
     missing = [curve_id for curve_id in case.curve_display if curve_id not in vectors_by_id]
