@@ -20,6 +20,154 @@ Historical narrative was trimmed out of this file twice:
   - shipped gas shelf: `gas-rate --grid 10x10x3 --steps 6 --dt 0.25`
   - over-threshold CPR probe: `water-pressure --grid 23x23x1 --steps 1 --dt 0.25`
 
+### FIM honours the user stability limits (#219, FIM-TIME-007, 2026-12-13)
+
+**Change** (`ed6cd590`). A converged FIM trial is now rejected when its largest cell saturation
+change, cell pressure change or per-well relative rate change |Δq|/(|q_old|+1) exceeds the user's
+Timestep & Stability limit. The rate measure is IMPES's, summed per physical well over its
+perforation primaries. The retry length is `0.9 × limit/change` of the trial, clamped to
+[0.1, 0.9]. These retries have their own budget of 32 per substep, never fall below 1e-6 d,
+and are reported as `step-limit` retry rungs and `FimStepStats::step_limit_retries`.
+Accepted-step growth is capped at 0.9 of each limit's linear estimate. Both nonlinear flavors are
+affected; the Newton update chop keeps its internal 0.2 / 200 bar targets.
+
+**Control matrix (wasm, OpmAligned).** Base `b9a5ced0`, then `ed6cd590`, with the commands of the
+`fim-solver-debug` skill. Every preset sets maxSatChange 0.05 and 75 bar. Columns: report steps,
+then substeps, retries (linear / nonlinear / mixed) and wall time, base → `ed6cd590`.
+
+| Case | Report steps | Substeps | Retries l/n/o | Wall |
+|---|---|---|---|---|
+| water-pressure 20x20x3, dt 0.25 | 1 | 3 → 54 | 0/1/0 → 0/1/0 | 1.01 → 4.21 s |
+| water-pressure 22x22x1, dt 0.25 | 1 | 1 → 51 | 0/0/0 → 0/0/0 | 0.39 → 1.35 s |
+| water-pressure 23x23x1, dt 0.25 | 1 | 1 → 51 | 0/0/0 → 0/0/0 | 0.41 → 1.42 s |
+| gas-rate 20x20x3, dt 0.25 | 1 | 1 → 10 | 0/0/0 → 0/0/0 | 0.54 → 2.23 s |
+| gas-rate 10x10x3, dt 0.25 | 6 | 6 → 19 | 0/0/0 → 0/0/0 | 0.48 → 1.19 s |
+| water-pressure 12x12x3, dt 1 | 1 | 4 → 102 | 0/0/0 → 0/0/0 | 0.46 → 2.47 s |
+| water-pressure 20x20x3, dt 0.25 | 20 | 22 → 180 | 0/1/0 → 0/1/0 | 3.27 → 14.40 s |
+| water-pressure 23x23x1, dt 0.25 | 20 | 20 → 183 | 0/0/0 → 0/0/0 | 1.08 → 4.98 s |
+| gas-rate 10x10x3, dt 0.25 | 24 | 26 → 37 | 0/1/0 → 0/0/0 | 1.31 → 1.84 s |
+| water-pressure 12x12x3, dt 1 | 20 | 23 → 139 | 0/0/0 → 0/0/0 | 0.95 → 3.60 s |
+| water-pressure 22x22x1, dt 0.25 | 20 | 20 → 177 | 0/0/0 → 0/0/0 | 0.89 → 4.39 s |
+
+The water cases' growth limiter is now `user-sat-change` on 81 of 115 logged steps. No Newton
+retries were added. The extra substeps are the limits', not a convergence failure.
+
+**Cross-solver: the moves are Flow's time error, not FIM accuracy lost.** At each deck's own
+report step, 19 decks moved away from Flow (240 scorecard metrics). Flow ignores ResSim's limits,
+and before #219 FIM matched Flow by taking the same large steps and sharing their time error.
+The referee is Flow at a 10× finer report step (`bash scripts/validate-cross-solver.sh --refine
+<dt> --case …`), and `water-heavy-step1` at 100× (0.01 d), because at 0.1 d Flow had not
+converged. That deck's own-step Flow run is 32 % off in FOPT. Old FIM is `b9a5ced0`, new FIM is
+`ed6cd590`. Final-time field differences and end cumulatives against refined Flow:
+
+| Case | refined dt | Run | substeps | final max\|Δp\| bar | final max\|ΔSw\| / \|ΔSg\| | cumulatives vs refined Flow |
+|---|---|---|---|---|---|---|
+| ow-1d-50-adverse | 0.025 | Flow, own dt | — | 0.783 | 0.016 / 0 | FOPT +0.13%  FWIT +0.12% |
+| ow-1d-50-adverse | 0.025 | FIM old | 12 | 0.803 | 0.0165 / 0 | FOPT +0.13%  FWIT +0.12% |
+| ow-1d-50-adverse | 0.025 | FIM new | 24 | 0.776 | 0.0157 / 0 | FOPT +0.14%  FWIT +0.12% |
+| ow-1d-50-adverse | 0.025 | IMPES | 28 | 0.91 | 0.0256 / 0 | FOPT -0.14%  FWIT -0.16% |
+| ow-1d-96 | 0.025 | Flow, own dt | — | 0.563 | 0.00602 / 0 | FOPT -0.63%  FWPT -3.53%  FWIT -2.01% |
+| ow-1d-96 | 0.025 | FIM old | 120 | 0.576 | 0.0062 / 0 | FOPT -0.66%  FWPT -3.63%  FWIT -2.07% |
+| ow-1d-96 | 0.025 | FIM new | 404 | 0.0986 | 0.00109 / 0 | FOPT -0.11%  FWPT -0.25%  FWIT -0.18% |
+| ow-1d-96 | 0.025 | IMPES | 632 | 0.0717 | 0.00205 / 0 | FOPT +0.21%  FWPT +1.08%  FWIT +0.63% |
+| ow-2d-12x12 | 0.025 | Flow, own dt | — | 1.19 | 0.0143 / 0 | FOPT -1.76%  FWPT -3.80%  FWIT -2.13% |
+| ow-2d-12x12 | 0.025 | FIM old | 40 | 1.18 | 0.0143 / 0 | FOPT -1.76%  FWPT -3.81%  FWIT -2.13% |
+| ow-2d-12x12 | 0.025 | FIM new | 126 | 0.571 | 0.00701 / 0 | FOPT -0.62%  FWPT +0.39%  FWIT -0.44% |
+| ow-2d-12x12 | 0.025 | IMPES | 227 | 0.46 | 0.00593 / 0 | FOPT +0.66%  FWPT +1.92%  FWIT +0.89% |
+| water-pressure-20x20x3 | 0.025 | Flow, own dt | — | 23.8 | 0.152 / 0 | FOPT -4.28%  FWIT -4.87% |
+| water-pressure-20x20x3 | 0.025 | FIM old | 3 | 7.2 | 0.0607 / 0 | FOPT -2.20%  FWIT -2.37% |
+| water-pressure-20x20x3 | 0.025 | FIM new | 54 | 2.55 | 0.025 / 0 | FOPT +1.99%  FWIT +2.03% |
+| water-pressure-20x20x3 | 0.025 | IMPES | 61 | 4.1 | 0.0711 / 0 | FOPT +2.60%  FWIT +2.68% |
+| water-pressure-22x22x1 | 0.025 | Flow, own dt | — | 8.41 | 0.0642 / 0 | FOPT -2.38%  FWIT -2.56% |
+| water-pressure-22x22x1 | 0.025 | FIM old | 1 | 25.5 | 0.153 / 0 | FOPT -4.84%  FWIT -5.39% |
+| water-pressure-22x22x1 | 0.025 | FIM new | 51 | 3.14 | 0.0244 / 0 | FOPT +1.96%  FWIT +2.02% |
+| water-pressure-22x22x1 | 0.025 | IMPES | 71 | 5.3 | 0.0618 / 0 | FOPT +2.72%  FWIT +2.82% |
+| water-pressure-23x23x1 | 0.025 | Flow, own dt | — | 8.38 | 0.065 / 0 | FOPT -2.34%  FWIT -2.53% |
+| water-pressure-23x23x1 | 0.025 | FIM old | 1 | 25.3 | 0.152 / 0 | FOPT -4.74%  FWIT -5.35% |
+| water-pressure-23x23x1 | 0.025 | FIM new | 51 | 3.12 | 0.024 / 0 | FOPT +1.92%  FWIT +1.99% |
+| water-pressure-23x23x1 | 0.025 | IMPES | 69 | 5.12 | 0.0585 / 0 | FOPT +2.68%  FWIT +2.78% |
+| gas-rate-10x10x3 | 0.025 | Flow, own dt | — | 3.44 | 4.61e-05 / 0.0247 | FOPT -0.09%  FGPT -0.09%  FGIT -2.83% |
+| gas-rate-10x10x3 | 0.025 | FIM old | 6 | 7.82 | 0.000105 / 0.033 | FOPT +0.07%  FGPT +0.07%  FGIT +6.20% |
+| gas-rate-10x10x3 | 0.025 | FIM new | 19 | 5.77 | 7.73e-05 / 0.021 | FOPT +0.02%  FGPT +0.02%  FGIT +4.58% |
+| gas-rate-10x10x3 | 0.025 | IMPES | 27 | 5 | 6.69e-05 / 0.0139 | FOPT -0.06%  FGPT -0.06%  FGIT +4.00% |
+| sweep-crossflow | 0.1 | Flow, own dt | — | 0.143 | 0.00764 / 0 | FOPT -0.23%  FWPT -1.14%  FWIT -0.61% |
+| sweep-crossflow | 0.1 | FIM old | 312 | 0.133 | 0.00771 / 0 | FOPT -0.24%  FWPT -1.14%  FWIT -0.62% |
+| sweep-crossflow | 0.1 | FIM new | 597 | 0.0244 | 0.00352 / 0 | FOPT -0.07%  FWPT -0.24%  FWIT -0.14% |
+| sweep-crossflow | 0.1 | IMPES | 707 | 0.0669 | 0.00461 / 0 | FOPT +0.10%  FWPT +0.45%  FWIT +0.25% |
+| bo-1d-10 | 0.5 | Flow, own dt | — | 0.259 | 8.2e-08 / 0.000326 | FOPT -1.28%  FGPT -1.90% |
+| bo-1d-10 | 0.5 | FIM old | 22 | 0.259 | 7.66e-08 / 0.000326 | FOPT -1.28%  FGPT -1.90% |
+| bo-1d-10 | 0.5 | FIM new | 23 | 0.258 | 7.63e-08 / 0.000325 | FOPT -1.28%  FGPT -1.88% |
+| bo-1d-10 | 0.5 | IMPES | 25 | 0.161 | 4.78e-08 / 0.00021 | FOPT -0.99%  FGPT +0.62% |
+| bo-1d-20 | 0.5 | Flow, own dt | — | 0.252 | 7.45e-08 / 0.000315 | FOPT -1.28%  FGPT -1.84% |
+| bo-1d-20 | 0.5 | FIM old | 22 | 0.252 | 7.41e-08 / 0.000315 | FOPT -1.28%  FGPT -1.85% |
+| bo-1d-20 | 0.5 | FIM new | 23 | 0.249 | 7.34e-08 / 0.000312 | FOPT -1.27%  FGPT -1.81% |
+| bo-1d-20 | 0.5 | IMPES | 26 | 0.154 | 4.6e-08 / 0.000199 | FOPT -0.96%  FGPT +0.57% |
+| sweep-areal | 0.5 | Flow, own dt | — | 1.14 | 0.0061 / 0 | FOPT -0.61%  FWPT -2.16%  FWIT -1.61% |
+| sweep-areal | 0.5 | FIM old | 82 | 1.13 | 0.00612 / 0 | FOPT -0.62%  FWPT -2.18%  FWIT -1.63% |
+| sweep-areal | 0.5 | FIM new | 961 | 0.132 | 0.00186 / 0 | FOPT -0.06%  FWPT +0.37%  FWIT +0.22% |
+| sweep-areal | 0.5 | IMPES | 1797 | 0.241 | 0.00106 / 0 | FOPT +0.11%  FWPT +0.39%  FWIT +0.29% |
+| sweep-combined | 0.5 | Flow, own dt | — | 1.71 | 0.0708 / 0 | FOPT -0.47%  FWPT -0.99%  FWIT -0.91% |
+| sweep-combined | 0.5 | FIM old | 78 | 1.44 | 0.0651 / 0 | FOPT -0.54%  FWPT -1.44%  FWIT -1.29% |
+| sweep-combined | 0.5 | FIM new | 518 | 0.756 | 0.0375 / 0 | FOPT -0.05%  FWPT +0.22%  FWIT +0.18% |
+| sweep-combined | 0.5 | IMPES | 2134 | 0.651 | 0.0198 / 0 | FOPT +0.09%  FWPT +0.34%  FWIT +0.30% |
+| go-1d-50 | 0.2 | Flow, own dt | — | 0.0334 | 2.98e-08 / 0.00108 | FOPT -0.35%  FGPT -0.20%  FGIT -0.26% |
+| go-1d-50 | 0.2 | FIM old | 151 | 0.0312 | 3.01e-06 / 0.00111 | FOPT -0.35%  FGPT -0.26%  FGIT -0.29% |
+| go-1d-50 | 0.2 | FIM new | 158 | 0.0311 | 3.01e-06 / 0.00111 | FOPT -0.35%  FGPT -0.25%  FGIT -0.29% |
+| go-1d-50 | 0.2 | IMPES | 213 | 0.0097 | 3.02e-06 / 0.00136 | FOPT +0.45%  FGPT +0.35%  FGIT +0.39% |
+| spe1-10x10x3 | 3 | Flow, own dt | — | 0.213 | 2.32e-06 / 0.00186 | FOPT -0.10%  FGPT -0.04%  FGIT +0.00% |
+| spe1-10x10x3 | 3 | FIM old | 124 | 0.219 | 2.39e-06 / 0.00193 | FOPT -0.08%  FGPT -0.05%  FGIT -0.00% |
+| spe1-10x10x3 | 3 | FIM new | 140 | 0.216 | 2.36e-06 / 0.00231 | FOPT -0.15%  FGPT -0.04%  FGIT -0.00% |
+| spe1-10x10x3 | 3 | IMPES | 210 | 0.701 | 7.75e-06 / 0.0202 | FOPT -0.01%  FGPT -0.26%  FGIT -0.25% |
+| spe1-case2-10x10x3 | 3 | Flow, own dt | — | 0.429 | 4.67e-06 / 0.0057 | FOPT +0.07%  FGPT -0.13%  FGIT +0.00% |
+| spe1-case2-10x10x3 | 3 | FIM old | 123 | 0.46 | 4.98e-06 / 0.00609 | FOPT +0.08%  FGPT -0.14%  FGIT +0.00% |
+| spe1-case2-10x10x3 | 3 | FIM new | 199 | 0.218 | 2.36e-06 / 0.00387 | FOPT -0.17%  FGPT -0.04%  FGIT +0.00% |
+| spe1-case2-10x10x3 | 3 | IMPES | 376 | 0.352 | 3.92e-06 / 0.0294 | FOPT -0.00%  FGPT -0.37%  FGIT -0.30% |
+| sweep-vertical | 0.05 | Flow, own dt | — | 0.161 | 0.0041 / 0 | FOPT -0.21%  FWPT -0.99%  FWIT -0.67% |
+| sweep-vertical | 0.05 | FIM old | 302 | 0.157 | 0.0042 / 0 | FOPT -0.22%  FWPT -0.99%  FWIT -0.67% |
+| sweep-vertical | 0.05 | FIM new | 418 | 0.0981 | 0.00415 / 0 | FOPT -0.14%  FWPT -0.40%  FWIT -0.29% |
+| sweep-vertical | 0.05 | IMPES | 541 | 0.138 | 0.00508 / 0 | FOPT +0.16%  FWPT +0.51%  FWIT +0.36% |
+| wf-gravity-stability | 0.05 | Flow, own dt | — | 0.0319 | 0.00407 / 0 | FOPT -0.23%  FWPT +0.26%  FWIT +0.00% |
+| wf-gravity-stability | 0.05 | FIM old | 136 | 0.0311 | 0.00408 / 0 | FOPT -0.24%  FWPT +0.21%  FWIT -0.03% |
+| wf-gravity-stability | 0.05 | FIM new | 470 | 0.00642 | 0.000931 / 0 | FOPT -0.05%  FWPT +0.00%  FWIT -0.03% |
+| wf-gravity-stability | 0.05 | IMPES | 532 | 0.00662 | 0.00177 / 0 | FOPT +0.10%  FWPT -0.17%  FWIT -0.03% |
+| wf-capillary | 0.25 | Flow, own dt | — | 0.0264 | 0.00239 / 0 | FOPT -0.24%  FWPT -1.31%  FWIT -0.99% |
+| wf-capillary | 0.25 | FIM old | 201 | 0.0259 | 0.00239 / 0 | FOPT -0.24%  FWPT -1.32%  FWIT -0.99% |
+| wf-capillary | 0.25 | FIM new | 239 | 0.0205 | 0.0019 / 0 | FOPT -0.19%  FWPT -1.01%  FWIT -0.77% |
+| wf-capillary | 0.25 | IMPES | 785 | 0.00353 | 0.00148 / 0 | FOPT +0.09%  FWPT +0.34%  FWIT +0.27% |
+| water-heavy-step1 | 0.01 | Flow, own dt | — | 15.8 | 0.218 / 0 | FOPT -32.12%  FWIT -23.01% |
+| water-heavy-step1 | 0.01 | FIM old | 4 | 8.59 | 0.159 / 0 | FOPT -13.54%  FWIT -10.85% |
+| water-heavy-step1 | 0.01 | FIM new | 102 | 4 | 0.0228 / 0 | FOPT +0.04%  FWIT +0.08% |
+| water-heavy-step1 | 0.01 | IMPES | 132 | 13.2 | 0.063 / 0 | FOPT +1.17%  FWIT +1.12% |
+
+Of the 19 decks, new FIM is closer to refined Flow than old FIM on 14:
+- Four are unchanged, because the limits barely bind on them: `bo-1d-10`, `bo-1d-20`,
+  `go-1d-50` and `ow-1d-50-adverse`.
+- SPE1 Case 1 is marginally further: FOPT −0.08 % → −0.15 %, final Sg 0.0019 → 0.0023.
+- SPE1 Case 2 is closer in its fields and FGPT, but its FOPT moves from +0.08 % to −0.17 %.
+
+The largest gains:
+- `water-heavy-step1`: FOPT −13.5 % → +0.04 %.
+- `water-pressure-22x22x1`: 25.5 → 3.1 bar.
+- `sweep-areal`: 1.13 → 0.13 bar.
+- `ow-2d-12x12`: 1.18 → 0.57 bar.
+
+On the water-pressure decks, refined Flow itself is still moving toward new FIM. FOPT on
+20x20x3 is 757.7 at Flow's own step, 798.5 at 0.0125 d, and 807.2 for new FIM at either
+spacing. The scorecard and benchmark records were re-recorded on this basis.
+
+**#216 ladder.** Every accepted FIM step is within all three limits on every level. The
+`overdeliver` and `early` rows now pass the referee. `q209` meets every band but fails the
+monotone rule at errors of a few 1e-7 Sm³. `mid` is unchanged, because the +1 m³/day floor in
+the rate measure hides a 0.025 m³/day well's switch. Details:
+[BLACK_OIL_VALIDATION.md → #219](BLACK_OIL_VALIDATION.md#219--the-216-ladder-with-fim-honouring-the-stability-limits-2026-12-13).
+
+**Fixtures.** Four tests had set tight limits that were inert before #219, and they pin something
+other than the step controller. They now set loose limits (1.0, 2000 bar, 5.0):
+- the outer-commit and retry lifecycle (`fim::tests::repair_lifecycle`);
+- the FIM-DIRECT-001 four-substep count (`fim_two_phase_parity_step_does_not_fragment`);
+- the liberation report-step refinement;
+- `fim_branch_advances_simple_well_case_with_finite_state`.
+
 ### CPR coarse BiCGStab breakdown checks (#181)
 
 For the 300-row diagonal system `A = 2I`, the production coarse solve at RHS amplitude
