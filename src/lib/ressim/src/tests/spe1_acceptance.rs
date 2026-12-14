@@ -124,8 +124,10 @@ fn interpolate(series: &[(f64, f64)], t_days: f64) -> f64 {
 }
 
 /// SPE1 Case 1 at an arbitrary areal resolution over the same 3048 m × 3048 m domain, with the
-/// producer in the far corner. FIM and the stability caps used by the `spe1_gas_injection`
-/// scenario.
+/// producer in the far corner. FIM, with the stability caps the `spe1_gas_injection` scenario
+/// shipped until #219 (0.05 / 20 bar / 0.2); the scenario now uses a 0.01 saturation limit,
+/// which gas breakthrough needs against time-converged Flow. These tests grade the published
+/// SPE1CASE1 run and the `spe1-10x10x3` deck generated from here, so they keep their own.
 fn make_spe1_acceptance_sim_at(nx: usize) -> ReservoirSimulator {
     let mut sim = make_spe1_like_grid_sim(
         nx,
