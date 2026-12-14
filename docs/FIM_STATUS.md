@@ -16,7 +16,10 @@ This is the consolidated current-state summary for the Rust FIM solver.
 > every table on this page, in [`BENCHMARKS.md` §7](BENCHMARKS.md#7-fim-convergence-wasm) before
 > its re-record, and in the small-direct scorecard before its re-record are superseded. The water
 > presets take 7–9× the substeps. Against Flow at a 10× finer report step, the new trajectories
-> are closer on 14 of 19 small-direct decks. Evidence and the new control matrix:
+> are closer on 14 of 19 small-direct decks. After the PR #224 review, the saturation limit also
+> measures oil. A change that barely shrinks with dt is cut on its measured exponent, and a step
+> past a limit even at the 1e-6 d minimum raises a solver warning. `spe1_gas_injection` now sets
+> 0.01, against time-converged Flow. Evidence and the new control matrix:
 > [worklog](FIM_CONVERGENCE_WORKLOG.md#fim-honours-the-user-stability-limits-219-fim-time-007-2026-12-13).
 
 > **2026-09-25: re-measured on `5c29e0e`.** The 2026-09-15 long-horizon table below reproduces on
