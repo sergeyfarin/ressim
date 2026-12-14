@@ -175,6 +175,10 @@ fn physics_depletion_oil_public_reporting_contract_holds_on_both_solvers() {
 #[test]
 fn physics_depletion_oil_higher_oil_compressibility_cushions_pressure_drop() {
     let mut low_storage = make_closed_depletion_single_cell_sim_with_storage(0.0, 0.0, 0.0, 100.0);
+    // With no compressibility at all the cell falls to its BHP, and its rate collapses, within
+    // any step, even FIM's 1e-6 d minimum. No step honours the fixture's 75 bar and 0.75 caps,
+    // and FIM rightly warns (#219). This test is about storage, not the step controller.
+    low_storage.set_stability_params(1.0, 2_000.0, 5.0);
     let mut high_storage =
         make_closed_depletion_single_cell_sim_with_storage(5e-5, 3e-6, 5e-6, 100.0);
 
