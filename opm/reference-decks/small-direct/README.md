@@ -69,6 +69,13 @@ inventory or throughput). Missing or nonfinite evidence fails. This is separate 
 agreement with Flow. The deliberate scorecard replacement and timestep-refined referee are
 recorded in `docs/BLACK_OIL_VALIDATION.md` §4b; no trajectory bands were widened.
 
+**#219 (2026-12-14): FIM honours the decks' stability limits.** The scorecard was re-recorded on
+`7735d739`. FIM now takes the steps the user's limits allow, not Flow's, so at each deck's own
+report step 19 decks moved away from Flow (240 metrics). Against Flow at a 10× finer report step,
+new FIM is closer than before on 14 of those decks, unchanged on four, and marginally further on
+SPE1 Case 1. No band was widened. The referee table is in `docs/FIM_CONVERGENCE_WORKLOG.md`,
+entry "FIM honours the user stability limits". The dated FIM rows below predate it.
+
 ## Gate: `scripts/validate-cross-solver.sh`
 
 ```bash
