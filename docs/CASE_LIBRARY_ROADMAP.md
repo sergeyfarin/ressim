@@ -358,7 +358,9 @@ the gap as numerical rather than a missing physical term. Three further dimensio
 - **Solver, settled by OPM.** ResSim IMPES 0.555 / 0.707, ResSim FIM 0.535 / 0.707. New OPM Flow
   decks (`wf_numerics`, `wf_numerics_fine`, flow 2026.04, RESV-controlled injector) give 0.535 /
   0.7066 at 10 m cells and 0.560 / 0.7127 at 2.5 m. OPM is fully implicit and lands on ResSim's FIM
-  answer, so the 0.02 PVI IMPES/FIM gap is the formulation, independently reproduced.
+  answer, so the 0.02 PVI IMPES/FIM gap is the formulation, independently reproduced. Since #219
+  FIM honours the scenario's stability limits and gives 0.540 / 0.705: one 1-day report after OPM,
+  and 0.015 PVI before IMPES.
 
 **Tier 1 "Dykstra-Parsons with vertical communication" — SHIPPED as `sweep_crossflow`.** 48 x 1 x 5
 section (480 m x 10 m x 20 m, 19,200 m3 pore volume, layer k_h [200, 150, 100, 60, 40], k_rw_max

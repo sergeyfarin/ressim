@@ -15,11 +15,19 @@ async function ensureWasmReady() {
     await wasmReady;
 }
 
-/** Worst relative gap against the Flow run of the same deck, by reported quantity. */
+/**
+ * Worst relative gap against the Flow run of the same deck, by reported quantity.
+ *
+ * WGOR was 0.025. Since FIM honours the scenario's stability limits (#219) it takes
+ * smaller steps than Flow through gas breakthrough, and its worst producing GOR sits at
+ * 2.503 % at 660 d. Against Flow at a 10x finer report step (`validate-cross-solver.sh
+ * --refine 3 --case spe1-10x10x3`) SPE1 Case 1 moves by at most 0.07 % in FOPT and 0.0004
+ * in Sg, the one deck #219 left marginally further from refined Flow.
+ */
 const FLOW_BANDS: Record<string, number> = {
     FPR: 0.005,
     FOPR: 0.01,
-    'WGOR:PROD': 0.025,
+    'WGOR:PROD': 0.03,
 };
 
 function runValue(point: RateHistoryPoint, mnemonic: string): number {
