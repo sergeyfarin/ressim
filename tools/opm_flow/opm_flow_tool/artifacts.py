@@ -272,6 +272,14 @@ def _build_series(case: OpmCase, run_dir: Path) -> tuple[list[dict], str, str, d
 
     if case.report_interval_days:
         summary = on_report_grid(summary, case.report_interval_days)
+        if not summary.time_days:
+            return (
+                [],
+                "error",
+                f"{summary_path.name} has no rows on the case's {case.report_interval_days:g} day "
+                "report grid; the deck's report times do not match the case.",
+                None,
+            )
     vectors_by_id = summary.by_curve_id()
     series: list[dict] = []
     missing = [curve_id for curve_id in case.curve_display if curve_id not in vectors_by_id]

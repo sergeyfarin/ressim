@@ -53,8 +53,15 @@ describe('spe1_gas_injection scenario definition', () => {
         expect(artifact?.scenarioKey).toBe('spe1_gas_injection');
         const horizon = Number(scenario?.params.steps) * Number(scenario?.params.delta_t_days);
         expect(horizon).toBe(3600);
+        // Exactly the scenario's report dates: Flow's ministeps are filtered out, and a grid that
+        // matched nothing would leave the series empty (PR #224 review).
+        const reportDates = Array.from(
+            { length: Number(scenario?.params.steps) },
+            (_, index) => (index + 1) * Number(scenario?.params.delta_t_days),
+        );
+        expect(artifact!.series.length).toBeGreaterThan(0);
         for (const series of artifact!.series) {
-            expect(series.data.at(-1)!.x, series.mnemonic).toBe(horizon);
+            expect(series.data.map((point) => point.x), series.mnemonic).toEqual(reportDates);
         }
     });
 });
