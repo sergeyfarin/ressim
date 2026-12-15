@@ -121,20 +121,26 @@ The other C12 findings are **unaffected**, because none of them rests on a traje
    validated against a simulator. The untested part is the algebra that turns a validated
    conversion into a BHP, and it is unit-tested.
 
-   **The mechanism has not been found, and two hypotheses are now dead** (E7, E8). The wellbore
-   storage term is refuted outright — a millionfold smaller wellbore changes nothing. The wellbore
-   flash tolerance cannot be tightened at all: at 1e-9 the reference aborts partway. Anyone
-   picking this up should start from the fact that the failure is a **threshold** between 0.125
-   and 0.0625 days rather than smooth `1/dt` growth, and that it affects **rate-controlled wells
-   in both directions** while leaving BHP-controlled ones converging.
+   **ResSim found no mechanism, and two hypotheses are dead** (E7, E8). The wellbore storage
+   term is refuted outright — a millionfold smaller wellbore changes nothing. The wellbore flash
+   tolerance cannot be tightened at all: at 1e-9 the reference aborts partway. The failure is a
+   **threshold** between 0.125 and 0.0625 days rather than smooth `1/dt` growth. It affects
+   **rate-controlled wells in both directions** and leaves BHP-controlled ones converging. OPM
+   later identified the mechanism; see the paragraph after this list.
 2. **`flowexp_comp` cannot cross a saturation pressure** on the ORAT deck — unchanged, and now
    joined by the observation that its ORAT run also fails at fine timesteps (`orat400` aborted at
    2163 of 2400 steps).
 
-An unfiled draft issue for `OPM/opm-simulators` is in
-[`UPSTREAM_OPM_RATE_CONTROL_DRAFT.md`](UPSTREAM_OPM_RATE_CONTROL_DRAFT.md) — self-contained, so a
-maintainer needs only `flowexp_comp`, the deck and the `PTFlash` header. **It has not been sent
-anywhere.**
+The first problem was filed on 2026-11-21 as
+[OPM/opm-simulators#7719](https://github.com/OPM/opm-simulators/issues/7719). OPM's maintainers
+found the mechanism, and it is fixed on OPM `master` but not in 2026.10. RC3 leaves the well
+equations out of the linear system, so steps can be accepted before the injection has fully
+converged ([OPM #7518](https://github.com/OPM/opm-simulators/pull/7518)). It also resets the
+wellbore at each report step ([OPM #7442](https://github.com/OPM/opm-simulators/pull/7442)). That
+diagnosis was given for RC3 and has not been reproduced on 2026.04. The draft and the outcome are
+in [`UPSTREAM_OPM_RATE_CONTROL_DRAFT.md`](UPSTREAM_OPM_RATE_CONTROL_DRAFT.md).
+[#167](https://github.com/sergeyfarin/ressim/issues/167) tracks moving to a pinned OPM `master`
+reference.
 
 Neither is ResSim's to fix. Neither blocks a model-equivalence claim, because E2 and E3 establish
 that independently of the rate control.
