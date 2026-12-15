@@ -241,8 +241,9 @@ uses a wildcard. The largest remaining FIM residual is ow-2d-12x12 FOPR at +2.7 
 
 **#216 ladder** (rerun after the review, #221's judge). Every accepted FIM step is within all
 three limits on every level. The `overdeliver` row now passes the referee. `q209` meets every
-band but fails the monotone rule at errors near 1e-5 relative. So does `early`, since the
-exponent rule. `mid` is unchanged, because the +1 m³/day floor in the rate measure hides a
+band at every level but fails the monotone rule at errors near 1e-5 relative. So does `early`
+at L4, since the exponent rule, but it meets its bands only at L3–L4 (1.6e-3 cumulative error at
+L0–L2). `mid` is unchanged, because the +1 m³/day floor in the rate measure hides a
 0.025 m³/day well's switch (#222). Details:
 [BLACK_OIL_VALIDATION.md → #219](BLACK_OIL_VALIDATION.md#219--the-216-ladder-with-fim-honouring-the-stability-limits-2026-12-13).
 

@@ -1310,7 +1310,9 @@ Findings:
    switch falls with the report step: 1.6e-4, 1.6e-4, 5.0e-5, 2.2e-5 and 1.5e-5 from L0 to L4.
    Before #219 it rose from 2.2e-4 at L3 to 1.9e-2 at L4. `overdeliver` falls from 1.7e-5 to
    2.1e-7 over the same levels.
-2. **`q209` and `early` fail only the referee's monotone rule, on errors near 1e-5.** For
+2. **At L4, `q209` and `early` fail only the referee's monotone rule, on errors near 1e-5.**
+   The verdict judges bands at the finest level only. `q209` meets its bands at every level;
+   `early` meets them at L3–L4 and misses them at L0–L2, with a 1.6e-3 cumulative error. For
    `q209`, cumulative oil from 0.25 d on is off by a few 1e-7 Sm³ at L2–L4, which is 5e-5 to
    1.5e-5 relative. The magnitude contracts, but the values straddle the oracle, so Richardson
    extrapolation is not defined and the referee fails those 8 values. `early` fails the same way
@@ -1319,10 +1321,12 @@ Findings:
    PR #224 first held `early` supported, as the Codex rerun with this judge on `faa616b7`
    confirmed. The exponent rule above changed its path. At the switch, two rate-limit rejections
    measure a sublinear response: Δq was 0.203 of q_old + 1 at 0.0151 d and still 0.126 at
-   0.0031 d, an exponent of 0.30. The retry then cuts to 0.000314 d. That step is shorter than the limit needs. Every error went down (cumulative oil
+   0.0031 d, an exponent of 0.30. The retry then cuts to 0.000314 d. That step is shorter than
+   the limit needs. Every L4 error went down (cumulative oil
    3.5e-5 → 2.6e-5, instantaneous rate 1.7e-3 → 1.4e-3), but the sign of the 1e-5 residual
-   flipped between levels. This is the shape of the IMPES BHP-from-start row in #216:
-   contradicted on refinement, every band met.
+   flipped between levels. At L4 this is the shape of the IMPES BHP-from-start row in #216:
+   contradicted on refinement with the bands met. Unlike that row, `early` misses its bands at
+   the three loosest levels.
 3. **`mid` is untouched, because no limit sees its switch.** Its target is 0.025 m³/day. The
    rate measure's +1 m³/day floor, inherited from IMPES, makes a 0.025 m³/day change register as
    at most 0.025 of q_old + 1. The rate limit therefore stays below half its value even at L4
