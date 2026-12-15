@@ -194,7 +194,8 @@ def test_cases_declaring_a_pore_volume_also_declare_an_injection_vector():
 
 
 def test_build_artifact_parses_well_scoped_vectors_for_spe1(tmp_path):
-    case = CASES["spe1_gas_injection"]
+    # Every row of the fixture, its startup steps included.
+    case = dataclasses.replace(CASES["spe1_gas_injection"], report_interval_days=None)
     run_root = tmp_path / "runs"
     run_dir = run_root / case.key
     run_dir.mkdir(parents=True)
@@ -226,6 +227,44 @@ def test_build_artifact_parses_well_scoped_vectors_for_spe1(tmp_path):
 
     cum_gas = next(s for s in artifact["series"] if s["curveKey"] == "opm-cum-gas")
     assert cum_gas["data"][0] == {"x": 1.0, "y": 6629.687}
+
+
+def test_build_artifact_keeps_only_the_report_grid_when_the_case_sets_one(tmp_path):
+    # The fixture's rows are Flow's steps: 1, 4, 13, then the 30 d reports.
+    case = CASES["spe1_gas_injection"]
+    assert case.report_interval_days == 30.0
+    run_root = tmp_path / "runs"
+    run_dir = run_root / case.key
+    run_dir.mkdir(parents=True)
+    _record_run(run_dir, case, "flow 2026.10")
+    shutil.copy(FIXTURES / "spe1_gas_injection_sample.RSM", run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM")
+
+    output = build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=run_root)
+    artifact = json.loads(output.read_text(encoding="utf-8"))
+
+    assert artifact["status"] == "parsed"
+    for series in artifact["series"]:
+        assert [point["x"] for point in series["data"]] == [30.0, 60.0, 90.0, 120.0], series["mnemonic"]
+    producer_bhp = next(s for s in artifact["series"] if s["curveKey"] == "opm-producer-bhp")
+    assert producer_bhp["data"][0] == {"x": 30.0, "y": 69.0}
+
+
+def test_build_artifact_reports_error_when_the_report_grid_matches_no_row(tmp_path):
+    # A grid none of the fixture's times fall on (1, 4, 13, 30, 60, 90, 120 d) must not publish
+    # a `parsed` artifact with empty series (PR #224 review).
+    case = dataclasses.replace(CASES["spe1_gas_injection"], report_interval_days=7.0)
+    run_root = tmp_path / "runs"
+    run_dir = run_root / case.key
+    run_dir.mkdir(parents=True)
+    _record_run(run_dir, case, "flow 2026.10")
+    shutil.copy(FIXTURES / "spe1_gas_injection_sample.RSM", run_dir / f"{case.deck_name.removesuffix('.DATA')}.RSM")
+
+    output = build_artifact(case, artifact_dir=tmp_path / "artifacts", run_root=run_root)
+    artifact = json.loads(output.read_text(encoding="utf-8"))
+
+    assert artifact["status"] == "error"
+    assert artifact["series"] == []
+    assert "report grid" in artifact["notes"]
 
 
 def test_build_artifact_reports_error_status_on_malformed_summary(tmp_path):

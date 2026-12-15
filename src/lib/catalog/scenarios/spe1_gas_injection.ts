@@ -461,7 +461,12 @@ export const spe1_gas_injection: Scenario = {
         fimEnabled: true,
         delta_t_days: 30,
         steps: 120,               // 3600 days coverage (~10 years, the SPE1 Case 1 window)
-        max_sat_change_per_step: 0.05,
+        // FIM honours these on every step (#219). 0.01, the smallest the panel allows, is
+        // what gas breakthrough needs: against Flow converged in time (steps <= 0.3 d), the
+        // worst producing-GOR gap on the ramp is 7.1 % at 0.01, 13 % at 0.02 and 29 % at
+        // 0.05, and only 0.01 keeps pressure and oil rate inside 0.5 % and 1 %. The run takes
+        // 3x the wall time of 0.05: 402 substeps and 13.5 s in Node, against 140 and 4.5 s.
+        max_sat_change_per_step: 0.01,
         max_pressure_change_per_step: 20,
         max_well_rate_change_fraction: 0.2,
     },

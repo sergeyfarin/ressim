@@ -106,6 +106,8 @@ impl ReservoirSimulator {
             fim_force_direct_linear: false,
             #[cfg(test)]
             fim_test_forced_rejections_remaining: 0,
+            #[cfg(test)]
+            fim_test_accepted_cell_states: None,
             fim_opm_endpoint_relperm: false,
             fim_corey_table_points: crate::DEFAULT_FIM_COREY_TABLE_POINTS,
             fim_opm_water_heavy_swof: false,

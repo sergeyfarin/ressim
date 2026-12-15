@@ -118,6 +118,10 @@ fn material_balance_drift_warns_on_both_solvers() {
 fn fim_branch_advances_simple_well_case_with_finite_state() {
     let mut sim = ReservoirSimulator::new(3, 1, 1, 0.2);
     sim.set_fim_enabled(true);
+    // FIM honours the user's stability limits since #219 (`fim::tests::step_limits`), and the
+    // defaults (0.1, 75 bar, 0.75) would split this 400 bar well pair's step into 12. Loose
+    // limits keep the case this pins: FIM's own controller takes the step whole.
+    sim.set_stability_params(1.0, 2_000.0, 5.0);
     sim.add_well(0, 0, 0, 500.0, 0.1, 0.0, true).unwrap();
     sim.add_well(2, 0, 0, 100.0, 0.1, 0.0, false).unwrap();
 

@@ -10,6 +10,18 @@ This is the consolidated current-state summary for the Rust FIM solver.
 > [`small-direct/README.md`](../opm/reference-decks/small-direct/README.md) for current
 > measurements; do not treat the typed tables below as a baseline.
 
+> **2026-12-13: FIM honours the user stability limits (#219, `FIM-TIME-007`).** Every accepted
+> FIM step now respects the payload's max saturation change, max pressure change and well-rate
+> change fraction. The catalog and the wasm presets set 0.05 and 75 bar, so the FIM counts in
+> every table on this page, in [`BENCHMARKS.md` §7](BENCHMARKS.md#7-fim-convergence-wasm) before
+> its re-record, and in the small-direct scorecard before its re-record are superseded. The water
+> presets take 7–9× the substeps. Against Flow at a 10× finer report step, the new trajectories
+> are closer on 14 of 19 small-direct decks. After the PR #224 review, the saturation limit also
+> measures oil. A change that barely shrinks with dt is cut on its measured exponent, and a step
+> past a limit even at the 1e-6 d minimum raises a solver warning. `spe1_gas_injection` now sets
+> 0.01, against time-converged Flow. Evidence and the new control matrix:
+> [worklog](FIM_CONVERGENCE_WORKLOG.md#fim-honours-the-user-stability-limits-219-fim-time-007-2026-12-13).
+
 > **2026-09-25: re-measured on `5c29e0e`.** The 2026-09-15 long-horizon table below reproduces on
 > the unified linear routing to within one substep (22x22x1: 22 vs 23). gas-pressure 10x10x3 adds
 > a row at ratio 1.25, and there are no linear retries anywhere. The current table and replay

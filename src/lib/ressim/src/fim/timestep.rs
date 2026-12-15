@@ -11,7 +11,7 @@ use crate::fim::newton::{
     run_fim_timestep,
 };
 use crate::fim::state::{FimCellState, FimState, HydrocarbonState};
-use crate::fim::wells::build_well_topology;
+use crate::fim::wells::{FimWellTopology, build_well_topology};
 use crate::reporting::{FimAcceptedRungStats, FimRetryRungStats, FimStepStats};
 
 /// Diagnostic trace macro — persists lines for wasm diagnostics and optionally prints on native.
@@ -418,6 +418,200 @@ fn accepted_step_growth_decision(
     decision
 }
 
+/// The user's Timestep & Stability limits, as FIM applies them to its accepted steps (#219).
+///
+/// They are upper bounds on one accepted step, from the first step of a run: the largest cell
+/// saturation change, the largest cell pressure change, and the largest relative change of a
+/// physical well's total connection rate, `|q_new - q_old| / (|q_old| + 1 m³/day)`, the measure
+/// IMPES uses. A converged trial that exceeds one is rejected and retried shorter; the next
+/// trial's growth aims at `STEP_LIMIT_GROWTH_TARGET` of each limit. FIM's own internal targets
+/// (`TARGET_MAX_SAT_CHANGE`, `TARGET_MAX_PRESSURE_CHANGE_BAR`) and its Newton update chop are
+/// unchanged; the user limits bind only where they are tighter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FimStepLimits {
+    pub(crate) max_saturation_change: f64,
+    pub(crate) max_pressure_change_bar: f64,
+    pub(crate) max_well_rate_change_fraction: f64,
+}
+
+/// What one accepted step changed, in the units of `FimStepLimits`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FimStepChange {
+    pub(crate) max_saturation_change: f64,
+    pub(crate) max_pressure_change_bar: f64,
+    pub(crate) max_well_rate_change_fraction: f64,
+}
+
+/// Growth after an accepted step aims each change at this fraction of its limit, so the next
+/// trial is not rejected for landing a hair over it.
+const STEP_LIMIT_GROWTH_TARGET: f64 = 0.9;
+/// The exception: a trial this short is accepted even when it exceeds a limit, with a solver
+/// warning. Backward Euler changes shrink with dt, so this binds only where a change completes
+/// faster than any step FIM takes.
+const STEP_LIMIT_MIN_DT_DAYS: f64 = 1e-6;
+/// Limit rejections allowed in one substep; the last one retries at `STEP_LIMIT_MIN_DT_DAYS`.
+const MAX_STEP_LIMIT_RETRIES_PER_SUBSTEP: u32 = 32;
+/// Below this measured exponent a limited change is extrapolated as sublinear in dt; at or above
+/// it the linear retry stands. IMPES's `SATURATED_RESPONSE_EXPONENT`.
+const STEP_LIMIT_SUBLINEAR_EXPONENT: f64 = 0.5;
+/// Floor on the exponent a sublinear change is extrapolated with, so one retry never cuts by
+/// more than `(0.9 × limit/change)^10`. IMPES's `MIN_RESPONSE_EXPONENT`.
+const STEP_LIMIT_MIN_EXPONENT: f64 = 0.1;
+
+/// A trial of the current substep that a limit rejected, kept to measure how that change
+/// scales with dt when the next trial is rejected too.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FimStepLimitRejection {
+    pub(crate) dt_days: f64,
+    /// `limit / change`, below 1.
+    pub(crate) ratio: f64,
+    pub(crate) limiter: &'static str,
+}
+
+impl FimStepLimits {
+    pub(crate) fn from_simulator(sim: &ReservoirSimulator) -> Self {
+        Self {
+            max_saturation_change: sim.max_sat_change_per_step,
+            max_pressure_change_bar: sim.max_pressure_change_per_step,
+            max_well_rate_change_fraction: sim.max_well_rate_change_fraction,
+        }
+    }
+
+    fn ratios(&self, change: &FimStepChange) -> [(f64, &'static str); 3] {
+        let ratio = |limit: f64, value: f64| {
+            if value > 0.0 && limit.is_finite() && limit > 0.0 {
+                limit / value
+            } else {
+                f64::INFINITY
+            }
+        };
+        [
+            (
+                ratio(self.max_saturation_change, change.max_saturation_change),
+                "user-sat-change",
+            ),
+            (
+                ratio(self.max_pressure_change_bar, change.max_pressure_change_bar),
+                "user-pressure-change",
+            ),
+            (
+                ratio(
+                    self.max_well_rate_change_fraction,
+                    change.max_well_rate_change_fraction,
+                ),
+                "user-rate-change",
+            ),
+        ]
+    }
+
+    /// The tightest `limit / change` below 1, with its limiter, or `None` when the step is
+    /// within every limit.
+    pub(crate) fn exceeded(&self, change: &FimStepChange) -> Option<(f64, &'static str)> {
+        self.ratios(change)
+            .into_iter()
+            .filter(|(ratio, _)| *ratio < 1.0)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
+    /// The dt factor for the retry after a limit rejection with `ratio = limit / change`.
+    pub(crate) fn retry_factor(ratio: f64) -> f64 {
+        (STEP_LIMIT_GROWTH_TARGET * ratio).clamp(0.1, 0.9)
+    }
+
+    /// The next trial dt after `rejection`, or `None` when it was already the minimum step and
+    /// is accepted as it is. `previous` is the substep's last rejection, `retries_used` the
+    /// limit retries the substep has spent.
+    ///
+    /// A rejection assumes the change is linear in dt (`retry_factor`). That fails for a
+    /// change that completes faster than any practical step, such as a cell relaxing to its
+    /// well's BHP: it stays near its full size however far dt falls, and linear retries spend
+    /// the budget first. Two consecutive rejections by the same limit measure the change's
+    /// exponent `alpha` in `change ~ dt^alpha`. A clearly sublinear one is extrapolated with,
+    /// as IMPES does (`impes::timestep::sublinear_retry_factor`, #10), and anything closer to
+    /// linear keeps the linear rule. The last retry in the budget is at
+    /// `STEP_LIMIT_MIN_DT_DAYS`, so a step accepted past a limit is always the minimum step.
+    pub(crate) fn retry_dt(
+        rejection: FimStepLimitRejection,
+        previous: Option<FimStepLimitRejection>,
+        retries_used: u32,
+    ) -> Option<f64> {
+        let trial_dt = rejection.dt_days;
+        if trial_dt <= STEP_LIMIT_MIN_DT_DAYS {
+            return None;
+        }
+        if retries_used + 1 >= MAX_STEP_LIMIT_RETRIES_PER_SUBSTEP {
+            return Some(STEP_LIMIT_MIN_DT_DAYS);
+        }
+        let factor = match previous
+            .filter(|prev| prev.limiter == rejection.limiter && prev.dt_days > trial_dt)
+        {
+            None => Self::retry_factor(rejection.ratio),
+            Some(prev) => {
+                let alpha =
+                    math::ln(rejection.ratio / prev.ratio) / math::ln(prev.dt_days / trial_dt);
+                if alpha.is_finite() && alpha >= STEP_LIMIT_SUBLINEAR_EXPONENT {
+                    Self::retry_factor(rejection.ratio)
+                } else {
+                    let alpha = if alpha.is_finite() {
+                        alpha.max(STEP_LIMIT_MIN_EXPONENT)
+                    } else {
+                        STEP_LIMIT_MIN_EXPONENT
+                    };
+                    math::powf(STEP_LIMIT_GROWTH_TARGET * rejection.ratio, 1.0 / alpha)
+                        .clamp(0.1, 0.9)
+                }
+            }
+        };
+        Some((trial_dt * factor).max(STEP_LIMIT_MIN_DT_DAYS))
+    }
+
+    /// `decision`, tightened when the next step would otherwise carry a change past
+    /// `STEP_LIMIT_GROWTH_TARGET` of its limit at linear response.
+    fn cap_growth(
+        &self,
+        decision: AcceptedStepGrowthDecision,
+        change: &FimStepChange,
+    ) -> AcceptedStepGrowthDecision {
+        self.ratios(change)
+            .into_iter()
+            .map(|(ratio, limiter)| (STEP_LIMIT_GROWTH_TARGET * ratio, limiter))
+            .fold(decision, |best, (factor, limiter)| {
+                if factor < best.factor {
+                    AcceptedStepGrowthDecision { factor, limiter }
+                } else {
+                    best
+                }
+            })
+    }
+}
+
+/// The largest relative change of a physical well's total connection rate between two states,
+/// `|q_new - q_old| / (|q_old| + 1)` in the primaries' own units (m³/day for a reservoir
+/// connection rate), the measure IMPES's `max_well_rate_change_fraction` uses. A perforation
+/// whose primary changed kind between the states is skipped.
+pub(crate) fn max_well_rate_relative_change(
+    topology: &FimWellTopology,
+    previous: &FimState,
+    current: &FimState,
+) -> f64 {
+    let mut worst = 0.0_f64;
+    for well in &topology.wells {
+        let (mut q_old, mut q_new) = (0.0_f64, 0.0_f64);
+        for &perf_idx in &well.perforation_indices {
+            let (old, new) = (
+                previous.perforation_primary(perf_idx),
+                current.perforation_primary(perf_idx),
+            );
+            if old.kind == new.kind {
+                q_old += old.value;
+                q_new += new.value;
+            }
+        }
+        worst = worst.max((q_new - q_old).abs() / (q_old.abs() + 1.0));
+    }
+    worst
+}
+
 /// Bundle N checkpoint 4 (N3, `OpmAligned` only, `.archive/docs/FIM_BUNDLE_N_DESIGN.md` §9.3/9.4): OPM
 /// shipped `time-step-control=pid+newtoniteration` defaults, verified from the installed
 /// `flow` binary and `opm-simulators` `release/2025.10/final` source at Bundle N step 0.
@@ -772,8 +966,13 @@ fn store_fim_outer_step_stats(
     linear_preconditioner_ms: f64,
     state_update_ms: f64,
 ) {
+    let step_limit_retries = retry_rungs
+        .iter()
+        .filter(|rung| rung.retry_class.as_deref() == Some("step-limit"))
+        .count() as u32;
     sim.store_fim_step_stats(FimStepStats {
         time_days: sim.time_days,
+        step_limit_retries: Some(step_limit_retries),
         target_dt_days,
         advanced_dt_days,
         accepted_substeps,
@@ -1055,6 +1254,8 @@ impl ReservoirSimulator {
         newton_options.verbose = verbose;
         newton_options.max_saturation_change = TARGET_MAX_SAT_CHANGE;
         newton_options.max_pressure_change_bar = TARGET_MAX_PRESSURE_CHANGE_BAR;
+        // #219: the user's Timestep & Stability limits bound every accepted step from the first.
+        let step_limits = FimStepLimits::from_simulator(self);
         let opm_aligned = self.fim_opm_aligned_nonlinear;
         if opm_aligned {
             newton_options.nonlinear_flavor = crate::fim::newton::FimNonlinearFlavor::OpmAligned;
@@ -1146,6 +1347,12 @@ impl ReservoirSimulator {
             };
             let mut trial_dt = initial_trial;
             let mut retry_count = 0;
+            // Limit rejections are counted apart from `retry_count`: a step that converged but
+            // was too long is not a Newton failure, so it must not feed the hotspot, cooldown or
+            // retry-hold bookkeeping that `retry_count` drives.
+            let mut step_limit_retries = 0_u32;
+            let mut last_limit_rejection: Option<FimStepLimitRejection> = None;
+            let rate_topology = build_well_topology(self);
             let mut previous_retry_hotspot: Option<FimRetryHotspot> = None;
             let mut repeated_same_hotspot_failures = 0_u32;
             let mut previous_state = FimState::from_simulator(self);
@@ -1240,22 +1447,110 @@ impl ReservoirSimulator {
                 if report.converged {
                     let materially_changed =
                         iterate_has_material_change(&previous_state, &report.accepted_state);
+                    // The largest change of any phase saturation in any cell: water, gas, and oil,
+                    // which moves by -(dS_w + dS_g) and can exceed both (#219).
                     let mut max_dsat: f64 = 0.0;
                     let mut max_dp: f64 = 0.0;
-                    for (idx, new_cell) in report.accepted_state.cells.iter().enumerate() {
-                        let old_cell = &previous_state.cells[idx];
-                        max_dsat = max_dsat.max((new_cell.sw - old_cell.sw).abs());
+                    for (new_cell, old_cell) in report
+                        .accepted_state
+                        .cells
+                        .iter()
+                        .zip(&previous_state.cells)
+                    {
                         max_dp = max_dp.max((new_cell.pressure_bar - old_cell.pressure_bar).abs());
-                        let old_sg = match old_cell.regime {
-                            HydrocarbonState::Saturated => old_cell.hydrocarbon_var.max(0.0),
+                        let free_gas = |cell: &FimCellState| match cell.regime {
+                            HydrocarbonState::Saturated => cell.hydrocarbon_var.max(0.0),
                             HydrocarbonState::Undersaturated => 0.0,
                         };
-                        let new_sg = match new_cell.regime {
-                            HydrocarbonState::Saturated => new_cell.hydrocarbon_var.max(0.0),
-                            HydrocarbonState::Undersaturated => 0.0,
+                        let dsw = new_cell.sw - old_cell.sw;
+                        let dsg = free_gas(new_cell) - free_gas(old_cell);
+                        max_dsat = max_dsat
+                            .max(dsw.abs())
+                            .max(dsg.abs())
+                            .max((dsw + dsg).abs());
+                    }
+                    let step_change = FimStepChange {
+                        max_saturation_change: max_dsat,
+                        max_pressure_change_bar: max_dp,
+                        max_well_rate_change_fraction: max_well_rate_relative_change(
+                            &rate_topology,
+                            &previous_state,
+                            &report.accepted_state,
+                        ),
+                    };
+                    if let Some((ratio, limiter)) = step_limits.exceeded(&step_change) {
+                        let rejection = FimStepLimitRejection {
+                            dt_days: trial_dt,
+                            ratio,
+                            limiter,
                         };
-                        max_dsat = max_dsat.max((new_sg - old_sg).abs());
-                        let _ = idx;
+                        if let Some(next_dt) = FimStepLimits::retry_dt(
+                            rejection,
+                            last_limit_rejection,
+                            step_limit_retries,
+                        ) {
+                            last_limit_rejection = Some(rejection);
+                            accepted_solver_ms -= report.total_time_ms;
+                            retry_solver_ms += report.total_time_ms;
+                            step_limit_retries += 1;
+                            retry_rungs.push(FimRetryRungStats {
+                                substep: substeps,
+                                dt_days: trial_dt,
+                                newton_iterations: report.newton_iterations,
+                                newton_updates: report.newton_updates,
+                                linear_backend: report.last_linear_report.as_ref().map(
+                                    |linear_report| linear_report.backend_used.label().to_string(),
+                                ),
+                                linear_iterations: report
+                                    .last_linear_report
+                                    .as_ref()
+                                    .map(|linear_report| linear_report.iterations),
+                                linear_solve_count: report.linear_solve_count,
+                                linear_iteration_count: report.linear_iteration_count,
+                                applied_update_count: report.applied_update_count,
+                                linear_solve_ms: report.linear_solve_time_ms,
+                                linear_preconditioner_ms: report
+                                    .linear_preconditioner_build_time_ms,
+                                retry_class: Some("step-limit".to_string()),
+                                dominant_family: Some(limiter.to_string()),
+                                dominant_row: None,
+                            });
+                            fim_trace!(
+                                self,
+                                verbose,
+                                "  substep {}: STEP-LIMIT {} (dSat={:.4}/{:.4} dP={:.3}/{:.3} dq={:.4}/{:.4}) → next_dt={:.6}",
+                                substeps,
+                                limiter,
+                                step_change.max_saturation_change,
+                                step_limits.max_saturation_change,
+                                step_change.max_pressure_change_bar,
+                                step_limits.max_pressure_change_bar,
+                                step_change.max_well_rate_change_fraction,
+                                step_limits.max_well_rate_change_fraction,
+                                next_dt
+                            );
+                            trial_dt = next_dt;
+                            continue;
+                        }
+                        fim_trace!(
+                            self,
+                            verbose,
+                            "  substep {}: STEP-LIMIT {} exceeded but accepted (dt={:.3e}, limit retries={})",
+                            substeps,
+                            limiter,
+                            trial_dt,
+                            step_limit_retries
+                        );
+                        if self.last_solver_warning.is_empty() {
+                            self.last_solver_warning = format!(
+                                "FIM reached its minimum step ({:.1e} day) and still exceeded the \
+                                 {} limit, at {:.3} times the limit; it accepted that step. Results \
+                                 near this time are not held to the limit.",
+                                trial_dt,
+                                limiter,
+                                1.0 / ratio
+                            );
+                        }
                     }
                     let unchanged_retry_accept = retry_count > 0
                         && report.newton_iterations == 1
@@ -1308,6 +1603,9 @@ impl ReservoirSimulator {
                         && !materially_changed
                         && adjusted_growth_decision.factor == 1.0
                         && adjusted_growth_decision.limiter == "hotspot-repeat";
+                    // #219: neither flavor's growth may carry the next step past the user limits.
+                    let adjusted_growth_decision =
+                        step_limits.cap_growth(adjusted_growth_decision, &step_change);
                     last_growth_factor = adjusted_growth_decision.factor;
                     last_growth_limiter = Some(adjusted_growth_decision.limiter);
                     min_accepted_dt_days = Some(
@@ -1349,6 +1647,15 @@ impl ReservoirSimulator {
                     let oil_before = self.total_oil_inventory_sc();
                     let gas_before = self.total_gas_inventory_sc();
                     report.accepted_state.write_back_to_simulator(self);
+                    #[cfg(test)]
+                    if let Some(states) = self.fim_test_accepted_cell_states.as_mut() {
+                        states.push([
+                            self.pressure.clone(),
+                            self.sat_water.clone(),
+                            self.sat_oil.clone(),
+                            self.sat_gas.clone(),
+                        ]);
+                    }
                     if let Some(context) = flow_resv_context {
                         match context.refreshed_after_accepted_step(self, &report.accepted_state) {
                             Ok(refreshed) => flow_resv_context = Some(refreshed),
@@ -1921,14 +2228,15 @@ impl ReservoirSimulator {
 #[cfg(test)]
 mod tests {
     use super::{
-        AcceptedStepGrowthDecision, FimGrowthCooldown, GasOuterStepTrialCarryover,
+        AcceptedStepGrowthDecision, FimGrowthCooldown, FimStepChange, FimStepLimitRejection,
+        FimStepLimits, GasOuterStepTrialCarryover, MAX_STEP_LIMIT_RETRIES_PER_SUBSTEP,
         OPM_SOLVER_GROWTH_FACTOR_AFTER_RESTART, OPM_SOLVER_MAX_GROWTH,
-        OPM_TIME_STEP_CONTROL_TOLERANCE, accelerated_retry_factor_for_repeated_hotspot_failure,
-        accepted_step_growth_factor, next_gas_outer_step_trial_carryover,
-        opm_accepted_step_growth_decision, opm_iteration_count_dt, opm_pid_dt, opm_relative_change,
-        proposed_trial_dt_days, replayable_unchanged_accepts_after_retry,
-        replayable_unchanged_cooldown_accepts, replayable_unchanged_hotspot_plateau_accepts,
-        seed_gas_outer_step_trial_carryover,
+        OPM_TIME_STEP_CONTROL_TOLERANCE, STEP_LIMIT_MIN_DT_DAYS,
+        accelerated_retry_factor_for_repeated_hotspot_failure, accepted_step_growth_factor,
+        next_gas_outer_step_trial_carryover, opm_accepted_step_growth_decision,
+        opm_iteration_count_dt, opm_pid_dt, opm_relative_change, proposed_trial_dt_days,
+        replayable_unchanged_accepts_after_retry, replayable_unchanged_cooldown_accepts,
+        replayable_unchanged_hotspot_plateau_accepts, seed_gas_outer_step_trial_carryover,
     };
     use crate::fim::flow_resv::begin_flow_resv_report_step_context;
     use crate::fim::newton::FimStepReport;
@@ -2185,6 +2493,147 @@ mod tests {
         let decision = opm_accepted_step_growth_decision(1.0, 0, tiny_errors, 1);
         assert!((decision.factor - OPM_SOLVER_GROWTH_FACTOR_AFTER_RESTART).abs() < 1e-9);
         assert_eq!(decision.limiter, "opm-restart-growth");
+    }
+
+    #[test]
+    fn fim_step_limits_reject_only_a_change_past_its_limit() {
+        let limits = FimStepLimits {
+            max_saturation_change: 0.1,
+            max_pressure_change_bar: 10.0,
+            max_well_rate_change_fraction: 0.5,
+        };
+        let within = FimStepChange {
+            max_saturation_change: 0.1,
+            max_pressure_change_bar: 9.0,
+            max_well_rate_change_fraction: 0.0,
+        };
+        assert_eq!(limits.exceeded(&within), None);
+
+        let over = FimStepChange {
+            max_saturation_change: 0.15,
+            max_pressure_change_bar: 40.0,
+            max_well_rate_change_fraction: 0.6,
+        };
+        let (ratio, limiter) = limits.exceeded(&over).expect("40 bar exceeds 10 bar");
+        assert!((ratio - 0.25).abs() < 1e-12);
+        assert_eq!(limiter, "user-pressure-change");
+        // Retry at 0.9 of the linear estimate, never below a tenth of the trial.
+        assert!((FimStepLimits::retry_factor(0.25) - 0.225).abs() < 1e-12);
+        assert!((FimStepLimits::retry_factor(1e-3) - 0.1).abs() < 1e-12);
+        assert!((FimStepLimits::retry_factor(0.999) - 0.8991).abs() < 1e-12);
+    }
+
+    #[test]
+    fn fim_step_limits_retry_measures_how_the_change_scales_with_dt() {
+        let rejection = |dt_days: f64, ratio: f64| FimStepLimitRejection {
+            dt_days,
+            ratio,
+            limiter: "user-pressure-change",
+        };
+        // A first rejection assumes linear response.
+        let first = FimStepLimits::retry_dt(rejection(0.25, 0.5), None, 0).unwrap();
+        assert!((first - 0.25 * 0.45).abs() < 1e-15);
+        // A second one that scaled as dt^0.5 or faster keeps the linear rule.
+        let linear =
+            FimStepLimits::retry_dt(rejection(0.0625, 0.8), Some(rejection(0.25, 0.4)), 1).unwrap();
+        assert!((linear - 0.0625 * 0.72).abs() < 1e-15, "{linear}");
+        // One that scaled as dt^0.4 is extrapolated on that law, to 0.9 of the limit.
+        let ratio = 0.4 * crate::math::powf(4.0, 0.4);
+        let sublinear =
+            FimStepLimits::retry_dt(rejection(0.0625, ratio), Some(rejection(0.25, 0.4)), 1)
+                .unwrap();
+        let expected = 0.0625 * crate::math::powf(0.9 * ratio, 2.5);
+        assert!(
+            (sublinear - expected).abs() < 1e-12,
+            "{sublinear} vs {expected}"
+        );
+        // A change that barely moved with dt is extrapolated at the floor exponent 0.1.
+        let saturated =
+            FimStepLimits::retry_dt(rejection(0.2, 0.99), Some(rejection(0.22, 0.989)), 1).unwrap();
+        let expected = 0.2 * crate::math::powf(0.891, 10.0);
+        assert!(
+            (saturated - expected).abs() < 1e-12,
+            "{saturated} vs {expected}"
+        );
+        // A change that grew as dt shrank is cut by the most a retry may cut, tenfold.
+        let grew =
+            FimStepLimits::retry_dt(rejection(0.2, 0.5), Some(rejection(0.22, 0.6)), 1).unwrap();
+        assert!((grew - 0.02).abs() < 1e-15, "{grew}");
+        // A different limit's rejection says nothing about this one's law.
+        let other = FimStepLimitRejection {
+            limiter: "user-sat-change",
+            ..rejection(0.22, 0.989)
+        };
+        let fresh = FimStepLimits::retry_dt(rejection(0.2, 0.5), Some(other), 1).unwrap();
+        assert!((fresh - 0.2 * 0.45).abs() < 1e-15);
+        // The last retry in the budget is the minimum step; the minimum step is accepted.
+        let last = FimStepLimits::retry_dt(
+            rejection(0.2, 0.99),
+            None,
+            MAX_STEP_LIMIT_RETRIES_PER_SUBSTEP - 1,
+        );
+        assert_eq!(last, Some(STEP_LIMIT_MIN_DT_DAYS));
+        assert_eq!(
+            FimStepLimits::retry_dt(rejection(STEP_LIMIT_MIN_DT_DAYS, 0.5), None, 3),
+            None
+        );
+        // No retry goes below the minimum step.
+        assert_eq!(
+            FimStepLimits::retry_dt(rejection(2e-6, 0.01), None, 0),
+            Some(STEP_LIMIT_MIN_DT_DAYS)
+        );
+    }
+
+    #[test]
+    fn fim_step_limits_cap_growth_only_when_the_limit_is_tighter() {
+        let limits = FimStepLimits {
+            max_saturation_change: 0.1,
+            max_pressure_change_bar: 75.0,
+            max_well_rate_change_fraction: 0.75,
+        };
+        let loose = AcceptedStepGrowthDecision {
+            factor: 3.0,
+            limiter: "max-growth",
+        };
+        // 0.06 of a 0.1 limit: the next step may grow to 0.9 x 0.1 / 0.06 = 1.5x.
+        let change = FimStepChange {
+            max_saturation_change: 0.06,
+            max_pressure_change_bar: 1.0,
+            max_well_rate_change_fraction: 0.0,
+        };
+        let capped = limits.cap_growth(loose, &change);
+        assert!((capped.factor - 1.5).abs() < 1e-12);
+        assert_eq!(capped.limiter, "user-sat-change");
+        // A decision already tighter than every limit is left alone.
+        let tight = AcceptedStepGrowthDecision {
+            factor: 0.5,
+            limiter: "newton-iters",
+        };
+        assert_eq!(limits.cap_growth(tight, &change), tight);
+        // No change at all never caps.
+        let still = FimStepChange {
+            max_saturation_change: 0.0,
+            max_pressure_change_bar: 0.0,
+            max_well_rate_change_fraction: 0.0,
+        };
+        assert_eq!(limits.cap_growth(loose, &still), loose);
+    }
+
+    #[test]
+    fn fim_step_limits_measure_well_rate_change_per_physical_well() {
+        let sim = crate::tests::physics::fixtures::make_closed_depletion_single_cell_sim();
+        let topology = build_well_topology(&sim);
+        let previous = FimState::from_simulator(&sim);
+        let mut current = previous.clone();
+        let perf = topology.wells[0].perforation_indices[0];
+        let q_old = previous.perforation_primary_value(perf);
+        current.perforation_primaries[perf].value = q_old + 0.5 * (q_old.abs() + 1.0);
+        let change = super::max_well_rate_relative_change(&topology, &previous, &current);
+        assert!((change - 0.5).abs() < 1e-12, "change {change}");
+        assert_eq!(
+            super::max_well_rate_relative_change(&topology, &previous, &previous),
+            0.0
+        );
     }
 
     #[test]

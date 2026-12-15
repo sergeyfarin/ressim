@@ -482,7 +482,9 @@ fn fim_two_phase_parity_step_does_not_fragment() {
     sim.set_initial_saturation(0.1);
     sim.set_permeability_random_seeded(2000.0, 2000.0, 42)
         .unwrap();
-    sim.set_stability_params(0.05, 75.0, 0.75);
+    // The count below is FIM's own step control on this front; tight user limits, honoured since
+    // #219, would set it instead (0.05 splits this step into 63).
+    sim.set_stability_params(1.0, 2_000.0, 5.0);
     sim.set_capillary_params(0.0, 2.0).unwrap();
     sim.set_fluid_properties(1.0, 0.5).unwrap();
     sim.add_well_with_id(0, 0, 0, 500.0, 0.1, 0.0, true, "inj".to_string())

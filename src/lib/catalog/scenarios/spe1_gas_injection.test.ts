@@ -15,11 +15,23 @@ async function ensureWasmReady() {
     await wasmReady;
 }
 
-/** Worst relative gap against the Flow run of the same deck, by reported quantity. */
+/**
+ * Worst relative gap against the Flow run of the same deck, by reported quantity.
+ *
+ * The Flow artifact is converged in time: Flow's steps are capped at 0.3 d on the 30 d
+ * report grid (#219). Producing GOR at 720 d reads 276.9 there, 276.3 at 0.1 d steps and
+ * 360.3 at Flow's default steps, which reach 30 d. Against the default-step run, ResSim
+ * matched to 2.5 % only because both took the same long steps through breakthrough.
+ *
+ * WGOR was 0.025 against that run. The scenario's 0.01 saturation limit, the smallest the
+ * panel allows, leaves FIM 7.1 % above converged Flow at 720 d, on the breakthrough ramp,
+ * where a few days of front arrival time are tens of percent of GOR; FIM at 0.3 d steps
+ * is within 0.5 % there. The band is that measured gap with 1 % headroom.
+ */
 const FLOW_BANDS: Record<string, number> = {
     FPR: 0.005,
     FOPR: 0.01,
-    'WGOR:PROD': 0.025,
+    'WGOR:PROD': 0.08,
 };
 
 function runValue(point: RateHistoryPoint, mnemonic: string): number {
@@ -41,8 +53,15 @@ describe('spe1_gas_injection scenario definition', () => {
         expect(artifact?.scenarioKey).toBe('spe1_gas_injection');
         const horizon = Number(scenario?.params.steps) * Number(scenario?.params.delta_t_days);
         expect(horizon).toBe(3600);
+        // Exactly the scenario's report dates: Flow's ministeps are filtered out, and a grid that
+        // matched nothing would leave the series empty (PR #224 review).
+        const reportDates = Array.from(
+            { length: Number(scenario?.params.steps) },
+            (_, index) => (index + 1) * Number(scenario?.params.delta_t_days),
+        );
+        expect(artifact!.series.length).toBeGreaterThan(0);
         for (const series of artifact!.series) {
-            expect(series.data.at(-1)!.x, series.mnemonic).toBe(horizon);
+            expect(series.data.map((point) => point.x), series.mnemonic).toEqual(reportDates);
         }
     });
 });
@@ -50,11 +69,11 @@ describe('spe1_gas_injection scenario definition', () => {
 describe('spe1_gas_injection against its OPM Flow twin', () => {
     /**
      * The shipped run, through the worker's own setup, against Flow on the same
-     * `spe1-10x10x3` deck (#55). The comparison covers every 30-day report the two share;
-     * Flow's four fractional startup reports are not on the scenario's report grid.
+     * `spe1-10x10x3` deck (#55), at every one of the 120 30-day reports.
      *
-     * Measured 2026-11-02 over all 120 shared reports: pressure 0.078 % worst, oil rate
-     * 0.275 % (t=990 d), GOR 1.18 % (t=690 d).
+     * Measured 2026-12-14 against the time-converged artifact (#219): pressure 0.296 % worst
+     * (t=990 d), oil rate 0.937 % (t=1140 d), GOR 7.06 % (t=720 d). The scenario's former 0.05
+     * saturation limit gives 1.03 %, 1.66 % and 29.0 %.
      */
     it('runs the shipped case to the Flow run of the same model', async () => {
         await ensureWasmReady();

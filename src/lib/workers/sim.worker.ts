@@ -15,6 +15,7 @@ import {
 } from './compositionalSession';
 import { cloneTerminationPolicy, evaluateTerminationPolicy } from './terminationPolicy';
 import { configureReservoirSimulator } from './configureSimulator';
+import { SolverWarningLatch } from './solverWarningLatch';
 
 let wasmReady = false;
 let simulator: ReservoirSimulator | null = null;
@@ -82,6 +83,8 @@ function postStopped(batchStart: number, stepMsTotal: number, completedSteps: nu
   post('stopped', {
     reason: 'user',
     completedSteps,
+    // A warning from a step after the last snapshot belongs to this batch, not the next one.
+    solverWarning: solverWarningLatch.take(),
     profile: buildRunProfile(batchStart, stepMsTotal, completedSteps, snapshotsSent),
   });
 }
@@ -111,6 +114,8 @@ function formatWorkerError(error: unknown): string {
   return `${raw}. Try reducing timestep or resetting the model after validating inputs.`;
 }
 
+const solverWarningLatch = new SolverWarningLatch();
+
 function post(type: string, payload: Record<string, any> = {}): void {
   self.postMessage({ type, ...payload });
 }
@@ -126,7 +131,10 @@ function getStatePayload(recordHistory: boolean, stepIndex: number, profile: Rec
   const time = simulator.get_time();
   const rateHistoryDelta = simulator.getRateHistorySince(lastRateHistoryLen) as Array<Record<string, unknown>>;
   lastRateHistoryLen += rateHistoryDelta.length;
-  const solverWarning = simulator.getLastSolverWarning();
+  // Only warnings the run loop observed after a step of this batch. The engine keeps its last
+  // step's warning until the next step, so reading it here would hand a new batch's initial
+  // snapshot the previous batch's warning.
+  const solverWarning = solverWarningLatch.take();
   const extractMs = performance.now() - extractStart;
 
   return {
@@ -158,6 +166,7 @@ function configureSimulator(payload: SimulatorCreatePayload) {
   simulator = new ReservoirSimulator(payload.nx, payload.ny, payload.nz, Number(payload.porosity));
   activeCreatePayload = payload;
   lastRateHistoryLen = 0;
+  solverWarningLatch.take();
   configureReservoirSimulator(simulator, payload);
 }
 
@@ -329,6 +338,7 @@ self.onmessage = async (event) => {
       let snapshotsSent = 0;
       isRunning = true;
       stopRequested = false;
+      solverWarningLatch.take();
       post('runStarted', { steps, deltaTDays });
 
       // Emit the fully initialized pre-step state so downstream charts and
@@ -353,6 +363,7 @@ self.onmessage = async (event) => {
         const stepStart = performance.now();
         simulator.step(deltaTDays);
         stepMsTotal += performance.now() - stepStart;
+        solverWarningLatch.observe(simulator.getLastSolverWarning());
 
         const terminationMatch = evaluateTerminationPolicy(
           terminationPolicy,

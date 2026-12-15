@@ -212,6 +212,10 @@ pub struct FimStepStats {
     pub linear_bad_retries: usize,
     pub nonlinear_bad_retries: usize,
     pub mixed_retries: usize,
+    /// Converged trials rejected because a change exceeded one of the user's Timestep &
+    /// Stability limits (#219); each is also a `retry_rungs` entry of class `step-limit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_limit_retries: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_accepted_dt_days: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

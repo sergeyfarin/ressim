@@ -277,14 +277,21 @@ describe('wf_numerics measured behaviour', () => {
         const fim = runVariant('solver_formulation', 'solver_fim_base');
         for (const run of [impes, fim]) expect(run.warning).toBe('');
 
-        expect(Math.abs(impes.recoveryAtOnePvi - fim.recoveryAtOnePvi)).toBeLessThan(0.005);
-        expect(impes.breakthroughPvi - fim.breakthroughPvi).toBeGreaterThan(0.01);
+        const measured = `IMPES ${JSON.stringify(impes)}, FIM ${JSON.stringify(fim)}`;
+        expect(Math.abs(impes.recoveryAtOnePvi - fim.recoveryAtOnePvi), measured).toBeLessThan(0.005);
+        expect(impes.breakthroughPvi - fim.breakthroughPvi, measured).toBeGreaterThan(0.01);
 
         // The claim the OPM reference is carried for: an independent fully
         // implicit simulator on the same deck lands on the FIM answer, not the
-        // IMPES one, so the 0.02 PVI gap is the formulation and not a defect.
+        // IMPES one, so the gap is the formulation and not a defect.
+        // Breakthrough is read at the 1-day reports, 0.005 PVI apart. Since FIM
+        // honours the user's stability limits (#219) it breaks through one report
+        // after OPM (0.540 vs 0.535) and three before IMPES (0.555).
         const opm = opmMetrics('wf_numerics');
-        expect(opm.breakthroughPvi).toBeCloseTo(fim.breakthroughPvi, 2);
+        expect(
+            Math.abs(opm.breakthroughPvi - fim.breakthroughPvi),
+            `OPM ${JSON.stringify(opm)}, ${measured}`,
+        ).toBeLessThanOrEqual(0.005 + 1e-6);
         expect(Math.abs(opm.breakthroughPvi - impes.breakthroughPvi)).toBeGreaterThan(0.01);
         expect(opm.recoveryAtOnePvi).toBeCloseTo(fim.recoveryAtOnePvi, 2);
     }, 300_000);

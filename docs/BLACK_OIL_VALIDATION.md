@@ -1235,3 +1235,133 @@ No row is inconclusive. The gated regressions this leaves are
 **What this does not establish.** It covers one cell with no gravity and no gas, and one well
 with one completion. Multi-completion allocation is #217's; phase appearance is #218's. Nothing
 here exercises a PVT table, an injector, or a well that switches back from BHP to rate.
+
+## #219 — the #216 ladder with FIM honouring the stability limits (2026-12-13)
+
+**Question.** #216 found FIM wrong near a rate-to-BHP switch because it ignored all three user
+stability limits: its first trial was `min(report step, 0.25 d)`, and only a Newton failure
+shortened it. The owner's decision on #219 was to honour the limits from the first accepted
+step and to validate accuracy at fixed report times. This reruns the #216 ladder unchanged
+(same targets, the same five levels with their per-level limits, the same oracle) on the #219
+engine. Rerun 2026-12-14 after the PR #224 review, judged by the merged #221 judge.
+
+**What changed in the engine.** A converged FIM trial is rejected when it exceeds the user's
+limit on any of three changes: the largest cell saturation change of any phase (water, gas, or
+oil, which moves by −(ΔS_w + ΔS_g)), the largest cell pressure change, or the per-well relative
+rate change |Δq|/(|q_old|+1), which is IMPES's measure. The rejected trial is retried at
+`0.9 × limit/change` of its length, clamped to [0.1, 0.9]. Two consecutive rejections by the
+same limit measure the change's exponent in dt. If it is below 0.5, the retry extrapolates on
+it, floored at 0.1, which is IMPES's rule from #10. The last of the 32 retries in a substep is
+at the 1e-6 d minimum step. A step accepted past a limit is therefore always the minimum step,
+and it raises a solver warning. The next step's growth is capped the same way. Each rejection
+is a `step-limit` retry rung. The FIM registry row is `FIM-TIME-007`.
+
+The exponent rule, the minimum-step fallback and the oil term came from the Codex review of PR
+#224. Before them, a change that barely shrinks with dt beat the linear retry: a cell relaxing
+to its BHP accepted 1.0056 bar against a 1 bar cap after 32 retries, with no warning. Also, a
+0.02 saturation cap let S_o move 0.0238 while S_w and S_g each stayed inside it.
+
+**Reproduce.** The #216 command list, on this branch after `master` at `6634f95b` was merged in
+(#221's judge):
+
+```bash
+bash scripts/build-wasm.sh
+cargo build --manifest-path Cargo.toml -p ressim-py --release
+python3 tools/blackoil_control_switch/oracle.py tools/blackoil_control_switch/ladder.json
+node tools/blackoil_control_switch/run_worker.mjs
+python3 tools/blackoil_control_switch/run_native.py
+python3 tools/blackoil_control_switch/judge.py --markdown tools/blackoil_control_switch/records/table.md
+python3 tools/blackoil_control_switch/check_judge.py
+```
+
+Native still equals the production worker bit for bit on every report step of all 60 runs.
+`check_judge.py` still refuses every tampered record. The IMPES rows are identical to #216's.
+
+**Every accepted FIM step is within all three limits on every level.** The table gives the
+largest change on any accepted step as a fraction of that level's limit. The rate fraction
+starts from the second step, because the rate history has no start rate. Before #219,
+`overdeliver` at L4 took a 9.81 bar first step against a 4.69 bar limit.
+
+| Target | L0 | L1 | L2 | L3 | L4 | First step at L4 |
+|---|---|---|---|---|---|---|
+| `mid` | p 0.06, q 0.03 | p 0.11, q 0.05 | p 0.23, q 0.06 | p 0.23, q 0.22 | p 0.23, q 0.41 | 0.062 d, 1.06 bar |
+| `early` | p 0.07, q 0.18 | p 0.15, q 0.37 | p 0.29, q 0.74 | p 0.89, q 0.98 | p 0.90, q 0.96 | 0.021 d, 4.18 bar |
+| `q209` | p 0.08, q 0.46 | p 0.16, q 0.93 | p 0.32, q 0.80 | p 0.77, q 0.80 | p 0.99, q 0.96 | 0.0069 d, 4.64 bar |
+| `overdeliver` | p 0.08, q 0.72 | p 0.08, q 0.83 | p 0.08, q 0.88 | p 0.10, q 0.90 | p 0.11, q 0.90 | 6.3e-5 d, 0.50 bar |
+
+Saturation moves by at most 0.01 of its limit anywhere. `stay` and `zero` move nothing near a
+limit.
+
+**FIM rows, #216 → #219.** Errors are relative, at L4. The interval rate is the average over a
+report interval. The instantaneous rate is the end-of-step rate as a fraction of the target.
+
+| Target | Verdict | Cum oil / cum water | Interval rate | Instantaneous rate | Bands met | Refinement (referee) | Work at L4 |
+|---|---|---|---|---|---|---|---|
+| `stay` | supported → supported | unchanged, 6.2e-6 / 9.3e-6 | 6.5e-6 | 5.2e-7 | every level | 24/24 | unchanged, 32 substeps |
+| `mid` | contradicted → contradicted | unchanged, 1.5e-4 / 1.6e-4 | 2.0e-3 | 1.1e-1 | L0, L3 | 11/24 | 34 → 34 substeps |
+| `early` | contradicted → contradicted on refinement only | 3.7e-3 / 3.7e-3 → 2.6e-5 / 1.0e-4 | 3.7e-3 → 2.6e-5 | 1.2e-1 → 1.4e-3 | L3–L4 (was L3) | 15/24 → 16/24 | 36 → 45 substeps, 176 → 192 Newton |
+| `q209` | contradicted → contradicted on refinement only | 1.9e-2 / 1.9e-2 → 1.5e-5 / 7.0e-5 | 1.9e-2 → 1.5e-5 | 1.9e-1 → 7.4e-6 | every level (was L0–L3) | 7/24 → 16/24 | 32 → 56 substeps, 105 → 194 Newton |
+| `overdeliver` | contradicted → **supported** | 1.9e-2 / 1.9e-2 → 4.2e-7 / 1.9e-6 | 1.9e-2 → 2.1e-7 | 9.5e-3 → 8.8e-8 | every level (was L0–L1) | 11/24 → 24/24 | 32 → 98 substeps, 96 → 303 Newton |
+| `zero` | supported → supported | 0 | 0 | 0 | every level | 24/24 | unchanged |
+
+Findings:
+
+1. **Shortening the report step now helps.** For `q209`, the error in the interval holding the
+   switch falls with the report step: 1.6e-4, 1.6e-4, 5.0e-5, 2.2e-5 and 1.5e-5 from L0 to L4.
+   Before #219 it rose from 2.2e-4 at L3 to 1.9e-2 at L4. `overdeliver` falls from 1.7e-5 to
+   2.1e-7 over the same levels.
+2. **At L4, `q209` and `early` fail only the referee's monotone rule, on errors near 1e-5.**
+   The verdict judges bands at the finest level only. `q209` meets its bands at every level;
+   `early` meets them at L3–L4 and misses them at L0–L2, with a 1.6e-3 cumulative error. For
+   `q209`, cumulative oil from 0.25 d on is off by a few 1e-7 Sm³ at L2–L4, which is 5e-5 to
+   1.5e-5 relative. The magnitude contracts, but the values straddle the oracle, so Richardson
+   extrapolation is not defined and the referee fails those 8 values. `early` fails the same way
+   on cumulative water at L3–L4 (1.3e-4 → 6.5e-5 after the switch).
+
+   PR #224 first held `early` supported, as the Codex rerun with this judge on `faa616b7`
+   confirmed. The exponent rule above changed its path. At the switch, two rate-limit rejections
+   measure a sublinear response: Δq was 0.203 of q_old + 1 at 0.0151 d and still 0.126 at
+   0.0031 d, an exponent of 0.30. The retry then cuts to 0.000314 d. That step is shorter than
+   the limit needs. Every L4 error went down (cumulative oil
+   3.5e-5 → 2.6e-5, instantaneous rate 1.7e-3 → 1.4e-3), but the sign of the 1e-5 residual
+   flipped between levels. At L4 this is the shape of the IMPES BHP-from-start row in #216:
+   contradicted on refinement with the bands met. Unlike that row, `early` misses its bands at
+   the three loosest levels.
+3. **`mid` is untouched, because no limit sees its switch.** Its target is 0.025 m³/day. The
+   rate measure's +1 m³/day floor, inherited from IMPES, makes a 0.025 m³/day change register as
+   at most 0.025 of q_old + 1. The rate limit therefore stays below half its value even at L4
+   (0.41). Pressure falls slowly through the switch (0.23 of the limit). Its error is still one
+   backward-Euler step that crosses the switch: 2.0e-3 on the interval rate and 11 % of the
+   target on the instantaneous rate at L4 (#222).
+4. **`early` at L0–L2 still carries its 1.6e-3 cumulative oil error to 2 d.** At those levels
+   the limits are loose (rate fraction 0.75 to 0.19), so the step that crosses the switch is
+   still long. The error goes once L3's and L4's limits bind.
+5. **Sensitivities near the switch, by #221's judge.** For `early` → `q209`, the switch times
+   differ by −0.03477 d against the oracle's −0.03454 d, with a Richardson error of 2.2e-5 d:
+   resolved. Before #219 the same judge finds that pair not estimable. An earlier version of
+   this section quoted a 0.065 d error for it, taken from a diverging sequence. For `q209` →
+   `overdeliver`, FIM gives −0.01361 d against −0.0136 d, but the sequence does not contract
+   monotonically, so its error is not estimable. For `mid` → `early`, FIM gives −0.5759 d
+   against −0.5427 d, with a Richardson error of 0.0002 d. That resolves FIM's own sensitivity,
+   but it does not close the 0.033 d gap to the oracle, which is `mid`'s switch error from
+   finding 3.
+6. **The cost is the limits' cost.** At L4, `early` takes 45 substeps instead of 36, `q209` 56
+   instead of 32 and `overdeliver` 98 instead of 32. Accepted steps grow to at most 0.9 of the
+   binding limit. Rejected trials are reported as `step-limit` retry rungs, within the 3 to 7
+   retries these runs report at L4.
+
+### Disposition for this study, updated
+
+| Workflow | #216 verdict | #219 verdict | Recommendation |
+|---|---|---|---|
+| FIM, producer that stays on rate | supported | supported | **Keep** |
+| FIM, start on BHP (`overdeliver`) | contradicted | supported | **Keep.** Error ≤ 1.7e-5 at every level and contracting |
+| FIM, switch whose rate change the limits see (`early`, `q209`) | contradicted | contradicted on refinement only, on the sign of a ~1e-5 residual; `q209` meets every band at every level, `early` at L3–L4 | **Keep if the owner accepts the oracle error as the criterion here**, as for the IMPES BHP-from-start row. At loose limits (L0–L2), `early` keeps a 1.6e-3 cumulative error |
+| FIM, switch on a well far below 1 m³/day (`mid`) | contradicted | contradicted, unchanged | **Restrict** as in #216: the interval holding the switch can be off by 2.0e-3 on the interval rate and 11 % of the target on the instantaneous rate. The rate measure's +1 m³/day floor is #222 |
+
+#219 stays open: `q209`, `early` and `mid` do not pass the referee.
+
+**What this does not establish.** Everything #216 left out still applies. The limits are tested
+here only at the ladder's own values, which halve with the report step. A user who keeps the
+default limits (0.1, 75 bar, 0.75) while shortening the report step gets #216's L0 limits at
+every spacing.

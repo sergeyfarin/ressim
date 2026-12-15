@@ -187,6 +187,11 @@ fn three_phase_lifecycle_fixture() -> ReservoirSimulator {
     sim.set_initial_rs(60.0);
     sim.set_gravity_enabled(false);
     sim.add_well(2, 0, 0, 90.0, 0.1, 0.0, false).unwrap();
+    // These tests pin the outer commit and retry lifecycle of a single step, not the step
+    // controller: loose user limits keep the one-step case they compare against. FIM honours
+    // the user's Timestep & Stability limits since #219, and the defaults (0.1, 75 bar, 0.75)
+    // would split this 160 bar drawdown into several steps.
+    sim.set_stability_params(1.0, 2_000.0, 5.0);
     sim
 }
 

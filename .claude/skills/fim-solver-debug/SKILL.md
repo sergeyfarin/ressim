@@ -187,6 +187,14 @@ The quantity to read is **substeps / report steps**. Measured 2026-09-15 on `6be
 | water-pressure 12x12x3 dt 1 | 20 | 23 | 1.15 | 0/0/0 | — |
 | water-pressure 22x22x1 dt .25 | 20 | 23 | 1.15 | 0/1/0 | 50% |
 
+**Superseded for the presets by #219 (2026-12-13, `FIM-TIME-007`).** FIM now honours the
+payload's stability limits, and these presets set maxSatChange 0.05 and 75 bar, so the water
+cases run at about 9 substeps per report and gas-rate at 1.54. The extra substeps are the limits',
+not convergence trouble: no Newton retries were added. To measure the controller itself, compare
+like with like (the same limits) or raise the limits on the payload. The current matrix is in the
+worklog entry "FIM honours the user stability limits". The table above remains the record of FIM
+without the user limits.
+
 Ratios of 1.00-1.15 are OPM-class, and **no measured case stalls**. Linear solve plus
 preconditioner build is 50-54% of FIM wall-clock, which is the expected profile for a
 fully-implicit simulator rather than something to fix. Before proposing convergence work, re-run
