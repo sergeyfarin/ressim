@@ -61,6 +61,10 @@ def test_binary() -> str:
         snapshot.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(_BINARY[0], snapshot)
         _BINARY[0] = str(snapshot)
+        # The revision the binary was built from, for judge.py's provenance line.
+        described = subprocess.run(["git", "describe", "--always", "--dirty", "--abbrev=8"],
+                                   capture_output=True, text=True, cwd=HERE).stdout.strip()
+        (snapshot.parent / "REVISION").write_text(described + "\n")
     return _BINARY[0]
 
 

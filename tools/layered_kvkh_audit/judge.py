@@ -161,8 +161,14 @@ def run_check_verdict(p: dict) -> tuple[str, list[str]]:
 
 
 def revision() -> str:
-    return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True,
-                          text=True, cwd=HERE).stdout.strip()
+    return subprocess.run(["git", "describe", "--always", "--dirty", "--abbrev=8"],
+                          capture_output=True, text=True, cwd=HERE).stdout.strip()
+
+
+def records_revision(out: Path) -> str:
+    """The revision `run_study.py` built the ResSim binary from, stamped beside its snapshot."""
+    stamp = out / "bin" / "REVISION"
+    return stamp.read_text().strip() if stamp.exists() else "unknown (no bin/REVISION)"
 
 
 def fmt(value: float, name: str) -> str:
@@ -218,7 +224,9 @@ def main() -> int:
 
     lines = []
     rev = revision()
-    lines.append(f"Judged by `tools/layered_kvkh_audit/judge.py` on records from `{rev}`; "
+    records_rev = records_revision(args.out)
+    lines.append(f"Judged by `tools/layered_kvkh_audit/judge.py` at `{rev}` on ResSim records "
+                 f"built from `{records_rev}`; "
                  f"bands **{LADDER['bands_status']}**.\n")
     # Point table.
     lines.append("| kv/kh | Solver | Verdict | Horizon (all 9 runs) | Substeps r1·ts0 / r4·ts2 | "
@@ -364,7 +372,7 @@ def main() -> int:
     if args.markdown:
         args.markdown.write_text(text)
     if args.json:
-        dump = {"revision": rev, "rows": rows,
+        dump = {"revision": rev, "records_revision": records_rev, "rows": rows,
                 "values": {f"{s}:{kv}": {"values": p.get("values"), "errors": p.get("errors")}
                            for (s, kv), p in points.items()},
                 "changes": {f"{s}:{a}->{b}": per for (s, a, b), per in changes.items()}}
