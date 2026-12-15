@@ -235,8 +235,10 @@ step (`src/lib/ressim/target/tmp/fim219r/refine`, scorecard records at `33bc7ba6
 | sweep-vertical (0.05 d) | FWPR | +1.01 % | −0.26 % | −1.26 % |
 | wf-gravity-stability (0.05 d) | FOPR | −4.31 % | +1.24 % | +5.80 % |
 
-Each flagged rate is 3–5× closer to refined Flow for FIM than for JutulDarcy, and Flow at its
-own step is as far off as JutulDarcy. So most of each FIM–JutulDarcy gap is the reference
+FIM is closer to refined Flow than JutulDarcy on every flagged rate, by 2.3× (ow-2d-12x12
+FOPR) to 8.2× (sweep-areal FWPR). Flow at its own step is off by a similar amount on the five
+oil rates: 5.0–6.5 % against JutulDarcy's 5.5–6.2 %. On sweep-vertical FWPR, Flow at its own
+step is −0.45 % and JutulDarcy −1.26 %. So most of each FIM–JutulDarcy gap is the reference
 simulators' report-step error. It is not all of it. On four decks, FIM's own residual is above
 the 1 % same-model threshold: ow-2d-12x12 (FOPR +2.7 %, FWPR −2.0 %), sweep-crossflow (+1.8 %),
 wf-gravity-stability (+1.2 %) and ow-1d-96 (+1.05 %).
