@@ -279,7 +279,8 @@ fn fim_step_limits_warn_when_even_the_minimum_step_exceeds_a_limit() {
         first.time
     );
     assert!(
-        sim.last_solver_warning.contains("user-pressure-change"),
+        sim.last_solver_warning.contains("minimum step")
+            && sim.last_solver_warning.contains("user-pressure-change"),
         "missing warning: '{}'",
         sim.last_solver_warning
     );

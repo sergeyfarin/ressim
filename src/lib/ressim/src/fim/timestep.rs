@@ -1543,11 +1543,12 @@ impl ReservoirSimulator {
                         );
                         if self.last_solver_warning.is_empty() {
                             self.last_solver_warning = format!(
-                                "FIM accepted a {:.1e} day step at {:.3} times the {} limit: \
-                                 no shorter step stays within it",
+                                "FIM reached its minimum step ({:.1e} day) and still exceeded the \
+                                 {} limit, at {:.3} times the limit; it accepted that step. Results \
+                                 near this time are not held to the limit.",
                                 trial_dt,
-                                1.0 / ratio,
-                                limiter
+                                limiter,
+                                1.0 / ratio
                             );
                         }
                     }

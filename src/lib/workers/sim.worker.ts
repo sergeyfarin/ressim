@@ -15,6 +15,7 @@ import {
 } from './compositionalSession';
 import { cloneTerminationPolicy, evaluateTerminationPolicy } from './terminationPolicy';
 import { configureReservoirSimulator } from './configureSimulator';
+import { SolverWarningLatch } from './solverWarningLatch';
 
 let wasmReady = false;
 let simulator: ReservoirSimulator | null = null;
@@ -111,6 +112,8 @@ function formatWorkerError(error: unknown): string {
   return `${raw}. Try reducing timestep or resetting the model after validating inputs.`;
 }
 
+const solverWarningLatch = new SolverWarningLatch();
+
 function post(type: string, payload: Record<string, any> = {}): void {
   self.postMessage({ type, ...payload });
 }
@@ -126,7 +129,8 @@ function getStatePayload(recordHistory: boolean, stepIndex: number, profile: Rec
   const time = simulator.get_time();
   const rateHistoryDelta = simulator.getRateHistorySince(lastRateHistoryLen) as Array<Record<string, unknown>>;
   lastRateHistoryLen += rateHistoryDelta.length;
-  const solverWarning = simulator.getLastSolverWarning();
+  solverWarningLatch.observe(simulator.getLastSolverWarning());
+  const solverWarning = solverWarningLatch.take();
   const extractMs = performance.now() - extractStart;
 
   return {
@@ -158,6 +162,7 @@ function configureSimulator(payload: SimulatorCreatePayload) {
   simulator = new ReservoirSimulator(payload.nx, payload.ny, payload.nz, Number(payload.porosity));
   activeCreatePayload = payload;
   lastRateHistoryLen = 0;
+  solverWarningLatch.take();
   configureReservoirSimulator(simulator, payload);
 }
 
@@ -353,6 +358,7 @@ self.onmessage = async (event) => {
         const stepStart = performance.now();
         simulator.step(deltaTDays);
         stepMsTotal += performance.now() - stepStart;
+        solverWarningLatch.observe(simulator.getLastSolverWarning());
 
         const terminationMatch = evaluateTerminationPolicy(
           terminationPolicy,
