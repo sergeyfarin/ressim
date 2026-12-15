@@ -157,9 +157,9 @@
     "fim_vs_jutul.final_FOPR_rel_err",
     "fim_vs_jutul.final_FWPR_rel_err"
    ],
-   "status": "explained",
-   "ref": "docs/FIM_CONVERGENCE_WORKLOG.md, \"JutulDarcy final rates against time-refined Flow\" (#219)",
-   "note": "JutulDarcy's report-step error, not a ResSim gap. Against Flow at a 10x finer report step (0.025 d), JutulDarcy's end-of-run rates are FOPR +5.81 % / FWPR -1.62 % off, as Flow's own run is, and ResSim FIM's are FOPR +1.05 % / FWPR -0.30 %. Since #219 FIM takes the steps the deck's stability limits allow; JutulDarcy and Flow take the deck's report steps."
+   "status": "tracked",
+   "ref": "#227; docs/FIM_CONVERGENCE_WORKLOG.md, \"JutulDarcy final rates against time-refined Flow\" (#219)",
+   "note": "Partly JutulDarcy's report-step error, partly ResSim's. Against Flow at a 10x finer report step (0.025 d), JutulDarcy's end-of-run rates are FOPR +5.81 % / FWPR -1.62 % off, as Flow's own run is, and ResSim FIM's are FOPR +1.05 % / FWPR -0.30 %. Most of the FIM-JutulDarcy gap is JutulDarcy's, but FIM's own residual is above the 1 % same-model threshold. Since #219 FIM takes the steps the deck's stability limits allow; JutulDarcy and Flow take the deck's report steps."
   },
   {
    "section": "jutul",
@@ -169,9 +169,9 @@
     "fim_vs_jutul.final_FWPR_rel_err",
     "fim_vs_jutul.final_FWIR_rel_err"
    ],
-   "status": "explained",
-   "ref": "docs/FIM_CONVERGENCE_WORKLOG.md, \"JutulDarcy final rates against time-refined Flow\" (#219)",
-   "note": "JutulDarcy's report-step error, not a ResSim gap. Against Flow at a 10x finer report step (0.025 d), JutulDarcy's end-of-run rates are FOPR +6.23 % / FWPR -4.90 % / FWIR -1.86 % off, as Flow's own run is, and ResSim FIM's are FOPR +2.71 % / FWPR -2.04 % / FWIR -0.74 %. Since #219 FIM takes the steps the deck's stability limits allow; JutulDarcy and Flow take the deck's report steps."
+   "status": "tracked",
+   "ref": "#227; docs/FIM_CONVERGENCE_WORKLOG.md, \"JutulDarcy final rates against time-refined Flow\" (#219)",
+   "note": "Partly JutulDarcy's report-step error, partly ResSim's. Against Flow at a 10x finer report step (0.025 d), JutulDarcy's end-of-run rates are FOPR +6.23 % / FWPR -4.90 % / FWIR -1.86 % off, as Flow's own run is, and ResSim FIM's are FOPR +2.71 % / FWPR -2.04 % / FWIR -0.74 %. Most of the FIM-JutulDarcy gap is JutulDarcy's, but FIM's own residual is above the 1 % same-model threshold. Flow at 0.0125 d moves FOPR only -0.38 % further, so this residual is FIM's, not the reference's. Since #219 FIM takes the steps the deck's stability limits allow; JutulDarcy and Flow take the deck's report steps."
   },
   {
    "section": "jutul",
@@ -182,15 +182,15 @@
    ],
    "status": "explained",
    "ref": "docs/FIM_CONVERGENCE_WORKLOG.md, \"JutulDarcy final rates against time-refined Flow\" (#219)",
-   "note": "JutulDarcy's report-step error, not a ResSim gap. Against Flow at a 10x finer report step (0.5 d), JutulDarcy's end-of-run rates are FOPR +5.90 % / FWPR -1.15 % off, as Flow's own run is, and ResSim FIM's are FOPR +0.76 % / FWPR -0.14 %. Since #219 FIM takes the steps the deck's stability limits allow; JutulDarcy and Flow take the deck's report steps."
+   "note": "JutulDarcy's report-step error, not a ResSim gap. Against Flow at a 10x finer report step (0.5 d), JutulDarcy's end-of-run rates are FOPR +5.90 % / FWPR -1.15 % off, as Flow's own run is, and ResSim FIM's are FOPR +0.76 % / FWPR -0.14 %. FIM's residual is below the 1 % same-model threshold. Since #219 FIM takes the steps the deck's stability limits allow; JutulDarcy and Flow take the deck's report steps."
   },
   {
    "section": "jutul",
    "case": "sweep-crossflow",
    "metric": "fim_vs_jutul.final_FOPR_rel_err",
-   "status": "explained",
-   "ref": "docs/FIM_CONVERGENCE_WORKLOG.md, \"JutulDarcy final rates against time-refined Flow\" (#219)",
-   "note": "JutulDarcy's report-step error, not a ResSim gap. Against Flow at a 10x finer report step (0.1 d), JutulDarcy's end-of-run rates are FOPR +5.46 % off, as Flow's own run is, and ResSim FIM's are FOPR +1.79 %. Since #219 FIM takes the steps the deck's stability limits allow; JutulDarcy and Flow take the deck's report steps."
+   "status": "tracked",
+   "ref": "#227; docs/FIM_CONVERGENCE_WORKLOG.md, \"JutulDarcy final rates against time-refined Flow\" (#219)",
+   "note": "Partly JutulDarcy's report-step error, partly ResSim's. Against Flow at a 10x finer report step (0.1 d), JutulDarcy's end-of-run rates are FOPR +5.46 % off, as Flow's own run is, and ResSim FIM's are FOPR +1.79 %. Most of the FIM-JutulDarcy gap is JutulDarcy's, but FIM's own residual is above the 1 % same-model threshold. Flow at 0.05 d moves FOPR only -0.29 % further, so this residual is FIM's, not the reference's. Since #219 FIM takes the steps the deck's stability limits allow; JutulDarcy and Flow take the deck's report steps."
   },
   {
    "section": "jutul",
@@ -198,15 +198,15 @@
    "metric": "fim_vs_jutul.final_FWPR_rel_err",
    "status": "explained",
    "ref": "docs/FIM_CONVERGENCE_WORKLOG.md, \"JutulDarcy final rates against time-refined Flow\" (#219)",
-   "note": "JutulDarcy's report-step error, not a ResSim gap. Against Flow at a 10x finer report step (0.05 d), JutulDarcy's end-of-run rates are FWPR -1.26 % off, as Flow's own run is, and ResSim FIM's are FWPR -0.26 %. Since #219 FIM takes the steps the deck's stability limits allow; JutulDarcy and Flow take the deck's report steps."
+   "note": "JutulDarcy's report-step error, not a ResSim gap. Against Flow at a 10x finer report step (0.05 d), JutulDarcy's end-of-run rates are FWPR -1.26 % off, as Flow's own run is, and ResSim FIM's are FWPR -0.26 %. FIM's residual is below the 1 % same-model threshold. Since #219 FIM takes the steps the deck's stability limits allow; JutulDarcy and Flow take the deck's report steps."
   },
   {
    "section": "jutul",
    "case": "wf-gravity-stability",
    "metric": "fim_vs_jutul.final_FOPR_rel_err",
-   "status": "explained",
-   "ref": "docs/FIM_CONVERGENCE_WORKLOG.md, \"JutulDarcy final rates against time-refined Flow\" (#219)",
-   "note": "JutulDarcy's report-step error, not a ResSim gap. Against Flow at a 10x finer report step (0.05 d), JutulDarcy's end-of-run rates are FOPR +5.80 % off, as Flow's own run is, and ResSim FIM's are FOPR +1.24 %. Since #219 FIM takes the steps the deck's stability limits allow; JutulDarcy and Flow take the deck's report steps."
+   "status": "tracked",
+   "ref": "#227; docs/FIM_CONVERGENCE_WORKLOG.md, \"JutulDarcy final rates against time-refined Flow\" (#219)",
+   "note": "Partly JutulDarcy's report-step error, partly ResSim's. Against Flow at a 10x finer report step (0.05 d), JutulDarcy's end-of-run rates are FOPR +5.80 % off, as Flow's own run is, and ResSim FIM's are FOPR +1.24 %. Most of the FIM-JutulDarcy gap is JutulDarcy's, but FIM's own residual is above the 1 % same-model threshold. Since #219 FIM takes the steps the deck's stability limits allow; JutulDarcy and Flow take the deck's report steps."
   }
  ]
 }

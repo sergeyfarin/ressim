@@ -71,7 +71,7 @@ Cron sends these errors only to `~/.cache/ressim-nightly/cron.log`. The issue's 
 shows when its report was last refreshed.
 
 <!-- GENERATED:signals -->
-**Same-model gaps** — the reference solves the same discrete model, so a difference over 1 % (or 0.5 bar) is a finding until explained. 0 unexplained and untracked, 3 tracked, 52 explained.
+**Same-model gaps** — the reference solves the same discrete model, so a difference over 1 % (or 0.5 bar) is a finding until explained. 0 unexplained and untracked, 10 tracked, 45 explained.
 
 `cross_solver` cumulative rows are absolute relative differences (`abs(a-b)/abs(b)` in `compare_small_direct.py`) and do not assert a direction.
 
@@ -80,6 +80,13 @@ shows when its report was last refreshed.
 | spe1 | 20x20x3 | vs_flow.WGOR_rel_err | -6.46 % | t=720 d | tracked: #226; docs/FIM_CONVERGENCE_WORKLOG.md, "FIM honours the user stability limits" (#219) |
 | cross_solver | gas-rate-10x10x3 | sparse.cum.FGIT | 7.64 % |  | tracked: #104; FIM_G4_INJECTOR_RESV_LIFECYCLE_DESIGN.md §1–2 |
 | cross_solver | gas-rate-10x10x3 | dense.cum.FGIT | 7.64 % |  | tracked: #104; FIM_G4_INJECTOR_RESV_LIFECYCLE_DESIGN.md §1–2 |
+| jutul | ow-1d-96 | fim_vs_jutul.final_FOPR_rel_err | -4.50 % |  | tracked: #227; docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
+| jutul | ow-1d-96 | fim_vs_jutul.final_FWPR_rel_err | +1.35 % |  | tracked: #227; docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
+| jutul | ow-2d-12x12 | fim_vs_jutul.final_FOPR_rel_err | -3.31 % |  | tracked: #227; docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
+| jutul | ow-2d-12x12 | fim_vs_jutul.final_FWIR_rel_err | +1.13 % |  | tracked: #227; docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
+| jutul | ow-2d-12x12 | fim_vs_jutul.final_FWPR_rel_err | +3.00 % |  | tracked: #227; docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
+| jutul | sweep-crossflow | fim_vs_jutul.final_FOPR_rel_err | -3.48 % |  | tracked: #227; docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
+| jutul | wf-gravity-stability | fim_vs_jutul.final_FOPR_rel_err | -4.31 % |  | tracked: #227; docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
 | spe1 | 10x10x3 | vs_flow.WGOR_rel_err | -1.14 % | t=720 d | explained: BLACK_OIL_VALIDATION.md §1 (#57) |
 | three_phase | gas_drive | oil_rate_rel_err | +3.19 % | t=20 d | explained: THREE_PHASE_VALIDATION.md §2 (#55) |
 | three_phase | gas_drive | vs_jutul.FOPR_rel_err | +3.76 % | t=20 d | explained: THREE_PHASE_VALIDATION.md §2 (#55) |
@@ -122,16 +129,9 @@ shows when its report was last refreshed.
 | cross_solver | water-pressure-23x23x1 | dense.cum.FWIT | 4.64 % |  | explained: opm/reference-decks/small-direct/README.md, "Generated wasm-preset cumulatives are report-step error" (#56) |
 | jutul | dep-pvt-lab-report | jutul_vs_flow.final_FGPR_rel_err | -1.31 % |  | explained: opm/reference-decks/small-direct/README.md, "Saturation tables: nodes above S_gc, and a table's own knots" (#55); OPEN_ITEMS_2026-09-21.md §11 |
 | jutul | dep-pvt-lab-report | fim_vs_jutul.final_FGPR_rel_err | +1.31 % |  | explained: opm/reference-decks/small-direct/README.md, "Saturation tables: nodes above S_gc, and a table's own knots" (#55); OPEN_ITEMS_2026-09-21.md §11 |
-| jutul | ow-1d-96 | fim_vs_jutul.final_FOPR_rel_err | -4.50 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
-| jutul | ow-1d-96 | fim_vs_jutul.final_FWPR_rel_err | +1.35 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
-| jutul | ow-2d-12x12 | fim_vs_jutul.final_FOPR_rel_err | -3.31 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
-| jutul | ow-2d-12x12 | fim_vs_jutul.final_FWIR_rel_err | +1.13 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
-| jutul | ow-2d-12x12 | fim_vs_jutul.final_FWPR_rel_err | +3.00 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
 | jutul | sweep-areal | fim_vs_jutul.final_FOPR_rel_err | -4.85 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
 | jutul | sweep-areal | fim_vs_jutul.final_FWPR_rel_err | +1.02 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
-| jutul | sweep-crossflow | fim_vs_jutul.final_FOPR_rel_err | -3.48 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
 | jutul | sweep-vertical | fim_vs_jutul.final_FWPR_rel_err | +1.01 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
-| jutul | wf-gravity-stability | fim_vs_jutul.final_FOPR_rel_err | -4.31 % |  | explained: docs/FIM_CONVERGENCE_WORKLOG.md, "JutulDarcy final rates against time-refined Flow" (#219) |
 
 **Near the band** — more than 70% of an acceptance band used, so one modest regression from failing:
 

@@ -235,9 +235,18 @@ step (`src/lib/ressim/target/tmp/fim219r/refine`, scorecard records at `33bc7ba6
 | sweep-vertical (0.05 d) | FWPR | +1.01 % | −0.26 % | −1.26 % |
 | wf-gravity-stability (0.05 d) | FOPR | −4.31 % | +1.24 % | +5.80 % |
 
-Each flagged rate is 3–5× closer to refined Flow for FIM than for JutulDarcy. Flow at its own
-step is as far off as JutulDarcy. `explained.json` now names these cases and rates; it no longer
-uses a wildcard. The largest remaining FIM residual is ow-2d-12x12 FOPR at +2.7 %.
+Each flagged rate is 3–5× closer to refined Flow for FIM than for JutulDarcy, and Flow at its
+own step is as far off as JutulDarcy. So most of each FIM–JutulDarcy gap is the reference
+simulators' report-step error. It is not all of it. On four decks, FIM's own residual is above
+the 1 % same-model threshold: ow-2d-12x12 (FOPR +2.7 %, FWPR −2.0 %), sweep-crossflow (+1.8 %),
+wf-gravity-stability (+1.2 %) and ow-1d-96 (+1.05 %).
+
+The refined reference is converged enough to pin those residuals on FIM. Halving Flow's step
+again moves ow-2d-12x12 FOPR −0.38 % (1066.6 → 1062.5 at 0.0125 d) and sweep-crossflow FOPR
+−0.29 % (3.6258 → 3.6153 at 0.05 d).
+
+`explained.json` names these cases and rates; it no longer uses a wildcard. sweep-areal and
+sweep-vertical are `explained`. The four with a FIM residual are `tracked` as #227.
 
 **#216 ladder** (rerun after the review, #221's judge). Every accepted FIM step is within all
 three limits on every level. The `overdeliver` row now passes the referee. `q209` meets every
