@@ -33,11 +33,11 @@ use crate::pvt::{PvtRow, PvtTable};
 /// A gravity-off case is run with `flow --enable-gravity=false`; a gravity-on case with real
 /// `TOPS` and plain `flow`. The deck's `-- Run with:` header says which, and
 /// `compare_small_direct.py` reads it from there.
-struct Case {
-    key: &'static str,
-    note: &'static str,
-    report_steps: usize,
-    report_dt_days: f64,
+pub(super) struct Case {
+    pub(super) key: &'static str,
+    pub(super) note: &'static str,
+    pub(super) report_steps: usize,
+    pub(super) report_dt_days: f64,
 }
 
 const CASES: [Case; 25] = [
@@ -304,29 +304,36 @@ fn build(key: &str) -> ReservoirSimulator {
 /// out in [`catalog_waterflood`]. Each scenario's test runs its shipped base case through the
 /// worker and grades it against the Flow run of the deck written from here, so a scenario edit
 /// that is not mirrored here fails there.
-struct Waterflood {
-    dims: [usize; 3],
-    cell: [f64; 3],
+pub(super) struct Waterflood {
+    pub(super) dims: [usize; 3],
+    pub(super) cell: [f64; 3],
     /// Per-layer horizontal (x = y) and vertical permeability, mD.
-    perm_xy: Vec<f64>,
-    perm_z: Vec<f64>,
-    mu_o: f64,
-    k_rw_max: f64,
+    pub(super) perm_xy: Vec<f64>,
+    pub(super) perm_z: Vec<f64>,
+    pub(super) mu_o: f64,
+    pub(super) k_rw_max: f64,
     /// Brooks-Corey entry pressure, bar. 0 is how the worker passes "capillary off".
-    pc_entry: f64,
-    gravity: bool,
-    injector_ij: (usize, usize),
-    producer_ij: (usize, usize),
+    pub(super) pc_entry: f64,
+    pub(super) gravity: bool,
+    /// Depth [m] at which the initial pressure holds, with every other cell in hydrostatic
+    /// equilibrium with the oil column (`setInitialPressureHydrostatic`, the worker's
+    /// `initialPressureDatumDepth`). `None` is the uniform initial pressure the catalog uses.
+    pub(super) hydrostatic_datum_m: Option<f64>,
+    pub(super) injector_ij: (usize, usize),
+    pub(super) producer_ij: (usize, usize),
     /// Completed layers; `None` perforates every layer, the worker's default.
-    injector_layers: Option<Vec<usize>>,
-    producer_layers: Option<Vec<usize>>,
-    injector_bhp: f64,
-    producer_bhp: f64,
+    pub(super) injector_layers: Option<Vec<usize>>,
+    pub(super) producer_layers: Option<Vec<usize>>,
+    /// Depth [m] both wells quote their BHP at (`setWellDatum`). `None` is the shallowest
+    /// completion, the worker's default.
+    pub(super) well_datum_m: Option<f64>,
+    pub(super) injector_bhp: f64,
+    pub(super) producer_bhp: f64,
     /// Reservoir-volume injection target, m3/day. `None` puts the injector on BHP.
-    injector_rate: Option<f64>,
+    pub(super) injector_rate: Option<f64>,
     /// `max_sat_change_per_step`, `max_pressure_change_per_step`, `max_well_rate_change_fraction`.
-    stability: [f64; 3],
-    fim: bool,
+    pub(super) stability: [f64; 3],
+    pub(super) fim: bool,
 }
 
 impl Default for Waterflood {
@@ -340,10 +347,12 @@ impl Default for Waterflood {
             k_rw_max: 1.0,
             pc_entry: 0.0,
             gravity: false,
+            hydrostatic_datum_m: None,
             injector_ij: (0, 0),
             producer_ij: (0, 0),
             injector_layers: None,
             producer_layers: None,
+            well_datum_m: None,
             injector_bhp: 500.0,
             producer_bhp: 100.0,
             injector_rate: None,
@@ -355,7 +364,7 @@ impl Default for Waterflood {
 
 impl Waterflood {
     /// `sweep_vertical`'s 48x1x5 section, which `sweep_crossflow` shares apart from `k_rw_max`.
-    fn layered_section(k_rw_max: f64) -> Self {
+    pub(super) fn layered_section(k_rw_max: f64) -> Self {
         Self {
             dims: [48, 1, 5],
             cell: [10.0, 10.0, 4.0],
@@ -371,7 +380,7 @@ impl Waterflood {
 /// A two-phase catalog waterflood, configured in the order the worker's
 /// `configureReservoirSimulator` applies its payload, with the payload's wells: `producer-main`
 /// then `injector-main`, each added completion by completion and then given its schedule.
-fn catalog_waterflood(w: &Waterflood) -> ReservoirSimulator {
+pub(super) fn catalog_waterflood(w: &Waterflood) -> ReservoirSimulator {
     let [nx, ny, nz] = w.dims;
     let mut sim = ReservoirSimulator::new(nx, ny, nz, 0.2);
     sim.set_fim_enabled(w.fim);
@@ -387,6 +396,11 @@ fn catalog_waterflood(w: &Waterflood) -> ReservoirSimulator {
     sim.set_gravity_enabled(w.gravity);
     sim.set_rel_perm_props(0.1, 0.1, 2.0, 2.0, w.k_rw_max, 1.0)
         .unwrap();
+    // The worker equilibrates after every density and PVT setter, before the stability limits.
+    if let Some(datum_m) = w.hydrostatic_datum_m {
+        sim.set_initial_pressure_hydrostatic(datum_m, 300.0)
+            .unwrap();
+    }
     sim.set_stability_params(w.stability[0], w.stability[1], w.stability[2]);
     let injector_mode = if w.injector_rate.is_some() {
         "rate"
@@ -439,6 +453,10 @@ fn catalog_waterflood(w: &Waterflood) -> ReservoirSimulator {
             true,
         )
         .unwrap();
+        if let Some(datum_m) = w.well_datum_m {
+            sim.set_well_datum(id.to_string(), datum_m, f64::NAN)
+                .unwrap();
+        }
     }
     sim
 }
@@ -843,7 +861,24 @@ fn pc_entry(pc: f64) -> String {
     }
 }
 
+/// What a study deck adds to the cross-solver deck. The default adds nothing, so every
+/// committed deck is unchanged by it.
+#[derive(Default)]
+pub(super) struct DeckExtras {
+    /// Write a multi-completion well under gravity. Flow then carries the BHP between
+    /// completions with segment densities from the connection flows, and ResSim with one mixture
+    /// density for the whole wellbore (`wellbore_density_kg_m3`), so the two differ once the
+    /// producer makes water. The #217 audit measures by how much; a catalog deck must not.
+    pub(super) multi_completion_gravity: bool,
+    /// Extra `SUMMARY` keywords, each with its own terminator where it takes one.
+    pub(super) summary: String,
+}
+
 fn deck(case: &Case, sim: &ReservoirSimulator) -> String {
+    deck_with(case, sim, &DeckExtras::default())
+}
+
+pub(super) fn deck_with(case: &Case, sim: &ReservoirSimulator, extras: &DeckExtras) -> String {
     let (nx, ny, nz) = (sim.nx, sim.ny, sim.nz);
     let n = nx * ny * nz;
     let three_phase = sim.three_phase_mode;
@@ -1127,7 +1162,9 @@ fn deck(case: &Case, sim: &ReservoirSimulator) -> String {
     if sim.wells.iter().any(|well| well.injector) {
         d.push_str("FVIT\n");
     }
-    d.push_str("WBHP\n/\nRUNSUM\nSEPARATE\n");
+    d.push_str("WBHP\n/\n");
+    d.push_str(&extras.summary);
+    d.push_str("RUNSUM\nSEPARATE\n");
 
     d.push_str("SCHEDULE\nRPTRST\n  BASIC=2 /\n");
     if black_oil && !sim.gas_redissolution_enabled {
@@ -1141,17 +1178,17 @@ fn deck(case: &Case, sim: &ReservoirSimulator) -> String {
             (true, false) => "WATER",
             (false, _) => "OIL",
         };
-        // With gravity on, BHP is quoted at the engine's datum: the shallowest completion's
-        // centre, which is also Flow's default, written out so the two cannot differ. Between
-        // completions the two carry the BHP down the wellbore with different densities, so a
-        // gravity case gets one completion per well.
+        // With gravity on, BHP is quoted at the engine's datum: the well's own, or else the
+        // shallowest completion's centre, which is also Flow's default, written out so the two
+        // cannot differ. Between completions the two carry the BHP down the wellbore with
+        // different densities, so a gravity case gets one completion per well unless the deck
+        // asks for more (`DeckExtras::multi_completion_gravity`).
         let datum = if sim.gravity_enabled {
-            assert_eq!(
-                deck_well.completions.len(),
-                1,
+            assert!(
+                deck_well.completions.len() == 1 || extras.multi_completion_gravity,
                 "{name}: a multi-completion well under gravity is not written"
             );
-            format!("{:.6}", sim.depth_at_k(well.k))
+            format!("{:.6}", sim.well_datum_depth_for(well))
         } else {
             "1*".to_string()
         };

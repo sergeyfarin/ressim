@@ -182,6 +182,12 @@ pub struct ReservoirSimulator {
     /// `Some(Vec::new())`: every test run of FIM would otherwise keep a full-grid copy per substep.
     #[cfg(test)]
     pub(crate) fim_test_accepted_cell_states: Option<Vec<[Vec<f64>; 4]>>,
+    /// Test-only record of every accepted substep's per-completion rates, as the reporting pass
+    /// sums them into `rate_history` (one entry per `rate_history` row it pushes), so a test can
+    /// read a multi-completion well's allocation by layer (#217). `None`, recording nothing,
+    /// unless a test sets it to `Some(Vec::new())`.
+    #[cfg(test)]
+    pub(crate) test_completion_rates: Option<Vec<reporting::CompletionRates>>,
     /// WATER-003 native-only replay of OPM's endpoint-extended saturation-function contract.
     /// At an exact Corey endpoint the property value is unchanged, but its AD derivative is
     /// frozen, matching both OPM's tabulated law and ResSim's scalar derivative API. Default
@@ -259,6 +265,7 @@ pub(crate) mod tests {
     pub(crate) mod bench_record;
     mod buckley;
     mod geometry_api;
+    mod layered_kvkh_audit;
     mod opm_small_direct;
     pub(crate) mod physics;
     mod pvt_properties;
