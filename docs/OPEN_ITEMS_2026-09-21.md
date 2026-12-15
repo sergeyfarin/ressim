@@ -29,7 +29,8 @@ sparse LU, then dense LU as a backup when sparse refuses, then iterative CPR. `s
 factorization-specific problem ever appears. Sparse was 5–6× faster natively and 2.3–26× in wasm,
 with the same answers. Checked against OPM Flow on five new decks under 512 rows:
 [`opm/reference-decks/small-direct/`](../opm/reference-decks/small-direct/README.md).
-`fim/unify-linear-routing` (`f5a9577`) is superseded.
+The former branch `fim/unify-linear-routing` is superseded; its commit (`f5a9577`) is kept as tag
+`archive/fim-unify-linear-routing`.
 
 **Follow-up closed 2026-09-25:** the `FIM_STATUS.md` long-horizon table was re-measured on
 `5c29e0e` and reproduces to within one substep. It is recorded in

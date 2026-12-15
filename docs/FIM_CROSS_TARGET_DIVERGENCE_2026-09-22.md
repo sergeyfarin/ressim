@@ -194,8 +194,9 @@ to plausible secondary. It has not been confirmed.
 > **The recommendation first written here was wrong, and the attempt is what showed it.** It said
 > to unify on dense because that direction "improved convergence, 18 substeps to 4". Substep count
 > is **speed**, not accuracy. The only gate that measures accuracy on the systems this path
-> actually touches prefers the other backend. The attempt is preserved on branch
-> `fim/unify-linear-routing` (`f5a9577`); it is not on master.
+> actually touches prefers the other backend. The attempt is preserved as tag
+> `archive/fim-unify-linear-routing` (`f5a9577`, formerly branch `fim/unify-linear-routing`); it
+> is not on master.
 
 ### What the attempt established
 

@@ -6452,7 +6452,7 @@ Findings:
 | table nodes | SPE1 Rs = 226.197, `sw = 0.3` | kinks just under the 5% threshold | benign (piecewise-linear tables, as in OPM) |
 | Sw at Swc | heavy water case, rare (7 entries) | raw Sw parked on the relperm endpoint, AD takes the flat side | the deferred relperm-endpoint item; not triggered often enough to measure |
 
-**J1 attempts (not promoted; diff on branch `experiment/fim-kink-j1-pvt-boundary`).** Routing
+**J1 attempts (not promoted; diff on tag `archive/fim-kink-j1-pvt-boundary`, `2044da6`).** Routing
 boundary cells through the two-branch interpolation, which reproduces the saturated value and
 has the right partials, removes every `WRONG` entry and takes `bo-1d-40` from 109 to 89 Newton
 (Flow 57), but pins `bo-1d-10` at 150 bar (38,256 substeps). Cause: three coupled
