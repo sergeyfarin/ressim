@@ -2,9 +2,9 @@
  "sections": {
   "buckley": {
    "provenance": {
-    "commit": "a135a275",
+    "commit": "b8195f49",
     "dirty": false,
-    "date": "2026-12-14",
+    "date": "2026-12-15",
     "command": "cargo test --release --lib benchmark_buckley -- --include-ignored"
    },
    "records": [
@@ -272,13 +272,43 @@
   },
   "spe1": {
    "provenance": {
-    "commit": "a135a275",
+    "commit": "b8195f49",
     "dirty": false,
-    "date": "2026-12-14",
+    "date": "2026-12-15",
     "command": "cargo test --release --lib -- --include-ignored --exact tests::spe1_acceptance::spe1_full_horizon_matches_published_reference tests::spe1_acceptance::spe1_areal_refinement_reference_error_replay; python3 tools/opm_flow/spe1_refinement_oracle.py",
     "flow": "flow 2026.10"
    },
    "records": [
+    {
+     "at": "t=730 d",
+     "band": null,
+     "case": "10x10x3",
+     "metric": "published_pressure_rel_err",
+     "reference": "SPE1 published 10x10x3",
+     "same_model": false,
+     "unit": "frac",
+     "value": 0.0008826794246917292
+    },
+    {
+     "at": "t=2190 d",
+     "band": null,
+     "case": "10x10x3",
+     "metric": "published_oil_rate_rel_err",
+     "reference": "SPE1 published 10x10x3",
+     "same_model": false,
+     "unit": "frac",
+     "value": 0.003781467118081842
+    },
+    {
+     "at": "t=730 d",
+     "band": null,
+     "case": "10x10x3",
+     "metric": "published_gor_rel_err",
+     "reference": "SPE1 published 10x10x3",
+     "same_model": false,
+     "unit": "frac",
+     "value": 0.021641619824112054
+    },
     {
      "at": "t=3650 d",
      "band": 0.03,
@@ -338,36 +368,6 @@
      "same_model": false,
      "unit": "frac",
      "value": 1.2765108095124733e-06
-    },
-    {
-     "at": "t=730 d",
-     "band": null,
-     "case": "10x10x3",
-     "metric": "published_pressure_rel_err",
-     "reference": "SPE1 published 10x10x3",
-     "same_model": false,
-     "unit": "frac",
-     "value": 0.0008826794246917292
-    },
-    {
-     "at": "t=2190 d",
-     "band": null,
-     "case": "10x10x3",
-     "metric": "published_oil_rate_rel_err",
-     "reference": "SPE1 published 10x10x3",
-     "same_model": false,
-     "unit": "frac",
-     "value": 0.003781467118081842
-    },
-    {
-     "at": "t=730 d",
-     "band": null,
-     "case": "10x10x3",
-     "metric": "published_gor_rel_err",
-     "reference": "SPE1 published 10x10x3",
-     "same_model": false,
-     "unit": "frac",
-     "value": 0.021641619824112054
     },
     {
      "at": "t=2555 d",
@@ -463,9 +463,9 @@
   },
   "three_phase": {
    "provenance": {
-    "commit": "a135a275",
+    "commit": "b8195f49",
     "dirty": false,
-    "date": "2026-12-14",
+    "date": "2026-12-15",
     "command": "cargo test --release --lib -- --include-ignored --exact tests::three_phase_acceptance::three_phase_acceptance_error_replay tests::three_phase_acceptance::three_phase_gas_injection_matches_opm_flow_twin"
    },
    "records": [
@@ -643,9 +643,9 @@
   },
   "depletion": {
    "provenance": {
-    "commit": "a135a275",
+    "commit": "b8195f49",
     "dirty": false,
-    "date": "2026-12-14",
+    "date": "2026-12-15",
     "command": "cargo test --release --lib physics_depletion_grid_convergence_; small-direct bo-1d-10/40 Flow output",
     "flow": "flow 2026.10"
    },
@@ -934,9 +934,9 @@
   },
   "cross_solver": {
    "provenance": {
-    "commit": "a135a275",
+    "commit": "b8195f49",
     "dirty": false,
-    "date": "2026-12-14",
+    "date": "2026-12-15",
     "command": "bash scripts/validate-cross-solver.sh",
     "flow": "flow 2026.10"
    },
@@ -1004,7 +1004,7 @@
     {
      "case": "bo-1d-10",
      "metric": "sparse.wall_ms",
-     "value": 11.495,
+     "value": 9.967,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -1104,7 +1104,7 @@
     {
      "case": "bo-1d-10",
      "metric": "dense.wall_ms",
-     "value": 9.68,
+     "value": 8.869,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -1204,7 +1204,7 @@
     {
      "case": "bo-1d-10",
      "metric": "impes.wall_ms",
-     "value": 4.041,
+     "value": 4.351,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -1394,7 +1394,7 @@
     {
      "case": "bo-1d-20",
      "metric": "sparse.wall_ms",
-     "value": 19.741,
+     "value": 17.015,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -1494,7 +1494,7 @@
     {
      "case": "bo-1d-20",
      "metric": "dense.wall_ms",
-     "value": 17.153,
+     "value": 19.084,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -1594,7 +1594,7 @@
     {
      "case": "bo-1d-20",
      "metric": "impes.wall_ms",
-     "value": 8.243,
+     "value": 8.393,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -1784,7 +1784,7 @@
     {
      "case": "bo-1d-40",
      "metric": "sparse.wall_ms",
-     "value": 37.501,
+     "value": 31.87,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -1884,7 +1884,7 @@
     {
      "case": "bo-1d-40",
      "metric": "dense.wall_ms",
-     "value": 45.109,
+     "value": 44.298,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -1984,7 +1984,7 @@
     {
      "case": "bo-1d-40",
      "metric": "impes.wall_ms",
-     "value": 17.762,
+     "value": 18.621,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -2174,7 +2174,7 @@
     {
      "case": "dep-pvt-al-marhoun",
      "metric": "sparse.wall_ms",
-     "value": 1204.38,
+     "value": 890.616,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -2274,7 +2274,7 @@
     {
      "case": "dep-pvt-al-marhoun",
      "metric": "dense.wall_ms",
-     "value": 1220.415,
+     "value": 1189.765,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -2374,7 +2374,7 @@
     {
      "case": "dep-pvt-al-marhoun",
      "metric": "impes.wall_ms",
-     "value": 421.251,
+     "value": 423.406,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -2564,7 +2564,7 @@
     {
      "case": "dep-pvt-correlation",
      "metric": "sparse.wall_ms",
-     "value": 1060.049,
+     "value": 900.759,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -2664,7 +2664,7 @@
     {
      "case": "dep-pvt-correlation",
      "metric": "dense.wall_ms",
-     "value": 1259.754,
+     "value": 1212.257,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -2764,7 +2764,7 @@
     {
      "case": "dep-pvt-correlation",
      "metric": "impes.wall_ms",
-     "value": 425.786,
+     "value": 431.489,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -2954,7 +2954,7 @@
     {
      "case": "dep-pvt-lab-report",
      "metric": "sparse.wall_ms",
-     "value": 1064.196,
+     "value": 887.188,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -3054,7 +3054,7 @@
     {
      "case": "dep-pvt-lab-report",
      "metric": "dense.wall_ms",
-     "value": 1206.845,
+     "value": 1175.48,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -3154,7 +3154,7 @@
     {
      "case": "dep-pvt-lab-report",
      "metric": "impes.wall_ms",
-     "value": 374.491,
+     "value": 380.724,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -3344,7 +3344,7 @@
     {
      "case": "dep-pvt-petrosky-farshad",
      "metric": "sparse.wall_ms",
-     "value": 1141.69,
+     "value": 884.221,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -3444,7 +3444,7 @@
     {
      "case": "dep-pvt-petrosky-farshad",
      "metric": "dense.wall_ms",
-     "value": 1232.426,
+     "value": 1186.157,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -3544,7 +3544,7 @@
     {
      "case": "dep-pvt-petrosky-farshad",
      "metric": "impes.wall_ms",
-     "value": 424.025,
+     "value": 438.64,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -3734,7 +3734,7 @@
     {
      "case": "gas-drive-20",
      "metric": "sparse.wall_ms",
-     "value": 64.634,
+     "value": 51.902,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -3834,7 +3834,7 @@
     {
      "case": "gas-drive-20",
      "metric": "dense.wall_ms",
-     "value": 50.801,
+     "value": 56.304,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -3934,7 +3934,7 @@
     {
      "case": "gas-drive-20",
      "metric": "impes.wall_ms",
-     "value": 114.09,
+     "value": 112.766,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -4124,7 +4124,7 @@
     {
      "case": "gas-rate-10x10x3",
      "metric": "sparse.wall_ms",
-     "value": 738.26,
+     "value": 720.961,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -4234,7 +4234,7 @@
     {
      "case": "gas-rate-10x10x3",
      "metric": "dense.wall_ms",
-     "value": 727.775,
+     "value": 717.229,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -4344,7 +4344,7 @@
     {
      "case": "gas-rate-10x10x3",
      "metric": "impes.wall_ms",
-     "value": 743.295,
+     "value": 761.665,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -4544,7 +4544,7 @@
     {
      "case": "go-1d-50",
      "metric": "sparse.wall_ms",
-     "value": 182.164,
+     "value": 150.233,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -4654,7 +4654,7 @@
     {
      "case": "go-1d-50",
      "metric": "dense.wall_ms",
-     "value": 289.226,
+     "value": 282.325,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -4764,7 +4764,7 @@
     {
      "case": "go-1d-50",
      "metric": "impes.wall_ms",
-     "value": 87.414,
+     "value": 88.345,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -4902,6 +4902,846 @@
      "at": ""
     },
     {
+     "case": "layered-kvkh-0.1",
+     "metric": "flow.substeps",
+     "value": 301,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "flow.newton",
+     "value": 604,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "flow.retries",
+     "value": 0,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "sparse.substeps",
+     "value": 393,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "sparse.newton",
+     "value": 786,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "sparse.retries",
+     "value": 0,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "sparse.wall_ms",
+     "value": 9451.232,
+     "band": null,
+     "unit": "ms",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "sparse.warnings",
+     "value": 0,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "sparse.worst.p",
+     "value": 8.854270827962495,
+     "band": null,
+     "unit": "bar",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "sparse.worst.sw",
+     "value": 0.02185704771621716,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "sparse.worst.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "sparse.cum.FOPT",
+     "value": 0.00032518174497090134,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "sparse.cum.FWPT",
+     "value": 0.0009669356851410177,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "sparse.cum.FWIT",
+     "value": 0.00011021823897041452,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "dense.substeps",
+     "value": 393,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "dense.newton",
+     "value": 786,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "dense.retries",
+     "value": 0,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "dense.wall_ms",
+     "value": 9613.723,
+     "band": null,
+     "unit": "ms",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "dense.warnings",
+     "value": 0,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "dense.worst.p",
+     "value": 8.854270827962495,
+     "band": null,
+     "unit": "bar",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "dense.worst.sw",
+     "value": 0.02185704771621716,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "dense.worst.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "dense.cum.FOPT",
+     "value": 0.00032518174497090134,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "dense.cum.FWPT",
+     "value": 0.0009669356851410177,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "dense.cum.FWIT",
+     "value": 0.00011021823897041452,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "impes.substeps",
+     "value": 515,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "impes.newton",
+     "value": null,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "impes.retries",
+     "value": null,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "impes.wall_ms",
+     "value": 1270.501,
+     "band": null,
+     "unit": "ms",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "impes.warnings",
+     "value": 0,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "impes.worst.p",
+     "value": 8.694150112562511,
+     "band": null,
+     "unit": "bar",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "impes.worst.sw",
+     "value": 0.09822888206052344,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "impes.worst.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "impes.cum.FOPT",
+     "value": 0.0004087128145713505,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "impes.cum.FWPT",
+     "value": 0.0004779844768981945,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "impes.cum.FWIT",
+     "value": 0.00010514477404598496,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "pair.sparse_vs_dense.p",
+     "value": 0.0,
+     "band": null,
+     "unit": "bar",
+     "reference": "sparse_vs_dense",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "pair.sparse_vs_dense.sw",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "sparse_vs_dense",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "pair.sparse_vs_dense.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "sparse_vs_dense",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "pair.sparse_vs_impes.p",
+     "value": 3.195198233000042,
+     "band": null,
+     "unit": "bar",
+     "reference": "sparse_vs_impes",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "pair.sparse_vs_impes.sw",
+     "value": 0.09138713438079998,
+     "band": null,
+     "unit": "frac",
+     "reference": "sparse_vs_impes",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "pair.sparse_vs_impes.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "sparse_vs_impes",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "flow.substeps",
+     "value": 301,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "flow.newton",
+     "value": 604,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "flow.retries",
+     "value": 0,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "sparse.substeps",
+     "value": 355,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "sparse.newton",
+     "value": 710,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "sparse.retries",
+     "value": 0,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "sparse.wall_ms",
+     "value": 7955.308,
+     "band": null,
+     "unit": "ms",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "sparse.warnings",
+     "value": 0,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "sparse.worst.p",
+     "value": 8.57249624592501,
+     "band": null,
+     "unit": "bar",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "sparse.worst.sw",
+     "value": 0.01977188422947959,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "sparse.worst.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "sparse.cum.FOPT",
+     "value": 0.0003018331191661902,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "sparse.cum.FWPT",
+     "value": 0.0011940060081276412,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "sparse.cum.FWIT",
+     "value": 0.00015106250056676348,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "dense.substeps",
+     "value": 355,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "dense.newton",
+     "value": 710,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "dense.retries",
+     "value": 0,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "dense.wall_ms",
+     "value": 7952.651,
+     "band": null,
+     "unit": "ms",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "dense.warnings",
+     "value": 0,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "dense.worst.p",
+     "value": 8.57249624592501,
+     "band": null,
+     "unit": "bar",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "dense.worst.sw",
+     "value": 0.01977188422947959,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "dense.worst.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "dense.cum.FOPT",
+     "value": 0.0003018331191661902,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "dense.cum.FWPT",
+     "value": 0.0011940060081276412,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "dense.cum.FWIT",
+     "value": 0.00015106250056676348,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "impes.substeps",
+     "value": 520,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "impes.newton",
+     "value": null,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "impes.retries",
+     "value": null,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "impes.wall_ms",
+     "value": 1308.27,
+     "band": null,
+     "unit": "ms",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "impes.warnings",
+     "value": 0,
+     "band": null,
+     "unit": "count",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "impes.worst.p",
+     "value": 8.362017052124997,
+     "band": null,
+     "unit": "bar",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "impes.worst.sw",
+     "value": 0.0833823010262551,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "impes.worst.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "impes.cum.FOPT",
+     "value": 0.00038297663233749024,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "impes.cum.FWPT",
+     "value": 0.00039222537981392234,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "impes.cum.FWIT",
+     "value": 0.0001461438340176617,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow, generated deck",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "pair.sparse_vs_dense.p",
+     "value": 0.0,
+     "band": null,
+     "unit": "bar",
+     "reference": "sparse_vs_dense",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "pair.sparse_vs_dense.sw",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "sparse_vs_dense",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "pair.sparse_vs_dense.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "sparse_vs_dense",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "pair.sparse_vs_impes.p",
+     "value": 2.9970651589,
+     "band": null,
+     "unit": "bar",
+     "reference": "sparse_vs_impes",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "pair.sparse_vs_impes.sw",
+     "value": 0.0830456727093,
+     "band": null,
+     "unit": "frac",
+     "reference": "sparse_vs_impes",
+     "same_model": false,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "pair.sparse_vs_impes.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "sparse_vs_impes",
+     "same_model": false,
+     "at": ""
+    },
+    {
      "case": "ow-1d-50-adverse",
      "metric": "flow.substeps",
      "value": 13,
@@ -4964,7 +5804,7 @@
     {
      "case": "ow-1d-50-adverse",
      "metric": "sparse.wall_ms",
-     "value": 28.442,
+     "value": 22.81,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -5064,7 +5904,7 @@
     {
      "case": "ow-1d-50-adverse",
      "metric": "dense.wall_ms",
-     "value": 55.17,
+     "value": 50.578,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -5164,7 +6004,7 @@
     {
      "case": "ow-1d-50-adverse",
      "metric": "impes.wall_ms",
-     "value": 7.975,
+     "value": 9.323,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -5354,7 +6194,7 @@
     {
      "case": "ow-1d-96",
      "metric": "sparse.wall_ms",
-     "value": 856.118,
+     "value": 705.732,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -5464,7 +6304,7 @@
     {
      "case": "ow-1d-96",
      "metric": "dense.wall_ms",
-     "value": 4263.9,
+     "value": 3971.669,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -5574,7 +6414,7 @@
     {
      "case": "ow-1d-96",
      "metric": "impes.wall_ms",
-     "value": 322.976,
+     "value": 332.393,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -5774,7 +6614,7 @@
     {
      "case": "ow-2d-12x12",
      "metric": "sparse.wall_ms",
-     "value": 791.996,
+     "value": 645.199,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -5884,7 +6724,7 @@
     {
      "case": "ow-2d-12x12",
      "metric": "dense.wall_ms",
-     "value": 4416.549,
+     "value": 3971.893,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -5994,7 +6834,7 @@
     {
      "case": "ow-2d-12x12",
      "metric": "impes.wall_ms",
-     "value": 407.393,
+     "value": 407.085,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -6194,7 +7034,7 @@
     {
      "case": "spe1-10x10x3",
      "metric": "sparse.wall_ms",
-     "value": 4673.47,
+     "value": 3759.299,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -6304,7 +7144,7 @@
     {
      "case": "spe1-10x10x3",
      "metric": "dense.wall_ms",
-     "value": 3850.791,
+     "value": 3792.524,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -6414,7 +7254,7 @@
     {
      "case": "spe1-10x10x3",
      "metric": "impes.wall_ms",
-     "value": 5803.88,
+     "value": 5747.502,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -6614,7 +7454,7 @@
     {
      "case": "spe1-case2-10x10x3",
      "metric": "sparse.wall_ms",
-     "value": 7493.02,
+     "value": 6151.633,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -6724,7 +7564,7 @@
     {
      "case": "spe1-case2-10x10x3",
      "metric": "dense.wall_ms",
-     "value": 6314.151,
+     "value": 6131.928,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -6834,7 +7674,7 @@
     {
      "case": "spe1-case2-10x10x3",
      "metric": "impes.wall_ms",
-     "value": 11552.425,
+     "value": 11536.118,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -7034,7 +7874,7 @@
     {
      "case": "sweep-areal",
      "metric": "sparse.wall_ms",
-     "value": 14124.35,
+     "value": 11921.153,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -7144,7 +7984,7 @@
     {
      "case": "sweep-areal",
      "metric": "dense.wall_ms",
-     "value": 12380.431,
+     "value": 11924.9,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -7254,7 +8094,7 @@
     {
      "case": "sweep-areal",
      "metric": "impes.wall_ms",
-     "value": 15242.643,
+     "value": 15019.28,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -7454,7 +8294,7 @@
     {
      "case": "sweep-combined",
      "metric": "sparse.wall_ms",
-     "value": 72159.568,
+     "value": 67154.63,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -7564,7 +8404,7 @@
     {
      "case": "sweep-combined",
      "metric": "dense.wall_ms",
-     "value": 70310.549,
+     "value": 66772.206,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -7674,7 +8514,7 @@
     {
      "case": "sweep-combined",
      "metric": "impes.wall_ms",
-     "value": 165947.932,
+     "value": 165873.623,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -7874,7 +8714,7 @@
     {
      "case": "sweep-crossflow",
      "metric": "sparse.wall_ms",
-     "value": 18280.114,
+     "value": 15172.425,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -7984,7 +8824,7 @@
     {
      "case": "sweep-crossflow",
      "metric": "dense.wall_ms",
-     "value": 15620.669,
+     "value": 15129.127,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -8094,7 +8934,7 @@
     {
      "case": "sweep-crossflow",
      "metric": "impes.wall_ms",
-     "value": 1308.107,
+     "value": 1312.14,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -8294,7 +9134,7 @@
     {
      "case": "sweep-vertical",
      "metric": "sparse.wall_ms",
-     "value": 12082.696,
+     "value": 10271.481,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -8404,7 +9244,7 @@
     {
      "case": "sweep-vertical",
      "metric": "dense.wall_ms",
-     "value": 10522.55,
+     "value": 10044.537,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -8514,7 +9354,7 @@
     {
      "case": "sweep-vertical",
      "metric": "impes.wall_ms",
-     "value": 953.075,
+     "value": 944.781,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -8714,7 +9554,7 @@
     {
      "case": "water-heavy-step1",
      "metric": "sparse.wall_ms",
-     "value": 1739.387,
+     "value": 1696.597,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -8824,7 +9664,7 @@
     {
      "case": "water-heavy-step1",
      "metric": "dense.wall_ms",
-     "value": 1719.094,
+     "value": 1702.864,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -8934,7 +9774,7 @@
     {
      "case": "water-heavy-step1",
      "metric": "impes.wall_ms",
-     "value": 6728.147,
+     "value": 6563.727,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -9134,7 +9974,7 @@
     {
      "case": "water-pressure-20x20x3",
      "metric": "sparse.wall_ms",
-     "value": 2952.479,
+     "value": 2840.375,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -9234,7 +10074,7 @@
     {
      "case": "water-pressure-20x20x3",
      "metric": "dense.wall_ms",
-     "value": 2884.453,
+     "value": 2840.886,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -9334,7 +10174,7 @@
     {
      "case": "water-pressure-20x20x3",
      "metric": "impes.wall_ms",
-     "value": 5674.942,
+     "value": 5606.162,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -9524,7 +10364,7 @@
     {
      "case": "water-pressure-22x22x1",
      "metric": "sparse.wall_ms",
-     "value": 826.508,
+     "value": 816.19,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -9624,7 +10464,7 @@
     {
      "case": "water-pressure-22x22x1",
      "metric": "dense.wall_ms",
-     "value": 860.061,
+     "value": 801.716,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -9724,7 +10564,7 @@
     {
      "case": "water-pressure-22x22x1",
      "metric": "impes.wall_ms",
-     "value": 1818.466,
+     "value": 1816.08,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -9914,7 +10754,7 @@
     {
      "case": "water-pressure-23x23x1",
      "metric": "sparse.wall_ms",
-     "value": 892.907,
+     "value": 873.342,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -10014,7 +10854,7 @@
     {
      "case": "water-pressure-23x23x1",
      "metric": "dense.wall_ms",
-     "value": 917.0,
+     "value": 874.798,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -10114,7 +10954,7 @@
     {
      "case": "water-pressure-23x23x1",
      "metric": "impes.wall_ms",
-     "value": 1540.302,
+     "value": 1548.39,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -10304,7 +11144,7 @@
     {
      "case": "wf-capillary",
      "metric": "sparse.wall_ms",
-     "value": 384.939,
+     "value": 366.202,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -10414,7 +11254,7 @@
     {
      "case": "wf-capillary",
      "metric": "dense.wall_ms",
-     "value": 2105.155,
+     "value": 1921.189,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -10524,7 +11364,7 @@
     {
      "case": "wf-capillary",
      "metric": "impes.wall_ms",
-     "value": 364.27,
+     "value": 370.548,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -10724,7 +11564,7 @@
     {
      "case": "wf-gravity-stability",
      "metric": "sparse.wall_ms",
-     "value": 628.151,
+     "value": 604.054,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -10834,7 +11674,7 @@
     {
      "case": "wf-gravity-stability",
      "metric": "dense.wall_ms",
-     "value": 1515.795,
+     "value": 1520.424,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -10944,7 +11784,7 @@
     {
      "case": "wf-gravity-stability",
      "metric": "impes.wall_ms",
-     "value": 211.425,
+     "value": 209.143,
      "band": null,
      "unit": "ms",
      "reference": "OPM Flow, generated deck",
@@ -11085,9 +11925,9 @@
   },
   "parity": {
    "provenance": {
-    "commit": "a135a275",
+    "commit": "b8195f49",
     "dirty": false,
-    "date": "2026-12-14",
+    "date": "2026-12-15",
     "command": "bash scripts/validate-native-binding.sh"
    },
    "records": [
@@ -11275,9 +12115,9 @@
   },
   "fim_wasm": {
    "provenance": {
-    "commit": "a135a275",
+    "commit": "b8195f49",
     "dirty": false,
-    "date": "2026-12-14",
+    "date": "2026-12-15",
     "command": "node scripts/fim-wasm-diagnostic.mjs --preset <P> --grid <G> --dt <D> --steps <N> --diagnostic quiet --json",
     "node": "v24.22.1"
    },
@@ -11375,7 +12215,7 @@
     {
      "case": "water-pressure 20x20x3 dt 0.25",
      "metric": "fim_ms",
-     "value": 12833,
+     "value": 12784,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -11385,7 +12225,7 @@
     {
      "case": "water-pressure 20x20x3 dt 0.25",
      "metric": "linear_share",
-     "value": 0.45484298293462166,
+     "value": 0.45525657071339176,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -11485,7 +12325,7 @@
     {
      "case": "water-pressure 22x22x1 dt 0.25",
      "metric": "fim_ms",
-     "value": 3928,
+     "value": 3952,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -11495,7 +12335,7 @@
     {
      "case": "water-pressure 22x22x1 dt 0.25",
      "metric": "linear_share",
-     "value": 0.42082484725050917,
+     "value": 0.4147267206477733,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -11595,7 +12435,7 @@
     {
      "case": "water-pressure 23x23x1 dt 0.25",
      "metric": "fim_ms",
-     "value": 4451,
+     "value": 4396,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -11605,7 +12445,7 @@
     {
      "case": "water-pressure 23x23x1 dt 0.25",
      "metric": "linear_share",
-     "value": 0.4163109413614918,
+     "value": 0.4194722474977252,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -11705,7 +12545,7 @@
     {
      "case": "water-pressure 12x12x3 dt 1 (heavy)",
      "metric": "fim_ms",
-     "value": 3180,
+     "value": 3092,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -11715,7 +12555,7 @@
     {
      "case": "water-pressure 12x12x3 dt 1 (heavy)",
      "metric": "linear_share",
-     "value": 0.40031446540880505,
+     "value": 0.4117076326002587,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -11815,7 +12655,7 @@
     {
      "case": "gas-rate 10x10x3 dt 0.25",
      "metric": "fim_ms",
-     "value": 1575,
+     "value": 1549,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -11825,7 +12665,7 @@
     {
      "case": "gas-rate 10x10x3 dt 0.25",
      "metric": "linear_share",
-     "value": 0.19936507936507936,
+     "value": 0.197546804389929,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -11925,7 +12765,7 @@
     {
      "case": "gas-pressure 10x10x3 dt 0.25",
      "metric": "fim_ms",
-     "value": 5134,
+     "value": 5084,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -11935,7 +12775,7 @@
     {
      "case": "gas-pressure 10x10x3 dt 0.25",
      "metric": "linear_share",
-     "value": 0.2130892091936112,
+     "value": 0.2120377655389457,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -12035,7 +12875,7 @@
     {
      "case": "sweep-areal 21x21x1 dt 0.25",
      "metric": "fim_ms",
-     "value": 2652,
+     "value": 2637,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -12045,7 +12885,7 @@
     {
      "case": "sweep-areal 21x21x1 dt 0.25",
      "metric": "linear_share",
-     "value": 0.35558069381598795,
+     "value": 0.3636708380735684,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -12056,33 +12896,13 @@
   },
   "compositional": {
    "provenance": {
-    "commit": "a135a275",
+    "commit": "b8195f49",
     "dirty": false,
-    "date": "2026-12-14",
+    "date": "2026-12-15",
     "command": "cargo test --release --lib -- comp_matched_1d_trajectory_agrees_with_opm comp_depletion_bhp_trajectory_matches_opm_at_matched_timestep comp_depletion_bhp_cumulative_production_matches_opm; bash scripts/validate-compositional.sh reference",
     "note": "fixtures reproduce; trajectory records match the shared scorecard"
    },
    "records": [
-    {
-     "at": "",
-     "band": 0.01,
-     "case": "depletion BHP",
-     "metric": "cum_production_rel_err",
-     "reference": "OPM flowexp_comp, matched timestep",
-     "same_model": true,
-     "unit": "frac",
-     "value": 0.00040712435816228133
-    },
-    {
-     "at": "component 2",
-     "band": 0.01,
-     "case": "depletion BHP",
-     "metric": "cum_production_worst_component_rel_err",
-     "reference": "OPM flowexp_comp, matched timestep",
-     "same_model": true,
-     "unit": "frac",
-     "value": 0.0008786575748190305
-    },
     {
      "at": "t = 2.0 d: 91.7794 vs 91.7889 bar",
      "band": 0.02,
@@ -12102,6 +12922,26 @@
      "same_model": true,
      "unit": "frac",
      "value": 0.00018139021716967463
+    },
+    {
+     "at": "",
+     "band": 0.01,
+     "case": "depletion BHP",
+     "metric": "cum_production_rel_err",
+     "reference": "OPM flowexp_comp, matched timestep",
+     "same_model": true,
+     "unit": "frac",
+     "value": 0.00040712435816228133
+    },
+    {
+     "at": "component 2",
+     "band": 0.01,
+     "case": "depletion BHP",
+     "metric": "cum_production_worst_component_rel_err",
+     "reference": "OPM flowexp_comp, matched timestep",
+     "same_model": true,
+     "unit": "frac",
+     "value": 0.0008786575748190305
     },
     {
      "at": "t = 5.11 d, cell 3: 97.2283 vs 97.2357 bar",
@@ -12147,9 +12987,9 @@
   },
   "jutul": {
    "provenance": {
-    "commit": "a135a275",
+    "commit": "b8195f49",
     "dirty": false,
-    "date": "2026-12-14",
+    "date": "2026-12-15",
     "command": "julia +1.12 --project=tools/jutul tools/jutul/run_decks.jl; python3 tools/jutul/compare_jutul.py",
     "flow": "flow 2026.10",
     "jutuldarcy": "0.3.7",
@@ -12259,7 +13099,7 @@
     {
      "case": "bo-1d-10",
      "metric": "wall_s",
-     "value": 27.18300700187683,
+     "value": 24.846482038497925,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7, ignores STONE2, DRSDT",
@@ -12369,7 +13209,7 @@
     {
      "case": "bo-1d-20",
      "metric": "wall_s",
-     "value": 0.591465950012207,
+     "value": 0.5625100135803223,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7, ignores STONE2, DRSDT",
@@ -12479,7 +13319,7 @@
     {
      "case": "bo-1d-40",
      "metric": "wall_s",
-     "value": 0.09419703483581543,
+     "value": 0.08143186569213867,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7, ignores STONE2, DRSDT",
@@ -12569,7 +13409,7 @@
     {
      "case": "dep-pvt-al-marhoun",
      "metric": "wall_s",
-     "value": 7.258901119232178,
+     "value": 6.585114002227783,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7, ignores STONE2",
@@ -12659,7 +13499,7 @@
     {
      "case": "dep-pvt-correlation",
      "metric": "wall_s",
-     "value": 1.9532470703125,
+     "value": 1.3665380477905273,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7, ignores STONE2",
@@ -12769,7 +13609,7 @@
     {
      "case": "dep-pvt-lab-report",
      "metric": "wall_s",
-     "value": 1.435434103012085,
+     "value": 1.2598068714141846,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7, ignores STONE2",
@@ -12879,7 +13719,7 @@
     {
      "case": "dep-pvt-petrosky-farshad",
      "metric": "wall_s",
-     "value": 1.5655310153961182,
+     "value": 1.3430061340332031,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7, ignores STONE2",
@@ -12969,7 +13809,7 @@
     {
      "case": "gas-drive-20",
      "metric": "wall_s",
-     "value": 5.646039962768555,
+     "value": 5.341170072555542,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7, ignores STONE2",
@@ -13099,10 +13939,270 @@
     {
      "case": "go-1d-50",
      "metric": "wall_s",
-     "value": 50.41277813911438,
+     "value": 47.8309600353241,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7, ignores STONE2",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "jutul_vs_flow.worst.p",
+     "value": 1.0013539207081976,
+     "band": null,
+     "unit": "bar",
+     "reference": "OPM Flow vs JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "jutul_vs_flow.worst.sw",
+     "value": 0.03314501849097928,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow vs JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "jutul_vs_flow.worst.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow vs JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "jutul_vs_flow.final_FOPR_rel_err",
+     "value": 0.0020240941272604064,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow vs JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "jutul_vs_flow.final_FWIR_rel_err",
+     "value": 1.295632206176341e-08,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow vs JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "jutul_vs_flow.final_FWPR_rel_err",
+     "value": -0.0005782926985664039,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow vs JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "fim_vs_jutul.worst.p",
+     "value": 8.8472151136624,
+     "band": null,
+     "unit": "bar",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "fim_vs_jutul.worst.sw",
+     "value": 0.04932298586201167,
+     "band": null,
+     "unit": "frac",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "fim_vs_jutul.worst.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "fim_vs_jutul.final_FOPR_rel_err",
+     "value": -0.0023261979485761693,
+     "band": null,
+     "unit": "frac",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "fim_vs_jutul.final_FWIR_rel_err",
+     "value": 1.321057378168122e-05,
+     "band": null,
+     "unit": "frac",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "fim_vs_jutul.final_FWPR_rel_err",
+     "value": 0.0006822824224238948,
+     "band": null,
+     "unit": "frac",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-0.1",
+     "metric": "wall_s",
+     "value": 46.62893605232239,
+     "band": null,
+     "unit": "s",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "jutul_vs_flow.worst.p",
+     "value": 0.9722020435307854,
+     "band": null,
+     "unit": "bar",
+     "reference": "OPM Flow vs JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "jutul_vs_flow.worst.sw",
+     "value": 0.032731436437780925,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow vs JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "jutul_vs_flow.worst.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow vs JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "jutul_vs_flow.final_FOPR_rel_err",
+     "value": 0.0022903222727245123,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow vs JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "jutul_vs_flow.final_FWIR_rel_err",
+     "value": 1.295632206176341e-08,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow vs JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "jutul_vs_flow.final_FWPR_rel_err",
+     "value": -0.0006938752197851734,
+     "band": null,
+     "unit": "frac",
+     "reference": "OPM Flow vs JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "fim_vs_jutul.worst.p",
+     "value": 8.569372987088883,
+     "band": null,
+     "unit": "bar",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "fim_vs_jutul.worst.sw",
+     "value": 0.04751697630114127,
+     "band": null,
+     "unit": "frac",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "fim_vs_jutul.worst.sg",
+     "value": 0.0,
+     "band": null,
+     "unit": "frac",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "fim_vs_jutul.final_FOPR_rel_err",
+     "value": -0.0021307771697141637,
+     "band": null,
+     "unit": "frac",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "fim_vs_jutul.final_FWIR_rel_err",
+     "value": 7.218324602197789e-05,
+     "band": null,
+     "unit": "frac",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "fim_vs_jutul.final_FWPR_rel_err",
+     "value": 0.0007405675049376054,
+     "band": null,
+     "unit": "frac",
+     "reference": "JutulDarcy 0.3.7",
+     "same_model": true,
+     "at": ""
+    },
+    {
+     "case": "layered-kvkh-1",
+     "metric": "wall_s",
+     "value": 1.3777408599853516,
+     "band": null,
+     "unit": "s",
+     "reference": "JutulDarcy 0.3.7",
      "same_model": true,
      "at": ""
     },
@@ -13209,7 +14309,7 @@
     {
      "case": "ow-1d-50-adverse",
      "metric": "wall_s",
-     "value": 48.011255979537964,
+     "value": 9.773976802825928,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7",
@@ -13339,7 +14439,7 @@
     {
      "case": "ow-1d-96",
      "metric": "wall_s",
-     "value": 1.334932804107666,
+     "value": 1.2163190841674805,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7",
@@ -13469,7 +14569,7 @@
     {
      "case": "ow-2d-12x12",
      "metric": "wall_s",
-     "value": 0.28090500831604004,
+     "value": 0.20453596115112305,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7",
@@ -13579,7 +14679,7 @@
     {
      "case": "spe1-10x10x3",
      "metric": "wall_s",
-     "value": 7.157618999481201,
+     "value": 7.309587001800537,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7, ignores STONE2, DRSDT",
@@ -13689,7 +14789,7 @@
     {
      "case": "spe1-case2-10x10x3",
      "metric": "wall_s",
-     "value": 1.5127990245819092,
+     "value": 1.3637070655822754,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7, ignores STONE2",
@@ -13819,7 +14919,7 @@
     {
      "case": "sweep-areal",
      "metric": "wall_s",
-     "value": 10.620060920715332,
+     "value": 0.914586067199707,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7",
@@ -13949,7 +15049,7 @@
     {
      "case": "sweep-combined",
      "metric": "wall_s",
-     "value": 6.168514013290405,
+     "value": 4.473298072814941,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7",
@@ -14079,7 +15179,7 @@
     {
      "case": "sweep-crossflow",
      "metric": "wall_s",
-     "value": 1.4680650234222412,
+     "value": 1.2753551006317139,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7",
@@ -14209,7 +15309,7 @@
     {
      "case": "sweep-vertical",
      "metric": "wall_s",
-     "value": 1.4969708919525146,
+     "value": 1.360321044921875,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7",
@@ -14339,7 +15439,7 @@
     {
      "case": "wf-capillary",
      "metric": "wall_s",
-     "value": 11.120575904846191,
+     "value": 10.403053998947144,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7",
@@ -14469,7 +15569,7 @@
     {
      "case": "wf-gravity-stability",
      "metric": "wall_s",
-     "value": 0.8393518924713135,
+     "value": 0.55352783203125,
      "band": null,
      "unit": "s",
      "reference": "JutulDarcy 0.3.7",
