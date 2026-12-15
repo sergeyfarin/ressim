@@ -11,6 +11,7 @@
   "fixed_time_days": 120,
   "fixed_time_basis": "Chosen before the sweep: water breaks through at 65.5 d (FIM, base grid, first report with water cut >= 0.01) on the base run at 100 rm3/day, so 120 d is well after breakthrough and 30 d before the 150 d horizon.",
   "horizon_days": 150,
+  "pore_volume_m3": 19200,
   "report_dt_days": 0.5,
   "breakthrough_water_cut": 0.01,
   "prerequisite_points": [[0.001, 1], [1.0, 1]],

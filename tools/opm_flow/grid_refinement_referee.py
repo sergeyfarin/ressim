@@ -20,6 +20,17 @@ than assuming a doubling. `--levels 10 10 10` and `10 20 30` are rejected, while
     python3 tools/opm_flow/grid_refinement_referee.py --ressim-dir /tmp/small-grid \
         --levels 10 20 40 --solvers sparse impes
 
+`--ladder layered-kvkh` referees #217's layered waterflood instead
+(`tools/layered_kvkh_audit/`). Its levels are the grid level `r` (each base cell split `r` x `r`,
+so the ratio is the linear refinement ratio), its records are the study's
+`<key>.ts<ts>.<solver>.json` (Flow's from `flow_record.py` under `--solvers flow`), and its
+observables are the study's banded ones, from `tools/layered_kvkh_audit/observables.py`:
+
+    python3 tools/opm_flow/grid_refinement_referee.py --ladder layered-kvkh \
+        --ressim-dir /tmp/kvkh/ressim --kvkh 0.1 --ts 2 --solvers fim impes
+    python3 tools/opm_flow/grid_refinement_referee.py --ladder layered-kvkh \
+        --ressim-dir /tmp/kvkh/flow-records --kvkh 0.1 --ts 2 --solvers flow
+
 Exits non-zero when a sequence does not contract: the finer difference must be at most 0.8 of the
 coarser one, the same rule `physics_depletion_grid_convergence_*` uses. An exactly converged
 finest pair (`d2 == 0`) passes with zero contraction, as it does in the Rust check.
@@ -29,6 +40,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -127,10 +139,59 @@ def richardson(values: list[float], ratio: float) -> dict:
             "passes": passes}
 
 
+def layered_kvkh(args) -> int:
+    """The #217 ladder: one kv/kh and timestep level, every banded observable of the study."""
+    study = Path(__file__).resolve().parents[1] / "layered_kvkh_audit"
+    sys.path.insert(0, str(study))
+    from observables import BANDED, observables  # noqa: PLC0415 - the study's own module
+
+    ladder = json.loads((study / "ladder.json").read_text())
+    levels = args.levels or ladder["grid_levels"]
+    ratio = refinement_ratio(levels)
+    text = repr(float(args.kvkh))
+    kvkh = text[:-2] if text.endswith(".0") else text
+    failed = False
+    for solver in args.solvers:
+        records = []
+        for level in levels:
+            record = load_record(args.ressim_dir / f"kvkh-{kvkh}-r{level}.ts{args.ts}.{solver}.json")
+            if record["terminal"] != "complete" or abs(
+                    record["achieved_days"] - ladder["horizon_days"]) > 1e-7:
+                raise SystemExit(f"{solver}/r{level}: ended at {record['achieved_days']} d "
+                                 f"({record['terminal']}); the schedule is incomplete")
+            records.append(observables(record, ladder))
+        print(f"\n{solver}: kv/kh {kvkh}, timestep level {args.ts}, grid levels {levels}, "
+              f"ratio {ratio:g}, at t={ladder['fixed_time_days']} d")
+        print(f"  {'observable':10} {'d1':>12} {'d2':>12} {'contraction':>12} {'order':>7} "
+              f"{'fine':>13} {'extrapolated':>14}")
+        for name in BANDED:
+            values = [metrics[name] for metrics in records]
+            result = richardson(values, ratio)
+            order = "—" if result["order"] is None else f"{result['order']:.3f}"
+            extrapolated = "—" if result["extrapolated"] is None else f"{result['extrapolated']:.8g}"
+            failed |= not result["passes"]
+            print(f"  {name:10} {result['d1']:>12.4g} {result['d2']:>12.4g} "
+                  f"{result['contraction']:>12.3f} {order:>7} {values[-1]:>13.8g} "
+                  f"{extrapolated:>14}  {'ok' if result['passes'] else 'FAIL'}")
+    if failed:
+        print(f"\ngrid-refinement referee: FAILED (a sequence did not contract within "
+              f"{CONTRACTION_LIMIT:g} per refinement step)")
+        return 1
+    print(f"\ngrid-refinement referee: OK (every sequence contracted within "
+          f"{CONTRACTION_LIMIT:g} per refinement step)")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ressim-dir", type=Path, required=True)
-    parser.add_argument("--levels", type=int, nargs="+", default=[10, 20, 40])
+    parser.add_argument("--ladder", choices=["bo-1d", "layered-kvkh"], default="bo-1d")
+    parser.add_argument("--kvkh", type=float, default=0.1,
+                        help="layered-kvkh: the kv/kh value (default 0.1)")
+    parser.add_argument("--ts", type=int, default=2,
+                        help="layered-kvkh: the timestep level (default 2, the finest)")
+    parser.add_argument("--levels", type=int, nargs="+",
+                        help="grid levels (default: 10 20 40 for bo-1d, ladder.json's for layered-kvkh)")
     parser.add_argument("--template", default="bo-1d-{nx}",
                         help="case key template; {nx} is the grid level (default: bo-1d-{nx})")
     parser.add_argument("--solvers", nargs="+", default=["sparse", "impes"],
@@ -140,6 +201,9 @@ def main() -> int:
     parser.add_argument("--horizon-days", type=float, default=100.0,
                         help="required final time in days (default: 100 for the bo-1d ladder)")
     args = parser.parse_args()
+    if args.ladder == "layered-kvkh":
+        return layered_kvkh(args)
+    args.levels = args.levels or [10, 20, 40]
     ratio = refinement_ratio(args.levels)
 
     failed = False

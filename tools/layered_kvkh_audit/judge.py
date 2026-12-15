@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Judge the #217 study: refinement, sensitivity against Flow and the run checks, per kv/kh x solver.
+
+Reads the ResSim records (`<out>/ressim/`) and the converted Flow records (`<out>/flow-records/`)
+and applies #217's proposed bands (`ladder.json` -> `bands`, status `proposed` until the owner
+approves them):
+
+* **Value and its numerical error.** Every observable is taken at the finest grid and timestep
+  level (r = 4, ts = 2). Its numerical error is the grid error plus the timestep error: each is
+  `|fine - Richardson extrapolation|` from `grid_refinement_referee.richardson` on the three grid
+  levels at ts = 2 and on the three timestep levels at r = 4 (ratio 2 in both). A sequence that
+  does not contract (the referee's 0.8 rule) gets `|fine - medium|` instead, and is flagged.
+* **Sensitivity.** Between neighbouring kv/kh values, ResSim's change and Flow's must have the
+  same sign, and `|dResSim - dFlow| <= max(10 % |dFlow|, 2 x combined error)`, the combined error
+  being the four values' errors added. A change smaller than twice its own error (both values'
+  errors added) is unresolved: if the magnitude band holds it is *inconclusive*, never agreement;
+  if the band fails it is still *contradicted*.
+* **Refinement.** A ResSim observable whose grid or timestep sequence fails the 0.8 rule is
+  *contradicted (refinement)* when Flow's sequence for it passes, and *inconclusive* when Flow's
+  fails too (the reference has not converged there either).
+* **Run checks**, every run of the row (3 grids x 3 timesteps): it reaches the 150 d horizon; the
+  completions sum to the well total within 1e-9 relative at every substep; water and oil close
+  against cumulative injection and production within 1e-6 of pore volume at every report; and the
+  injector stays on rate (its BHP below the 500 bar limit). Any failure is *contradicted*.
+
+A row is the worst of its run checks, its refinement and the sensitivity changes it takes part in
+(to the kv/kh value below it and the one above it).
+
+The same-grid table is a diagnostic, not a verdict: on one grid level the two simulators solve the
+same discrete model, so their sensitivity changes are compared there with each one's timestep
+error alone (the timestep ladder on that grid level). It separates "ResSim solves a different
+discrete problem" from "the discrete problem has not converged in space".
+
+    python3 tools/layered_kvkh_audit/judge.py --out /tmp/kvkh [--markdown table.md] [--json judged.json]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "opm_flow"))
+sys.path.insert(0, str(HERE))
+from grid_refinement_referee import CONTRACTION_LIMIT, richardson  # noqa: E402
+from observables import BANDED, UNITS, checks, observables  # noqa: E402
+
+LADDER = json.loads((HERE / "ladder.json").read_text())
+BANDS = LADDER["bands"]
+SOLVERS = ("fim", "impes")
+LABEL = {"fim": "FIM", "impes": "IMPES", "flow": "Flow"}
+ORDER = {"supported": 0, "inconclusive": 1, "contradicted": 2}
+
+
+def key(kvkh: float, refine: int) -> str:
+    text = repr(float(kvkh))
+    return f"kvkh-{text[:-2] if text.endswith('.0') else text}-r{refine}"
+
+
+def load(out: Path, solver: str, kvkh: float, refine: int, ts: int) -> dict | None:
+    folder = out / ("flow-records" if solver == "flow" else "ressim")
+    path = folder / f"{key(kvkh, refine)}.ts{ts}.{solver}.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def error_of(values: list[float]) -> tuple[float, dict]:
+    result = richardson(values, 2.0)
+    if result["passes"] and result["extrapolated"] is not None:
+        return abs(values[-1] - result["extrapolated"]), result
+    return abs(values[-1] - values[-2]), result
+
+
+def worst(*verdicts: str) -> str:
+    return max(verdicts, key=lambda v: ORDER[v]) if verdicts else "supported"
+
+
+def point(out: Path, solver: str, kvkh: float) -> dict:
+    """Value, error, refinement and run checks of one solver at one kv/kh."""
+    grids, steps = LADDER["grid_levels"], LADDER["ts_levels"]
+    fine_r, fine_ts = grids[-1], steps[-1]
+    runs = {(r, ts): load(out, solver, kvkh, r, ts) for r in grids for ts in steps}
+    missing = [f"r{r} ts{ts}" for (r, ts), rec in runs.items() if rec is None]
+    run_checks = {rt: checks(rec, LADDER) for rt, rec in runs.items() if rec is not None}
+    incomplete = [f"r{r} ts{ts}: {rec['terminal']} at {rec['achieved_days']:.6g} d"
+                  for (r, ts), rec in runs.items()
+                  if rec is not None and not run_checks[(r, ts)]["complete"]]
+    result = {"solver": solver, "kvkh": kvkh, "missing": missing, "incomplete": incomplete,
+              "checks": run_checks, "runs": runs}
+    if missing or incomplete:
+        return result
+    obs = {rt: observables(rec, LADDER) for rt, rec in runs.items()}
+    result["obs"] = obs
+    values, errors, refinement = {}, {}, {}
+    for name in BANDED:
+        grid_values = [obs[(r, fine_ts)][name] for r in grids]
+        step_values = [obs[(fine_r, ts)][name] for ts in steps]
+        e_grid, grid_result = error_of(grid_values)
+        e_ts, ts_result = error_of(step_values)
+        values[name] = obs[(fine_r, fine_ts)][name]
+        errors[name] = e_grid + e_ts
+        refinement[name] = {"grid": grid_result, "ts": ts_result, "e_grid": e_grid, "e_ts": e_ts,
+                            "grid_values": grid_values, "ts_values": step_values}
+    result.update(values=values, errors=errors, refinement=refinement)
+    return result
+
+
+def judge_change(name: str, ours: tuple[dict, dict], flow: tuple[dict, dict]) -> dict:
+    d_ours = ours[1]["values"][name] - ours[0]["values"][name]
+    d_flow = flow[1]["values"][name] - flow[0]["values"][name]
+    e_ours = ours[0]["errors"][name] + ours[1]["errors"][name]
+    e_flow = flow[0]["errors"][name] + flow[1]["errors"][name]
+    band = max(BANDS["relative_of_flow_change"] * abs(d_flow),
+               BANDS["numerical_error_multiple"] * (e_ours + e_flow))
+    gap = abs(d_ours - d_flow)
+    unresolved = [who for who, d, e in (("ResSim", d_ours, e_ours), ("Flow", d_flow, e_flow))
+                  if abs(d) < BANDS["unresolved_richardson_multiple"] * e]
+    if math.isnan(d_ours) or math.isnan(d_flow):
+        verdict, reason = "inconclusive", "undefined (no breakthrough)"
+    elif gap > band:
+        verdict, reason = "contradicted", f"|dResSim - dFlow| {gap:.3g} > band {band:.3g}"
+    elif unresolved:
+        verdict, reason = "inconclusive", f"{' and '.join(unresolved)} change unresolved"
+    elif d_ours * d_flow < 0:
+        verdict, reason = "contradicted", "opposite sign"
+    else:
+        verdict, reason = "supported", ""
+    return {"d_ours": d_ours, "d_flow": d_flow, "e_ours": e_ours, "e_flow": e_flow,
+            "band": band, "gap": gap, "verdict": verdict, "reason": reason}
+
+
+def refinement_verdict(name: str, ours: dict, flow: dict) -> tuple[str, str]:
+    reasons, verdict = [], "supported"
+    for axis in ("grid", "ts"):
+        if not ours["refinement"][name][axis]["passes"]:
+            flow_ok = flow["refinement"][name][axis]["passes"]
+            verdict = worst(verdict, "contradicted" if flow_ok else "inconclusive")
+            reasons.append(f"{axis} sequence does not contract"
+                           + ("" if flow_ok else " (nor does Flow's)"))
+    return verdict, "; ".join(reasons)
+
+
+def run_check_verdict(p: dict) -> tuple[str, list[str]]:
+    if p["missing"]:
+        return "inconclusive", [f"missing runs: {', '.join(p['missing'])}"]
+    if p["incomplete"]:
+        return "contradicted", [f"did not reach the horizon: {'; '.join(p['incomplete'])}"]
+    reasons = []
+    worst_sum = max(c["allocation_sum"] for c in p["checks"].values())
+    worst_closure = max(max(c["closure_water"], c["closure_oil"]) for c in p["checks"].values())
+    worst_bhp = max(c["max_injector_bhp"] for c in p["checks"].values())
+    if worst_sum > BANDS["allocation_sum_relative"]:
+        reasons.append(f"allocation sum off by {worst_sum:.2e}")
+    if worst_closure > BANDS["closure_of_pore_volume"]:
+        reasons.append(f"closure {worst_closure:.2e} of pore volume")
+    if worst_bhp >= 500.0 - 1e-6:
+        reasons.append(f"injector reached its 500 bar limit ({worst_bhp:.4g} bar)")
+    return ("contradicted" if reasons else "supported"), reasons
+
+
+def revision() -> str:
+    return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True,
+                          text=True, cwd=HERE).stdout.strip()
+
+
+def fmt(value: float, name: str) -> str:
+    if math.isnan(value):
+        return "—"
+    if name in ("t_bt",):
+        return f"{value:.3f}"
+    if name == "bhp_inj":
+        return f"{value:.3f}"
+    return f"{value:.5f}"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--markdown", type=Path)
+    parser.add_argument("--json", type=Path)
+    args = parser.parse_args()
+    kvs = LADDER["kvkh"]
+    points = {(s, kv): point(args.out, s, kv) for s in (*SOLVERS, "flow") for kv in kvs}
+    complete = {k: p for k, p in points.items() if "values" in p}
+    changes = {}
+    for s in SOLVERS:
+        for a, b in zip(kvs, kvs[1:]):
+            pair = ((s, a), (s, b)), (("flow", a), ("flow", b))
+            if all(k in complete for k in (*pair[0], *pair[1])):
+                changes[(s, a, b)] = {
+                    name: judge_change(name, (complete[pair[0][0]], complete[pair[0][1]]),
+                                       (complete[pair[1][0]], complete[pair[1][1]]))
+                    for name in BANDED}
+    rows = []
+    for s in SOLVERS:
+        for kv in kvs:
+            p = points[(s, kv)]
+            verdict, reasons = run_check_verdict(p)
+            refinement = {}
+            if (s, kv) in complete and ("flow", kv) in complete:
+                for name in BANDED:
+                    v, why = refinement_verdict(name, complete[(s, kv)], complete[("flow", kv)])
+                    if v != "supported":
+                        refinement[name] = (v, why)
+                        verdict = worst(verdict, v)
+            elif ("flow", kv) not in complete:
+                verdict = worst(verdict, "inconclusive")
+                reasons.append("Flow reference incomplete")
+            adjacent = {pair: c for pair, c in changes.items() if pair[0] == s and kv in pair[1:]}
+            for (_, a, b), per in adjacent.items():
+                for name, change in per.items():
+                    if change["verdict"] != "supported":
+                        verdict = worst(verdict, change["verdict"])
+            rows.append({"solver": s, "kvkh": kv, "verdict": verdict, "reasons": reasons,
+                         "refinement": refinement})
+
+    lines = []
+    rev = revision()
+    lines.append(f"Judged by `tools/layered_kvkh_audit/judge.py` on records from `{rev}`; "
+                 f"bands **{LADDER['bands_status']}**.\n")
+    # Point table.
+    lines.append("| kv/kh | Solver | Verdict | Horizon (all 9 runs) | Substeps r1·ts0 / r4·ts2 | "
+                 "Worst closure (PV) | Worst allocation sum | Max injector BHP | "
+                 "Grid contraction, worst | Timestep contraction, worst | Not supported because |")
+    lines.append("| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
+    for row in rows:
+        p = points[(row["solver"], row["kvkh"])]
+        c = p["checks"]
+        horizon = ("150 / 150 d" if not p["incomplete"] and not p["missing"]
+                   else "; ".join(p["incomplete"] + p["missing"]))
+        sub = " / ".join(str(c[rt]["substeps"]) if rt in c else "—" for rt in ((1, 0), (4, 2)))
+        closure = max(max(x["closure_water"], x["closure_oil"]) for x in c.values()) if c else math.nan
+        alloc = max(x["allocation_sum"] for x in c.values()) if c else math.nan
+        bhp = max(x["max_injector_bhp"] for x in c.values()) if c else math.nan
+        if "refinement" in p:
+            grid_c = max(p["refinement"][n]["grid"]["contraction"] for n in BANDED)
+            ts_c = max(p["refinement"][n]["ts"]["contraction"] for n in BANDED)
+        else:
+            grid_c = ts_c = math.nan
+        why = list(row["reasons"])
+        why += [f"`{n}`: {w}" for n, (_, w) in row["refinement"].items()]
+        for (s, a, b), per in changes.items():
+            if s == row["solver"] and row["kvkh"] in (a, b):
+                why += [f"{a}→{b} `{n}`: {ch['verdict']} ({ch['reason']})"
+                        for n, ch in per.items() if ch["verdict"] != "supported"]
+        lines.append(f"| {row['kvkh']} | {LABEL[row['solver']]} | **{row['verdict']}** | {horizon} | "
+                     f"{sub} | {closure:.1e} | {alloc:.1e} | {bhp:.2f} bar | {grid_c:.2f} | {ts_c:.2f} | "
+                     f"{'<br>'.join(why) if why else '—'} |")
+    lines.append("")
+    # Flow's own refinement.
+    lines.append("Flow's own refinement (the reference): worst contraction over the banded observables.\n")
+    lines.append("| kv/kh | Grid, worst | Timestep, worst | Sequences failing the 0.8 rule | "
+                 "Time steps r1·L0 / r4·L2 |")
+    lines.append("| ---: | ---: | ---: | --- | ---: |")
+    for kv in kvs:
+        p = points[("flow", kv)]
+        if "refinement" not in p:
+            lines.append(f"| {kv} | — | — | incomplete | — |")
+            continue
+        failing = [f"`{n}` {axis}" for n in BANDED for axis in ("grid", "ts")
+                   if not p["refinement"][n][axis]["passes"]]
+        c = p["checks"]
+        lines.append(f"| {kv} | {max(p['refinement'][n]['grid']['contraction'] for n in BANDED):.2f} | "
+                     f"{max(p['refinement'][n]['ts']['contraction'] for n in BANDED):.2f} | "
+                     f"{', '.join(failing) or 'none'} | "
+                     f"{c[(1, 0)]['substeps']} / {c[(4, 2)]['substeps']} |")
+    lines.append("")
+    # Values at the finest level.
+    lines.append("Values at the finest level (r = 4, ts = 2), ± the numerical error (grid + timestep).\n")
+    shown = ("rf", "wct", "t_bt", "bhp_inj", "prod_L0", "prod_L4", "inj_L0", "inj_L4")
+    lines.append("| kv/kh | Solver | " + " | ".join(f"`{n}`" for n in shown) + " |")
+    lines.append("| ---: | --- |" + " ---: |" * len(shown))
+    for kv in kvs:
+        for s in ("flow", *SOLVERS):
+            p = points[(s, kv)]
+            if "values" not in p:
+                lines.append(f"| {kv} | {LABEL[s]} |" + " — |" * len(shown))
+                continue
+            cells = [f"{fmt(p['values'][n], n)} ± {p['errors'][n]:.1e}" for n in shown]
+            lines.append(f"| {kv} | {LABEL[s]} | " + " | ".join(cells) + " |")
+    lines.append("")
+    # Sensitivity table.
+    lines.append("Sensitivity: change between neighbouring kv/kh values at the finest level, "
+                 "ResSim's against Flow's. Band = max(10 % of Flow's change, 2 × combined error).\n")
+    lines.append("| Change | Solver | Observable | ResSim Δ | Flow Δ | Gap | Band | Verdict |")
+    lines.append("| --- | --- | --- | ---: | ---: | ---: | ---: | --- |")
+    for (s, a, b), per in changes.items():
+        for name, ch in per.items():
+            lines.append(f"| {a} → {b} | {LABEL[s]} | `{name}` | {ch['d_ours']:.4g} | "
+                         f"{ch['d_flow']:.4g} | {ch['gap']:.2g} | {ch['band']:.2g} | "
+                         f"{ch['verdict']}{' — ' + ch['reason'] if ch['reason'] else ''} |")
+    lines.append("")
+    # Same grid level: only the timestep error separates the two discrete solutions.
+    lines.append("Same grid level (diagnostic): ResSim's change against Flow's on each grid level, "
+                 "at ts = 2, with only the timestep errors in the band. Count of the "
+                 f"{len(BANDED)} banded observables within band, and the worst gap / band.\n")
+    lines.append("| Change | Solver | r = 1 | r = 2 | r = 4 |")
+    lines.append("| --- | --- | --- | --- | --- |")
+    fine_ts = LADDER["ts_levels"][-1]
+    for s in SOLVERS:
+        for a, b in zip(kvs, kvs[1:]):
+            cells = []
+            for r in LADDER["grid_levels"]:
+                quads = [points[(who, kv)] for who in (s, "flow") for kv in (a, b)]
+                if any("obs" not in q for q in quads):
+                    cells.append("—")
+                    continue
+                within, worst_ratio, worst_name = 0, 0.0, ""
+                for name in BANDED:
+                    vals, errs = [], []
+                    for q in quads:
+                        series = [q["obs"][(r, ts)][name] for ts in LADDER["ts_levels"]]
+                        vals.append(series[-1])
+                        errs.append(error_of(series)[0])
+                    d_ours, d_flow = vals[1] - vals[0], vals[3] - vals[2]
+                    band = max(BANDS["relative_of_flow_change"] * abs(d_flow),
+                               BANDS["numerical_error_multiple"] * sum(errs))
+                    ratio = abs(d_ours - d_flow) / band if band > 0 else math.inf
+                    within += ratio <= 1.0
+                    if ratio > worst_ratio:
+                        worst_ratio, worst_name = ratio, name
+                cells.append(f"{within}/{len(BANDED)}, worst `{worst_name}` {worst_ratio:.2f}")
+            lines.append(f"| {a} → {b} | {LABEL[s]} | " + " | ".join(cells) + " |")
+    lines.append("")
+    # Base grid (what the browser runs).
+    lines.append("Base grid, base timestep (r = 1, ts = 0; what the browser runs): values against Flow's "
+                 "at the same level.\n")
+    lines.append("| kv/kh | Solver | " + " | ".join(f"`{n}`" for n in shown) + " |")
+    lines.append("| ---: | --- |" + " ---: |" * len(shown))
+    for kv in kvs:
+        for s in ("flow", *SOLVERS):
+            p = points[(s, kv)]
+            if "obs" not in p:
+                continue
+            o = p["obs"][(1, 0)]
+            lines.append(f"| {kv} | {LABEL[s]} | " + " | ".join(fmt(o[n], n) for n in shown) + " |")
+    # Production worker, base grid.
+    worker_path = args.out / "worker.json"
+    if worker_path.exists():
+        worker = json.loads(worker_path.read_text())
+        lines.append("")
+        lines.append("Production worker (`run_worker.mjs`, shipped wasm through `sim.worker.ts`), "
+                     "base grid and timestep, against the native run of the same point.\n")
+        lines.append("| kv/kh | Solver | Achieved / requested | Terminal | Substeps (native) | "
+                     "Wall | Cumulative oil, water, injection: largest relative gap to native |")
+        lines.append("| ---: | --- | --- | --- | ---: | ---: | ---: |")
+        for run in worker["runs"]:
+            native = points[(run["solver"], run["kvkh"])]["runs"].get((1, 0))
+            if native is None:
+                gap, nsub = "—", "—"
+            else:
+                end = native["reports"][-1]
+                gap = max(abs(a - b) / abs(b) for a, b in zip(run["cumulative"], end["cum_well"]) if b)
+                gap, nsub = f"{gap:.1e}", end["substeps"]
+            terminal = ", ".join(t["type"] for t in run["terminal"])
+            warnings = f"; warnings: {'; '.join(run['solverWarnings'])}" if run["solverWarnings"] else ""
+            lines.append(f"| {run['kvkh']} | {LABEL[run['solver']]} | {run['achievedDays']:.6g} / "
+                         f"{run['requestedDays']:g} d | {terminal}{warnings} | {run['substeps']} ({nsub}) | "
+                         f"{run['wallMs'] / 1000:.1f} s | {gap} |")
+    text = "\n".join(lines) + "\n"
+    print(text)
+    if args.markdown:
+        args.markdown.write_text(text)
+    if args.json:
+        dump = {"revision": rev, "rows": rows,
+                "values": {f"{s}:{kv}": {"values": p.get("values"), "errors": p.get("errors")}
+                           for (s, kv), p in points.items()},
+                "changes": {f"{s}:{a}->{b}": per for (s, a, b), per in changes.items()}}
+        args.json.write_text(json.dumps(dump, indent=1, default=str) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
