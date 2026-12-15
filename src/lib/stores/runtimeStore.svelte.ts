@@ -679,6 +679,10 @@ class RuntimeStoreImpl {
             return;
         }
         if (message.type === 'stopped') {
+            // A warning from a step after the batch's last snapshot arrives here, not on a state.
+            if ('solverWarning' in message && message.solverWarning && !this.latestStepSolverWarning) {
+                this.convergenceHitCount += 1;
+            }
             this.workerRunning = false;
             this.stopPending = false;
             this.runCompleted = true;
