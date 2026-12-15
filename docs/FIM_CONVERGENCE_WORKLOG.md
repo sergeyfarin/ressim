@@ -1374,7 +1374,7 @@ in depth in April 2026, well before this session — `.archive/docs/FIM_LINEAR_S
 `.archive/docs/FIM_CHOP_WIDEN_EXPERIMENT.md`. Two directly relevant prior results:
 
 - **`FIM-DAMP-002` (REVERTED)**: removing the inflection chop entirely — full alignment with OPM, which has no
-  equivalent mechanism — was tried on a dedicated branch (`experiment/fim-no-inflection-chop`) and failed on
+  equivalent mechanism — was tried on a dedicated branch (now tag `archive/fim-no-inflection-chop`) and failed on
   *both* axes: substeps got worse (`27→162` on that era's case 3) and physics accuracy got worse (`FOPT
   3883→3019`, a genuine `-22%` loss vs. the converged fine-dt reference `3826`). The chop is doing real
   correctness work, not "OPM-inconsistent extra conservatism" — it compensates for ResSim's linear solver
@@ -1507,7 +1507,7 @@ iterations 1-4 (median 3). Wall-clock 36.9 s. A `--capillary false` rerun is bit
 (`oil=3893.94`, same trajectory), confirming the preset's effective Pc is nil here.
 
 **OPM Flow side** (Flow 2025.10, `/usr/bin/flow`, default options): adapted the tracked parity
-deck `origin/fim-opm-continuation-plan:opm/reference-decks/water-medium-step1/CASE.DATA` to the
+deck `archive/fim-opm-continuation-plan:opm/reference-decks/water-medium-step1/CASE.DATA` to the
 heavy case (`DIMENS 12 12 3`, 432 cells, producer moved to 12 12, `TSTEP 1.0`, array counts
 rescaled — pure `sed`, no physics edits). Verbatim result:
 
@@ -2979,7 +2979,7 @@ new registry rows needed beyond this record (kept as this checkpoint's own evide
 ### FIM-DIAG-003 checkpoint D3: OPM Flow differential trajectory (2026-07-12)
 
 Per `.archive/docs/FIM_DIAG_003_PLAN.md` D3, commit `c9d041e`. `/usr/bin/flow` (confirmed installed);
-`origin/fim-opm-continuation-plan` has the deck harness but is stale relative to current master
+branch `fim-opm-continuation-plan` (now tag `archive/fim-opm-continuation-plan`) has the deck harness but is stale relative to current master
 (pre-dates most of `.claude/skills/`, several docs) — did **not** merge that branch; instead
 recreated the specific deck adapted from its `water-medium-step1` template and tracked it fresh
 on this branch as `opm/reference-decks/water-heavy-step1/CASE.DATA` (`DIMENS 12 12 3`, perms
@@ -3759,7 +3759,7 @@ for this specific well-adjacent-stall scenario. Per standing "measure, don't gue
 mechanism" discipline, closing this needs an OPM ground-truth comparison (INFOITER differential
 trajectory, the established D3/Y0 method) at one of these well-adjacent stall states — not
 attempted this checkpoint, since no gas-rate-comparable OPM reference deck exists in this
-working tree (existing decks live on `origin/fim-opm-continuation-plan`, a different branch).
+working tree (existing decks lived on branch `fim-opm-continuation-plan`, now tag `archive/fim-opm-continuation-plan`).
 
 Verdict: DIAGNOSTIC. No code changed. Next step: obtain/author an OPM gas-rate reference deck
 and run the differential comparison before touching the `would_widen` `OpmAligned` exclusion.
@@ -3770,7 +3770,7 @@ Full writeup: `docs/FIM_OPM_PARITY_PLAN.md` §11. Closes Y1g's open question per
 instruction to pursue it.
 
 Found `opm/reference-decks/gas-rate-10x10x3/CASE.DATA` already exists on
-`origin/fim-opm-continuation-plan` (`cacdf767`), already validated to run. Extracted it via `git
+branch `fim-opm-continuation-plan` (`cacdf767`, now tag `archive/fim-opm-continuation-plan`), already validated to run. Extracted it via `git
 show` (no branch checkout, kept this tree clean) and ran real `flow 2026.04` with
 `--output-extra-convergence-info=steps,iterations`. Result: **6 report steps, 6 total substeps,
 zero cuts, Newton iterations `7/5/4/3/4/3`**, `MB_Oil`/`MB_Gas` decaying smoothly and
@@ -4484,7 +4484,8 @@ Scope: measurement infrastructure and source audit only; no FIM production behav
 
 Promoted the external gas-rate reference input into this branch as
 `opm/reference-decks/gas-rate-10x10x3/CASE.DATA`, sourced verbatim from
-`origin/fim-opm-continuation-plan@cacdf76701e33bccee6acc127845176be6080858`. Its checksum is
+commit `cacdf76701e33bccee6acc127845176be6080858` (tag `archive/fim-opm-continuation-plan`, formerly branch
+`fim-opm-continuation-plan`). Its checksum is
 `9b76cbb1190f368d51ecdbaa94cdb4abd091195cef1cc0fb140f0109f02056aa`.
 `manifest.json` records the ResSim command, input mapping, and Flow oracle; the new
 `scripts/opm-reference-fixture-check.mjs` checks both deck identity/mapped invariants and the

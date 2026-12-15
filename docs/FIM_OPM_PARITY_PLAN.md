@@ -959,7 +959,7 @@ INFOITER differential trajectory, the established D3/Y0 method) before touching 
 `would_widen` gate's `OpmAligned` exclusion or anything else here — this session did not attempt
 that; it requires a gas-rate-comparable OPM reference deck, which does not currently exist in
 this working tree (the existing reference decks referenced by the `opm-reference-pipeline` skill
-live on a different branch, `origin/fim-opm-continuation-plan`).
+live on a different branch, `fim-opm-continuation-plan`, now tag `archive/fim-opm-continuation-plan`).
 
 **Verdict**: DIAGNOSTIC, not yet registered as its own experiment row (no code touched this
 checkpoint). Next concrete step, not started: obtain or author an OPM gas-rate/injector
@@ -971,7 +971,8 @@ given the underlying physics/discretization).
 
 ## 11. Y1h: OPM ground truth obtained — the design comment's premise is refuted (2026-07-12)
 
-Closes §10.5's open question. `origin/fim-opm-continuation-plan` (commit `cacdf767`) already has
+Closes §10.5's open question. Branch `fim-opm-continuation-plan` (commit `cacdf767`, now tag
+`archive/fim-opm-continuation-plan`) already has
 `opm/reference-decks/gas-rate-10x10x3/CASE.DATA` — RESV-controlled injector (rate `500`,
 `GAS`)/producer (rate `200`, `OIL`), `10x10x3`, `6×0.25`-day steps, `flow 2026.04` validated to
 run. Extracted the deck via `git show` into a scratch dir (did not check out the branch, to
@@ -981,7 +982,7 @@ for `CASE.INFOITER`/`CASE.INFOSTEP`, which the harness doesn't add by default).
 
 **Exact replay**:
 ```
-git show origin/fim-opm-continuation-plan@cacdf76701e33bccee6acc127845176be6080858:opm/reference-decks/gas-rate-10x10x3/CASE.DATA > CASE.DATA
+git show cacdf76701e33bccee6acc127845176be6080858:opm/reference-decks/gas-rate-10x10x3/CASE.DATA > CASE.DATA
 flow CASE.DATA --output-extra-convergence-info=steps,iterations --solver-verbosity=3 --time-step-verbosity=3
 node scripts/fim-wasm-diagnostic.mjs --preset gas-rate --grid 10x10x3 --dt 0.25 --steps 6 --opm-aligned --diagnostic summary --no-json
 ```
