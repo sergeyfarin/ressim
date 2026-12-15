@@ -67,10 +67,15 @@ impl CompositionalSimulator {
 
     /// Attempt one step. A failure is **returned**, not thrown: a flash that cannot resolve is
     /// something the UI has to show rather than an exception to swallow.
+    ///
+    /// `None` fields cross as `null`, which is what the TypeScript contract declares
+    /// (`accepted_dt_days: number | null`). The default serializer writes `undefined`, and a
+    /// session testing `=== null` then retried a rejected step forever (#215).
     #[wasm_bindgen(js_name = step)]
     pub fn step(&mut self, dt_days: f64) -> JsValue {
         let outcome = self.case.step(dt_days);
-        serde_wasm_bindgen::to_value(&outcome)
+        outcome
+            .serialize(&serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true))
             .unwrap_or_else(|e| JsValue::from_str(&format!("step outcome: {e}")))
     }
 
