@@ -178,9 +178,10 @@ pub struct ReservoirSimulator {
     pub(crate) fim_test_forced_rejections_remaining: usize,
     /// Test-only record of every accepted FIM substep's cell state as written back to the
     /// simulator, `[pressure, S_w, S_o, S_g]`, so a test can check per-cell changes the
-    /// field-average history hides (#219).
+    /// field-average history hides (#219). `None`, recording nothing, unless a test sets it to
+    /// `Some(Vec::new())`: every test run of FIM would otherwise keep a full-grid copy per substep.
     #[cfg(test)]
-    pub(crate) fim_test_accepted_cell_states: Vec<[Vec<f64>; 4]>,
+    pub(crate) fim_test_accepted_cell_states: Option<Vec<[Vec<f64>; 4]>>,
     /// WATER-003 native-only replay of OPM's endpoint-extended saturation-function contract.
     /// At an exact Corey endpoint the property value is unchanged, but its AD derivative is
     /// frozen, matching both OPM's tabulated law and ResSim's scalar derivative API. Default

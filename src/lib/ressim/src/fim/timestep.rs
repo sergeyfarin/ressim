@@ -1648,12 +1648,14 @@ impl ReservoirSimulator {
                     let gas_before = self.total_gas_inventory_sc();
                     report.accepted_state.write_back_to_simulator(self);
                     #[cfg(test)]
-                    self.fim_test_accepted_cell_states.push([
-                        self.pressure.clone(),
-                        self.sat_water.clone(),
-                        self.sat_oil.clone(),
-                        self.sat_gas.clone(),
-                    ]);
+                    if let Some(states) = self.fim_test_accepted_cell_states.as_mut() {
+                        states.push([
+                            self.pressure.clone(),
+                            self.sat_water.clone(),
+                            self.sat_oil.clone(),
+                            self.sat_gas.clone(),
+                        ]);
+                    }
                     if let Some(context) = flow_resv_context {
                         match context.refreshed_after_accepted_step(self, &report.accepted_state) {
                             Ok(refreshed) => flow_resv_context = Some(refreshed),

@@ -90,10 +90,20 @@ fn step_limit_retries(sim: &ReservoirSimulator) -> u32 {
 
 /// The largest change of each phase saturation, `[S_w, S_o, S_g]`, in any cell over any accepted
 /// substep since `start`, read from the cell states the simulator was given after each one.
+/// Turn on the test-only record of each accepted substep's cell state.
+fn record_accepted_cell_states(sim: &mut ReservoirSimulator) {
+    sim.fim_test_accepted_cell_states = Some(Vec::new());
+}
+
 fn worst_cell_saturation_changes(sim: &ReservoirSimulator, start: [Vec<f64>; 3]) -> [f64; 3] {
+    let states = sim
+        .fim_test_accepted_cell_states
+        .as_ref()
+        .expect("call record_accepted_cell_states before stepping");
+    assert!(!states.is_empty(), "no accepted FIM substep was recorded");
     let mut previous = start;
     let mut worst = [0.0_f64; 3];
-    for state in &sim.fim_test_accepted_cell_states {
+    for state in states {
         for phase in 0..3 {
             for (new, old) in state[phase + 1].iter().zip(&previous[phase]) {
                 worst[phase] = worst[phase].max((new - old).abs());
@@ -145,6 +155,7 @@ fn fim_step_limits_pressure_cap_binds_from_the_first_accepted_step() {
 #[test]
 fn fim_step_limits_saturation_cap_binds_on_every_accepted_step() {
     let mut sim = injector_producer_pair((0.01, 2_000.0, 5.0));
+    record_accepted_cell_states(&mut sim);
     let start = saturations(&sim);
     sim.step(0.25);
 
@@ -334,6 +345,7 @@ fn fim_step_limits_saturation_cap_counts_the_oil_change() {
     // Codex, PR #224: with the cap at 0.02 a step moved S_w +0.0033 and S_g +0.0174, each inside
     // it, while S_o fell 0.0207.
     let mut sim = bubble_point_depletion_cell((0.02, 2_000.0, 5.0));
+    record_accepted_cell_states(&mut sim);
     let start = saturations(&sim);
     for _ in 0..4 {
         sim.step(10.0);
