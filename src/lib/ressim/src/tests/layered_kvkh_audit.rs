@@ -40,6 +40,8 @@ const WELL_DATUM_M: f64 = 2.0;
 /// The initial pressure holds at the top of the section; every cell below is in hydrostatic
 /// equilibrium with the oil column.
 const HYDROSTATIC_DATUM_M: f64 = 0.0;
+/// `tools/layered_kvkh_audit/ladder.json`'s `injector_rate_rm3_day`, for the scorecard cases.
+const SCORECARD_RATE_RM3_DAY: f64 = 100.0;
 /// Same constant as `well_control.rs`: mD * m -> (m3/day) * cP / bar.
 const DARCY_METRIC_FACTOR: f64 = 8.526_988_8e-3;
 
@@ -118,6 +120,17 @@ fn study_case(point: Point, rate: Option<f64>, fim: bool) -> Waterflood {
         fim,
         ..base
     }
+}
+
+/// The study's base grid and timestep on FIM, as the cross-solver scorecard runs it
+/// (`opm_small_direct`'s `layered-kvkh-*` cases; the driver there picks the solver).
+pub(super) fn scorecard_case(kvkh: f64) -> Waterflood {
+    let point = Point {
+        kvkh,
+        refine: 1,
+        ts_level: 0,
+    };
+    study_case(point, Some(SCORECARD_RATE_RM3_DAY), true)
 }
 
 fn completions(sim: &ReservoirSimulator, injector: bool) -> Vec<usize> {

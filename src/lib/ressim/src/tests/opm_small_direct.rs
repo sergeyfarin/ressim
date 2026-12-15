@@ -40,7 +40,7 @@ pub(super) struct Case {
     pub(super) report_dt_days: f64,
 }
 
-const CASES: [Case; 25] = [
+const CASES: [Case; 27] = [
     Case {
         key: "ow-1d-96",
         note: "wf_bl1d geometry: 96x1x1 waterflood, BHP injector/producer, M~2",
@@ -171,6 +171,21 @@ const CASES: [Case; 25] = [
         report_steps: 134,
         report_dt_days: 0.5,
     },
+    // #217: the layered-waterflood study's base grid at the kv/kh pair whose recovery change
+    // the audit finds supported on both solvers (docs/BLACK_OIL_VALIDATION.md, #217). Gravity
+    // on, hydrostatic initial state, fully perforated BHP producer, injector on 100 rm3/day.
+    Case {
+        key: "layered-kvkh-0.1",
+        note: "#217 study base grid: sweep_vertical section with gravity, kv/kh 0.1, rate injector",
+        report_steps: 300,
+        report_dt_days: 0.5,
+    },
+    Case {
+        key: "layered-kvkh-1",
+        note: "#217 study base grid: sweep_vertical section with gravity, kv/kh 1, rate injector",
+        report_steps: 300,
+        report_dt_days: 0.5,
+    },
     // The wasm diagnostic's tracked presets. Their decks used to be hand-mapped; these cases
     // build the same simulators, and the same deck writer that serves the rest of the matrix
     // writes them. `water-heavy-step1` is the FIM-DIAG-003 heavy control.
@@ -290,6 +305,8 @@ fn build(key: &str) -> ReservoirSimulator {
             injector_rate: Some(100.0),
             ..Waterflood::default()
         }),
+        "layered-kvkh-0.1" => catalog_waterflood(&super::layered_kvkh_audit::scorecard_case(0.1)),
+        "layered-kvkh-1" => catalog_waterflood(&super::layered_kvkh_audit::scorecard_case(1.0)),
         "water-heavy-step1" => water_pressure_case(12, 12, 3),
         "water-pressure-20x20x3" => water_pressure_case(20, 20, 3),
         "water-pressure-22x22x1" => water_pressure_case(22, 22, 1),
@@ -874,8 +891,16 @@ pub(super) struct DeckExtras {
     pub(super) summary: String,
 }
 
+/// Cases whose fully perforated wells are written under gravity: the #217 study's, which
+/// measures the wellbore-density difference that makes this opt-in.
+const MULTI_COMPLETION_GRAVITY_CASES: [&str; 2] = ["layered-kvkh-0.1", "layered-kvkh-1"];
+
 fn deck(case: &Case, sim: &ReservoirSimulator) -> String {
-    deck_with(case, sim, &DeckExtras::default())
+    let extras = DeckExtras {
+        multi_completion_gravity: MULTI_COMPLETION_GRAVITY_CASES.contains(&case.key),
+        ..DeckExtras::default()
+    };
+    deck_with(case, sim, &extras)
 }
 
 pub(super) fn deck_with(case: &Case, sim: &ReservoirSimulator, extras: &DeckExtras) -> String {
