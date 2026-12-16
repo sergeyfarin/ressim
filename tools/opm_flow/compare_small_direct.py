@@ -41,7 +41,8 @@ A committed scorecard turns both families into one ratchet:
 
 `--check` fails when an accuracy or work metric regresses past its band (see `BANDS`), when a run
 the scorecard covers is missing, or when a run raised a solver warning the scorecard did not
-record. It reports improvements past the same band, so a better baseline is written deliberately
+record, or when a pair of cases in `SENSITIVITY_CHECKS` changes by a different amount than Flow's
+pair (#217). It reports improvements past the same band, so a better baseline is written deliberately
 rather than left unrecorded. `--write-scorecard` merges the cases measured by this invocation into
 the file, so the black-oil and compositional gates can each update their own family; pass
 `--prune-scorecard` to replace the file instead. `scripts/validate-cross-solver.sh` and
@@ -83,6 +84,25 @@ LABELS = {"sparse": "FIM sparse", "dense": "FIM dense", "impes": "IMPES", "comp"
 # Pairs of ResSim runs compared cell by cell. `invariant` pairs must stay at their scorecard
 # agreement; the others show a physical gap and are reported, not gated.
 PAIRS = (("sparse", "dense", True), ("sparse", "impes", False))
+# Sensitivity checks across a pair of cases (#217): each ResSim run's change from `low` to `high`
+# in a cumulative at a fixed day, against Flow's change on the same two decks. The scorecard grades
+# each case's final cumulatives on its own, so it cannot see a sensitivity that moves while both
+# end points hold. Same sign as Flow's change, and within `relative_band` of it: #217's proposed
+# 10 % (`tools/layered_kvkh_audit/ladder.json`), which the base grid meets with room
+# (docs/BLACK_OIL_VALIDATION.md, #217). Both decks start from the same inventory, so the change in
+# oil produced is the change in recovery times the oil in place.
+SENSITIVITY_CHECKS = (
+    {
+        "name": "#217 kv/kh 0.1 -> 1: oil produced by 120 d",
+        "low": "layered-kvkh-0.1",
+        "high": "layered-kvkh-1",
+        "vector": "FOPT",
+        "day": 120.0,
+        "relative_band": 0.10,
+    },
+)
+# The column of each cumulative's rate in a ResSim record's `history` rows.
+HISTORY_COLUMN = {"FOPT": 1, "FWPT": 2, "FGPT": 3}
 CUM_KEYS = ("FOPT", "FWPT", "FWIT", "FGPT", "FGIT")
 # Fields a case's reference can carry, in table order.
 FIELD_KEYS = ("p", "sw", "sg", "z")
@@ -295,6 +315,63 @@ def ressim_cumulatives(run: dict) -> dict:
         # The history's injection column is whatever the case injects, at surface conditions.
         ("FGIT" if run.get("injected") == "gas" else "FWIT"): float(np.sum(hist[:, 4] * dt)),
     }
+
+
+def flow_cumulative_at(out: Path, vector: str, day: float) -> float | None:
+    """Flow's summary cumulative at the report that falls on `day`, or None without one."""
+    from opm.io.ecl import ESmry
+
+    smry = ESmry(str(out / "CASE.SMSPEC"))
+    times = np.asarray(smry["TIME", True], dtype=float)
+    hits = np.flatnonzero(np.abs(times - day) <= 1e-6)
+    return float(np.asarray(smry[vector, True], dtype=float)[hits[0]]) if len(hits) else None
+
+
+def ressim_cumulative_at(run: dict, vector: str, day: float) -> float | None:
+    """A ResSim run's cumulative over the substeps ending by `day`; None unless one ends on it."""
+    column = HISTORY_COLUMN[vector]
+    total, previous = 0.0, 0.0
+    for row in run["history"]:
+        if row[0] > day + 1e-9:
+            break
+        total += row[column] * (row[0] - previous)
+        previous = row[0]
+    return total if abs(previous - day) <= 1e-9 else None
+
+
+def sensitivity_checks(report: dict) -> tuple[list[str], list[str]]:
+    """Judge every `SENSITIVITY_CHECKS` pair both of whose cases this run compared.
+
+    Returns (lines, failures). A run missing from one case, or a cumulative with no report on the
+    day, is a failure: a check that cannot be measured does not pass.
+    """
+    lines, failures = [], []
+    for spec in SENSITIVITY_CHECKS:
+        low, high = report.get(spec["low"]), report.get(spec["high"])
+        if low is None or high is None:
+            continue
+        where = f"{spec['name']} ({spec['low']} -> {spec['high']})"
+        key = f"{spec['vector']}@{spec['day']:g}"
+        flow_low, flow_high = low["at_day"]["flow"].get(key), high["at_day"]["flow"].get(key)
+        if flow_low is None or flow_high is None:
+            failures.append(f"{where}: Flow has no report at {spec['day']:g} d")
+            continue
+        d_flow = flow_high - flow_low
+        band = spec["relative_band"] * abs(d_flow)
+        for run_id in sorted(set(low["runs"]) | set(high["runs"])):
+            a = low["at_day"]["runs"].get(run_id, {}).get(key)
+            b = high["at_day"]["runs"].get(run_id, {}).get(key)
+            if a is None or b is None:
+                failures.append(f"{where} {run_id}: not measured on both cases at {spec['day']:g} d")
+                continue
+            d_ours = b - a
+            gap = abs(d_ours - d_flow)
+            text = (f"{where} {run_id}: change {d_ours:+.6g} against Flow's {d_flow:+.6g}, "
+                    f"gap {gap:.4g}, band {band:.4g}")
+            lines.append(text)
+            if d_ours * d_flow <= 0 or not gap <= band:
+                failures.append(text)
+    return lines, failures
 
 
 def ressim_convergence(run: dict) -> dict:
@@ -927,6 +1004,13 @@ def compare_case(case: str, args: argparse.Namespace) -> dict:
         "runs": {},
     }
     fields_by_run = {}
+    # Cumulatives at the fixed days a sensitivity check reads this case at.
+    days = [(spec["vector"], spec["day"]) for spec in SENSITIVITY_CHECKS
+            if case in (spec["low"], spec["high"])]
+    entry["at_day"] = {
+        "flow": {f"{v}@{d:g}": flow_cumulative_at(out, v, d) for v, d in days},
+        "runs": {},
+    }
     for run_id in discover_runs(args.ressim_dir, case):
         run = json.loads((args.ressim_dir / f"{case}.{run_id}.json").read_text())
         fields = checked_fields(
@@ -943,6 +1027,9 @@ def compare_case(case: str, args: argparse.Namespace) -> dict:
                         f"Flow {fb[key].shape}"
                     )
         fields_by_run[run_id] = fields
+        entry["at_day"]["runs"][run_id] = {
+            f"{v}@{d:g}": ressim_cumulative_at(run, v, d) for v, d in days
+        }
         cum = ressim_cumulatives(run)
         largest = max(abs(x) for x in flow["cum"].values())
         entry["runs"][run_id] = {
@@ -1546,8 +1633,17 @@ def main() -> int:
             return 1
         print("\nInventory check: OK")
 
+    sensitivity_lines, sensitivity_failures = sensitivity_checks(report)
+    if sensitivity_lines or sensitivity_failures:
+        print("\nsensitivity checks (SENSITIVITY_CHECKS):")
+        for line in sensitivity_lines:
+            print(f"  {line}")
+        for failure in sensitivity_failures:
+            print(f"  OUTSIDE BAND: {failure}")
+        print(f"sensitivity check: {'FAILED' if sensitivity_failures else 'OK'}")
+
     diagnostic = cases[0] if len(cases) == 1 and cases[0] in diagnostics else None
-    acceptance_failed = False
+    acceptance_failed = bool(sensitivity_failures)
     if diagnostic:
         acceptance = diagnostics[diagnostic].get("acceptance")
         if acceptance:
@@ -1557,12 +1653,13 @@ def main() -> int:
                 print(f"  {line}")
             for failure in failures:
                 print(f"  OUTSIDE BAND: {failure}")
-            acceptance_failed = bool(failures)
+            acceptance_failed = acceptance_failed or bool(failures)
             if failures:
                 print(f"acceptance check: FAILED ({len(failures)} outside band)")
             else:
                 print("acceptance check: OK")
-    # A baseline is never recorded outside the acceptance bands; a check still reports the ratchet.
+    # A baseline is never recorded outside the acceptance or sensitivity bands; a check still
+    # reports the ratchet.
     if acceptance_failed and not args.check:
         return 1
 

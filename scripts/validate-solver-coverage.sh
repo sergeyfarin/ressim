@@ -119,6 +119,8 @@ run_shared() {
     run_test tests::three_phase::
     run_test tests::well_controls::
     run_test tests::geometry_api::
+    # #217: the layered kv/kh study's case builder (its drivers are #[ignore]d; ~0.1 s).
+    run_test tests::layered_kvkh_audit::
 }
 
 run_fim() {
