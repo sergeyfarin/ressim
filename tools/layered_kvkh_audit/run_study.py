@@ -111,11 +111,14 @@ def flow_version() -> str:
     return result.stdout.strip()
 
 
-def run_flow(deck: Path, out: Path, max_dt: float | None, version: str) -> str:
+def run_flow(deck: Path, out: Path, max_dt: float | None, version: str) -> tuple[bool, str]:
+    """Run Flow on one deck unless an identical finished run is cached; (succeeded, log line)."""
     stamp = f"{hashlib.sha256(deck.read_bytes()).hexdigest()}\n{version}\nmax_dt={max_dt}\n"
     if (out / "CASE.INFOSTEP").exists() and (out / "deck.sha").exists() \
             and (out / "deck.sha").read_text() == stamp:
-        return f"{out.name}: cached"
+        return True, f"{out.name}: cached"
+    # The converted record of an earlier run must not outlive the run it came from.
+    (out.parent.parent / "flow-records" / f"{out.name}.flow.json").unlink(missing_ok=True)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -129,10 +132,10 @@ def run_flow(deck: Path, out: Path, max_dt: float | None, version: str) -> str:
     wall = time.perf_counter() - started
     (out / "flow.log").write_text(result.stdout + result.stderr)
     if result.returncode != 0:
-        return f"{out.name}: FAILED exit {result.returncode}"
+        return False, f"{out.name}: FAILED exit {result.returncode}"
     (out / "deck.sha").write_text(stamp)
     (out / "wall_s").write_text(f"{wall:.3f}\n")
-    return f"{out.name}: {wall:.1f} s"
+    return True, f"{out.name}: {wall:.1f} s"
 
 
 def flow_stage(out: Path, args) -> None:
@@ -149,14 +152,19 @@ def flow_stage(out: Path, args) -> None:
             jobs.append((deck, out / "flow" / f"{key(kvkh, refine)}-equil", None))
     # Largest first, so the long runs do not start last.
     jobs.sort(key=lambda job: -job[0].stat().st_size)
+    failed = []
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        for line in pool.map(lambda job: run_flow(*job, version), jobs):
+        for ok, line in pool.map(lambda job: run_flow(*job, version), jobs):
             print(f"  {line}", flush=True)
+            if not ok:
+                failed.append(line)
     converted = subprocess.run(
-        [sys.executable, str(HERE / "flow_record.py"), "--out", str(out)], check=True,
+        [sys.executable, str(HERE / "flow_record.py"), "--out", str(out)],
         capture_output=True, text=True,
     )
     print(converted.stdout.rstrip())
+    if failed or converted.returncode != 0:
+        raise SystemExit(f"flow stage failed: {'; '.join(failed) or converted.stderr.strip()}")
 
 
 def ressim_stage(out: Path, args) -> None:

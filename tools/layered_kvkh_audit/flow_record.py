@@ -12,6 +12,12 @@ as the ResSim records' `inst_*` fields. Flow writes no inventory at time zero, s
 measured from its first time step: `FOIP + FOPT` and `FWIP - FWIT + FWPT` there against every
 report.
 
+Each record carries the provenance `run_study.py` stamped beside the run (`deck.sha`: the deck's
+SHA-256, `flow --version` and the maximum time step), and `judge.py` refuses a record whose
+provenance does not match the deck and ladder it is judged against. A run directory without that
+stamp is a failed or unfinished run: its record is deleted, never left from an earlier run, and
+the script exits 1.
+
     python3 tools/layered_kvkh_audit/flow_record.py --out /tmp/kvkh
 """
 from __future__ import annotations
@@ -107,10 +113,18 @@ def convert(run: Path) -> dict:
         "producer_layer": [k // refine for k in layers_prod],
         "ctfac_inj": [float(c[0]) for c in cols["CTFAC/INJ"]],
         "ctfac_prod": [float(c[0]) for c in cols["CTFAC/PROD"]],
+        "provenance": provenance(run),
         # Measured from the first time step, not from time zero (see the module docstring).
         "closure_baseline_sc": [float(water0), float(oil0)],
         "reports": reports,
     }
+
+
+def provenance(run: Path) -> dict:
+    """The stamp `run_study.py` writes after a successful Flow run: deck hash, version, max_dt."""
+    deck_sha, version, max_dt = (run / "deck.sha").read_text().split("\n")[:3]
+    return {"deck_sha256": deck_sha, "flow_version": version,
+            "max_dt_days": None if max_dt == "max_dt=None" else float(max_dt.split("=", 1)[1])}
 
 
 def main() -> int:
@@ -119,13 +133,23 @@ def main() -> int:
     args = parser.parse_args()
     records = args.out / "flow-records"
     records.mkdir(parents=True, exist_ok=True)
-    count = 0
+    count, failed = 0, []
     for run in sorted((args.out / "flow").iterdir()):
-        if not KEY.match(run.name) or not (run / "deck.sha").exists():
+        if not KEY.match(run.name):
             continue
-        (records / f"{run.name}.flow.json").write_text(json.dumps(convert(run)) + "\n")
+        record = records / f"{run.name}.flow.json"
+        if not (run / "deck.sha").exists():
+            # Failed or unfinished: an earlier run's record must not stand in for it.
+            record.unlink(missing_ok=True)
+            failed.append(run.name)
+            continue
+        record.write_text(json.dumps(convert(run)) + "\n")
         count += 1
     print(f"flow_record: {count} Flow run(s) converted into {records}")
+    if failed:
+        print(f"flow_record: {len(failed)} run(s) without a successful stamp, records removed: "
+              f"{', '.join(failed)}")
+        return 1
     return 0
 
 
