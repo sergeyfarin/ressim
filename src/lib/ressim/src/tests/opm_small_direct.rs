@@ -172,7 +172,8 @@ const CASES: [Case; 27] = [
         report_dt_days: 0.5,
     },
     // #217: the layered-waterflood study's base grid at the kv/kh pair whose recovery change
-    // the audit finds supported on both solvers (docs/BLACK_OIL_VALIDATION.md, #217). Gravity
+    // both solvers resolve and match Flow on at that grid (docs/BLACK_OIL_VALIDATION.md, #217);
+    // `compare_small_direct.py`'s SENSITIVITY_CHECKS gates the change across the pair. Gravity
     // on, hydrostatic initial state, fully perforated BHP producer, injector on 100 rm3/day.
     Case {
         key: "layered-kvkh-0.1",

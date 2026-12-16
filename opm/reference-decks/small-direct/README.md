@@ -35,7 +35,7 @@ discovers both roots.
 | `sweep-areal` | 21×21×1 | ~1,330 | `sweep_areal` base case: quarter five-spot, both wells on BHP |
 | `sweep-combined` | 21×21×5 | ~6,620 | `sweep_combined` base case: five-spot over five sealed layers (k_v = 0.001 mD), M = 1 |
 | `layered-kvkh-0.1` | 48×1×5 | ~730 | #217 study base grid: the `sweep_vertical` section with gravity on, a hydrostatic start, a fully perforated 100 bar producer and the injector on 100 rm³/day; kv/kh 0.1. Wells written with completions in every layer under gravity (`MULTI_COMPLETION_GRAVITY_CASES`) |
-| `layered-kvkh-1` | 48×1×5 | ~730 | the same at kv/kh 1. The pair whose recovery change #217 finds supported on IMPES, FIM and Flow (`docs/BLACK_OIL_VALIDATION.md`) |
+| `layered-kvkh-1` | 48×1×5 | ~730 | the same at kv/kh 1. On this grid both solvers resolve the recovery change from kv/kh 0.1 and match Flow's (#217, `docs/BLACK_OIL_VALIDATION.md`); `compare_small_direct.py`'s `SENSITIVITY_CHECKS` gates the day-120 oil change across the pair |
 
 The SPE1 pair and the sweep cases are past the forced-direct threshold. They are here for the
 one-definition deck writer, which settled #55: their hand-written Flow decks disagreed with
