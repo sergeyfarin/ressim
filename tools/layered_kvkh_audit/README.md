@@ -8,7 +8,9 @@ timestep levels each. Results and verdicts:
 
 | File | What it does |
 | --- | --- |
-| `ladder.json` | The ladder, the injection rate and fixed time with how each was fixed before the sweep, and the proposed bands. |
+| `ladder.json` | #217's ladder (every cell split r × r, which moves the end-column wells), the injection rate and fixed time with how each was fixed before the sweep, and the proposed bands. |
+| `ladder-z.json` | The same study on a layers-only ladder, 48 × 1 × 5, 10, 20, which keeps dx and the wells in place (#235 decision 4). Runs keyed `-z<r>`. |
+| `study_ladder.py` | Reads the ladder `KVKH_LADDER` names (default `ladder.json`) and the run keys, for every tool here and the referee. |
 | `run_study.py` | Writes the decks from the engine's own simulator (`tests::layered_kvkh_audit`), runs Flow on them, runs ResSim's IMPES and FIM natively, and writes ResSim's grid and well inputs for the prerequisite check. |
 | `flow_record.py` | Converts each Flow run into the ResSim record shape (single-precision summary). |
 | `prereq.py` | Depths, x and z transmissibilities, connection factors and the hydrostatic initial state against what Flow builds from the same deck (its INIT, `CTFAC`, and its own `EQUIL`). |
@@ -30,5 +32,8 @@ bash scripts/build-wasm.sh && node tools/layered_kvkh_audit/run_worker.mjs /tmp/
 The wellbore-density bracket (the producer's density fixed at pure oil and at pure water, to
 bound the effect of ResSim's one-density wellbore against Flow's per-segment densities) is the
 ResSim driver with `KVKH_PRODUCER_DENSITY`; the command is in the validation document.
+
+For the layers-only ladder, set `KVKH_LADDER=$PWD/tools/layered_kvkh_audit/ladder-z.json` on every
+command and give it its own `--out` (about 6 minutes on 6 cores).
 
 Run records are not committed; the commands above regenerate them.
