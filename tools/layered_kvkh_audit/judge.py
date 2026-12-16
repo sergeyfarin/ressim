@@ -6,12 +6,15 @@ and applies #217's proposed bands (`ladder.json` -> `bands`, status `proposed` u
 approves them):
 
 * **Value and its numerical error.** Every observable is taken at the finest grid and timestep
-  level (r = 4, ts = 2). Its numerical error is the grid error plus the timestep error: each is
-  `|fine - Richardson extrapolation|` from `grid_refinement_referee.richardson` on the three grid
-  levels at ts = 2 and on the three timestep levels at r = 4 (ratio 2 in both). A sequence that
+  level (r = 4, ts = 2 on #217's ladder). Its numerical error is the grid error plus the timestep
+  error: each is `|fine - Richardson extrapolation|` from `grid_refinement_referee.richardson` on
+  the three refinement grid levels at the finest timestep and on the three timestep levels at the
+  finest grid (ratio 2 in both). The refinement grid levels are the ladder's
+  `refinement_grid_levels` when it has more than three levels (the finest three), otherwise its
+  `grid_levels`; the coarser levels still enter the same-grid and base-grid tables. A sequence that
   does not contract (the referee's 0.8 rule) has no error estimate: *not estimable*.
 * **Sensitivity.** A change between neighbouring kv/kh values is judged as its own sequence: the
-  signed change on each grid level (at ts = 2) and on each timestep level (at r = 4). Its error is
+  signed change on each refinement grid level and on each timestep level at the finest grid. Its error is
   the grid plus the timestep Richardson error of those two sequences. If any of the four sequences
   (ResSim's and Flow's, grid and timestep) fails the referee's rule, the change is *not
   estimable* and *inconclusive*, as in #216's judge: only a contracting sequence has an estimate.
@@ -21,7 +24,7 @@ approves them):
 * **Refinement.** A ResSim observable whose grid or timestep sequence fails the 0.8 rule is
   *contradicted (refinement)* when Flow's sequence for it passes, and *inconclusive* when Flow's
   fails too (the reference has not converged there either).
-* **Run checks**, every run of the row (3 grids x 3 timesteps): it reaches the 150 d horizon; the
+* **Run checks**, every run of the row (every grid level x 3 timesteps): it reaches the 150 d horizon; the
   completions sum to the well total within 1e-9 relative at every substep; water and oil close
   against cumulative injection and production within 1e-6 of pore volume at every report; and the
   injector stays on rate (its BHP below the 500 bar limit). Any failure is *contradicted*.
@@ -56,6 +59,13 @@ from grid_refinement_referee import CONTRACTION_LIMIT, richardson  # noqa: E402
 from observables import BANDED, UNITS, checks, observables  # noqa: E402
 
 from study_ladder import LADDER, LADDER_PATH, key  # noqa: E402
+
+# The grid levels the grid axis refines over (the finest three when the ladder has a fourth);
+# every level in `grid_levels` is run and enters the same-grid and base-grid tables.
+REFINE_GRIDS = LADDER.get("refinement_grid_levels", LADDER["grid_levels"])
+if len(REFINE_GRIDS) != 3 or not set(REFINE_GRIDS) <= set(LADDER["grid_levels"]):
+    raise SystemExit(f"{LADDER_PATH}: refinement_grid_levels must be three of grid_levels")
+FINE_R, BASE_R = REFINE_GRIDS[-1], LADDER["grid_levels"][0]
 BANDS = LADDER["bands"]
 SOLVERS = ("fim", "impes")
 LABEL = {"fim": "FIM", "impes": "IMPES", "flow": "Flow"}
@@ -138,7 +148,7 @@ def point(out: Path, solver: str, kvkh: float) -> dict:
     result["obs"] = obs
     values, errors, refinement = {}, {}, {}
     for name in BANDED:
-        grid_values = [obs[(r, fine_ts)][name] for r in grids]
+        grid_values = [obs[(r, fine_ts)][name] for r in REFINE_GRIDS]
         step_values = [obs[(fine_r, ts)][name] for ts in steps]
         e_grid, grid_result = error_of(grid_values)
         e_ts, ts_result = error_of(step_values)
@@ -203,7 +213,8 @@ def judge_sequences(ours: dict, flow: dict) -> dict:
 def judge_change(name: str, ours: tuple[dict, dict], flow: tuple[dict, dict]) -> dict:
     """A change between neighbouring kv/kh values at the finest level, on both refinement axes."""
     grids, steps = LADDER["grid_levels"], LADDER["ts_levels"]
-    axes = {"grid": [(r, steps[-1]) for r in grids], "timestep": [(grids[-1], ts) for ts in steps]}
+    axes = {"grid": [(r, steps[-1]) for r in REFINE_GRIDS],
+            "timestep": [(FINE_R, ts) for ts in steps]}
     return judge_sequences(change_sequences(ours, name, axes), change_sequences(flow, name, axes))
 
 
@@ -314,7 +325,10 @@ def main() -> int:
                      + "; ".join(f"{key(kv, r)}.ts{ts}: {why}"
                                  for (kv, r, ts), why in sorted(REFUSED.items())) + "\n")
     # Point table.
-    lines.append("| kv/kh | Solver | Verdict | Horizon (all 9 runs) | Substeps r1·ts0 / r4·ts2 | "
+    n_runs = len(LADDER["grid_levels"]) * len(LADDER["ts_levels"])
+    fine_ts = LADDER["ts_levels"][-1]
+    lines.append(f"| kv/kh | Solver | Verdict | Horizon (all {n_runs} runs) | "
+                 f"Substeps r{BASE_R}·ts0 / r{FINE_R}·ts{fine_ts} | "
                  "Worst closure (PV) | Worst allocation sum | Max injector BHP | "
                  "Grid contraction, worst | Timestep contraction, worst | Not supported because |")
     lines.append("| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
@@ -323,7 +337,7 @@ def main() -> int:
         c = p["checks"]
         horizon = ("150 / 150 d" if not p["incomplete"] and not p["missing"]
                    else "; ".join(p["incomplete"] + p["missing"]))
-        sub = " / ".join(str(c[rt]["substeps"]) if rt in c else "—" for rt in ((1, 0), (4, 2)))
+        sub = " / ".join(str(c[rt]["substeps"]) if rt in c else "—" for rt in ((BASE_R, 0), (FINE_R, fine_ts)))
         closure = max(max(x["closure_water"], x["closure_oil"]) for x in c.values()) if c else math.nan
         alloc = max(x["allocation_sum"] for x in c.values()) if c else math.nan
         bhp = max(x["max_injector_bhp"] for x in c.values()) if c else math.nan
@@ -345,7 +359,7 @@ def main() -> int:
     # Flow's own refinement.
     lines.append("Flow's own refinement (the reference): worst contraction over the banded observables.\n")
     lines.append("| kv/kh | Grid, worst | Timestep, worst | Sequences failing the 0.8 rule | "
-                 "Time steps r1·L0 / r4·L2 |")
+                 f"Time steps r{BASE_R}·L0 / r{FINE_R}·L{fine_ts} |")
     lines.append("| ---: | ---: | ---: | --- | ---: |")
     for kv in kvs:
         p = points[("flow", kv)]
@@ -358,10 +372,10 @@ def main() -> int:
         lines.append(f"| {kv} | {max(p['refinement'][n]['grid']['contraction'] for n in BANDED):.2f} | "
                      f"{max(p['refinement'][n]['ts']['contraction'] for n in BANDED):.2f} | "
                      f"{', '.join(failing) or 'none'} | "
-                     f"{c[(1, 0)]['substeps']} / {c[(4, 2)]['substeps']} |")
+                     f"{c[(BASE_R, 0)]['substeps']} / {c[(FINE_R, fine_ts)]['substeps']} |")
     lines.append("")
     # Values at the finest level.
-    lines.append("Values at the finest level (r = 4, ts = 2), ± the numerical error (grid + timestep); "
+    lines.append(f"Values at the finest level (r = {FINE_R}, ts = {fine_ts}), ± the numerical error (grid + timestep); "
                  "n/e: not estimable, a sequence that does not contract.\n")
     shown = ("rf", "wct", "t_bt", "bhp_inj", "prod_L0", "prod_L4", "inj_L0", "inj_L4")
     lines.append("| kv/kh | Solver | " + " | ".join(f"`{n}`" for n in shown) + " |")
@@ -396,8 +410,8 @@ def main() -> int:
                  f"Of the {len(BANDED)} banded observables: supported (resolved, same sign, within "
                  "band) / inconclusive (unresolved or not estimable) / contradicted; then every "
                  "observable whose magnitude gap is outside its band where one is estimable.\n")
-    lines.append("| Change | Solver | r = 1 | r = 2 | r = 4 |")
-    lines.append("| --- | --- | --- | --- | --- |")
+    lines.append("| Change | Solver | " + " | ".join(f"r = {r}" for r in LADDER["grid_levels"]) + " |")
+    lines.append("| --- | --- |" + " --- |" * len(LADDER["grid_levels"]))
     same_grid = {}
     for s in SOLVERS:
         for a, b in zip(kvs, kvs[1:]):
@@ -432,7 +446,7 @@ def main() -> int:
             p = points[(s, kv)]
             if "obs" not in p:
                 continue
-            o = p["obs"][(1, 0)]
+            o = p["obs"][(BASE_R, 0)]
             lines.append(f"| {kv} | {LABEL[s]} | " + " | ".join(fmt(o[n], n) for n in shown) + " |")
     # Production worker, base grid.
     worker_path = args.out / "worker.json"
@@ -445,7 +459,7 @@ def main() -> int:
                      "Wall | Cumulative oil, water, injection: largest relative gap to native |")
         lines.append("| ---: | --- | --- | --- | ---: | ---: | ---: |")
         for run in worker["runs"]:
-            native = points[(run["solver"], run["kvkh"])]["runs"].get((1, 0))
+            native = points[(run["solver"], run["kvkh"])]["runs"].get((BASE_R, 0))
             if native is None:
                 gap, nsub = "—", "—"
             else:

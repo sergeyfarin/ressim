@@ -2,6 +2,7 @@
   "issue": 217,
   "grid_mode": "z",
   "grid_mode_basis": "#235 decision 4 (owner, 2026-12-16): refine the layers only, 48 x 1 x 5, 10, 20, so the wells and dx stay put. #217's ladder (ladder.json) also splits the columns, which moves the end-column wells with the cell centres.",
+  "grid_levels_basis": "#235 decision 3 (owner, 2026-12-16): a fourth level, 48 x 1 x 40, because Flow's own sequences did not contract over 5/10/20 layers. The grid axis refines over the finest three (10/20/40 layers); the 5-layer base grid stays in the same-grid and base-grid tables.",
   "case": "Waterflood::layered_section(1.0) with gravity on, hydrostatic initial state (300 bar at 0 m), fully perforated BHP producer (100 bar) and injector on a reservoir-volume rate under a 500 bar limit; both wells quote BHP at 2 m; grid levels split only the layers (dx 10 m, wells in columns 0 and 47 at every level)",
   "kvkh": [
     0.001,
@@ -13,7 +14,8 @@
   "grid_levels": [
     1,
     2,
-    4
+    4,
+    8
   ],
   "ts_levels": [
     0,
@@ -44,11 +46,11 @@
     ],
     [
       0.001,
-      4
+      8
     ],
     [
       1.0,
-      4
+      8
     ]
   ],
   "bands_status": "proposed",
@@ -59,5 +61,10 @@
     "closure_of_pore_volume": 1e-06,
     "unresolved_richardson_multiple": 2.0,
     "contraction_limit": 0.8
-  }
+  },
+  "refinement_grid_levels": [
+    2,
+    4,
+    8
+  ]
 }

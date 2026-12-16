@@ -557,7 +557,7 @@ fn opm_layered_kvkh_prerequisites() {
 /// while #217's ladder moves the producer's column (and both wells' cell centres) with r.
 #[test]
 fn layered_kvkh_layers_only_ladder_keeps_the_wells_in_place() {
-    for r in [1, 2, 4] {
+    for r in [1, 2, 4, 8] {
         let point = |layers_only| Point {
             kvkh: 0.1,
             refine: r,

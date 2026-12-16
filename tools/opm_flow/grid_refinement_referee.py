@@ -148,7 +148,7 @@ def layered_kvkh(args) -> int:
     # `KVKH_LADDER` picks the ladder (#217's, or the layers-only one); keys follow it.
     from study_ladder import LADDER as ladder, kvkh_text, key  # noqa: PLC0415
 
-    levels = args.levels or ladder["grid_levels"]
+    levels = args.levels or ladder.get("refinement_grid_levels", ladder["grid_levels"])
     ratio = refinement_ratio(levels)
     kvkh = kvkh_text(args.kvkh)
     failed = False
@@ -192,7 +192,7 @@ def main() -> int:
     parser.add_argument("--ts", type=int, default=2,
                         help="layered-kvkh: the timestep level (default 2, the finest)")
     parser.add_argument("--levels", type=int, nargs="+",
-                        help="grid levels (default: 10 20 40 for bo-1d, ladder.json's for layered-kvkh)")
+                        help="grid levels (default: 10 20 40 for bo-1d, the ladder's refinement levels for layered-kvkh)")
     parser.add_argument("--template", default="bo-1d-{nx}",
                         help="case key template; {nx} is the grid level (default: bo-1d-{nx})")
     parser.add_argument("--solvers", nargs="+", default=["sparse", "impes"],
