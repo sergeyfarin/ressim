@@ -9,6 +9,9 @@ converted to the ResSim record shape by `flow_record.py`.
     python3 tools/layered_kvkh_audit/run_study.py --out /tmp/kvkh [--jobs 6]
         [--stage decks flow ressim prereq] [--kvkh 0.1] [--grid 1 2]
 
+`KVKH_LADDER=tools/layered_kvkh_audit/ladder-z.json` runs the layers-only ladder instead
+(`study_ladder.py`); its runs are keyed `-z<r>`, so give it its own `--out`.
+
 Flow runs are skipped when their output directory already holds a finished run of the same deck
 by the same Flow (the deck hash and `flow --version` are stamped beside it). ResSim records are
 always rewritten. Uses `python3` (Flow's `opm.io` is a system package); nothing beyond the
@@ -30,7 +33,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 MANIFEST = REPO / "src" / "lib" / "ressim" / "Cargo.toml"
-LADDER = json.loads((HERE / "ladder.json").read_text())
+sys.path.insert(0, str(HERE))
+from study_ladder import GRID_MODE, LADDER, LADDER_PATH, key  # noqa: E402
 
 
 _BINARY: list[str] = []
@@ -73,7 +77,7 @@ def cargo_driver(name: str, env: dict[str, str]) -> str:
     result = subprocess.run(
         [test_binary(), "--ignored", "--nocapture", "--exact",
          f"tests::layered_kvkh_audit::{name}"],
-        env={**os.environ, **env}, capture_output=True, text=True,
+        env={**os.environ, "KVKH_GRID": GRID_MODE, **env}, capture_output=True, text=True,
     )
     if result.returncode != 0:
         raise SystemExit(f"{name} failed ({env}):\n{result.stdout}\n{result.stderr}")
@@ -87,14 +91,6 @@ def points(args, with_ts: bool) -> list[tuple]:
     if with_ts:
         return [(k, r, t) for k in kvkh for r in grid for t in ts]
     return [(k, r) for k in kvkh for r in grid]
-
-
-def key(kvkh: float, refine: int) -> str:
-    # Rust's `{}` for f64: 0.001, 0.01, 0.1, 1 (not 1.0).
-    text = repr(float(kvkh))
-    if text.endswith(".0"):
-        text = text[:-2]
-    return f"kvkh-{text}-r{refine}"
 
 
 def write_decks(out: Path, args) -> None:

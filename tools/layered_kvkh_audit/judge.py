@@ -36,6 +36,8 @@ different discrete problem" from "the discrete problem has not converged in spac
 which changes resolve: a magnitude gap within band on an unresolved change is not agreement.
 
     python3 tools/layered_kvkh_audit/judge.py --out /tmp/kvkh [--markdown table.md] [--json judged.json]
+
+Under `KVKH_LADDER=tools/layered_kvkh_audit/ladder-z.json` it judges the layers-only study.
 """
 from __future__ import annotations
 
@@ -53,16 +55,11 @@ sys.path.insert(0, str(HERE))
 from grid_refinement_referee import CONTRACTION_LIMIT, richardson  # noqa: E402
 from observables import BANDED, UNITS, checks, observables  # noqa: E402
 
-LADDER = json.loads((HERE / "ladder.json").read_text())
+from study_ladder import LADDER, LADDER_PATH, key  # noqa: E402
 BANDS = LADDER["bands"]
 SOLVERS = ("fim", "impes")
 LABEL = {"fim": "FIM", "impes": "IMPES", "flow": "Flow"}
 ORDER = {"supported": 0, "inconclusive": 1, "contradicted": 2}
-
-
-def key(kvkh: float, refine: int) -> str:
-    text = repr(float(kvkh))
-    return f"kvkh-{text[:-2] if text.endswith('.0') else text}-r{refine}"
 
 
 # Flow records refused by `flow_problem`, by (kvkh, refine, ts): the reason. A refused record
@@ -306,7 +303,9 @@ def main() -> int:
     lines = []
     rev = revision()
     records_rev = records_revision(args.out)
-    lines.append(f"Judged by `tools/layered_kvkh_audit/judge.py` at `{rev}` on ResSim records "
+    lines.append(f"Ladder `{LADDER_PATH.name}` (grid levels split "
+                 f"{'the layers only' if LADDER.get('grid_mode') == 'z' else 'every cell'}). "
+                 f"Judged by `tools/layered_kvkh_audit/judge.py` at `{rev}` on ResSim records "
                  f"built from `{records_rev}`; "
                  f"Flow records from `{next(iter(FLOW_VERSIONS), 'none').splitlines()[0]}`, each "
                  f"checked against its deck and time-step cap; bands **{LADDER['bands_status']}**.\n")

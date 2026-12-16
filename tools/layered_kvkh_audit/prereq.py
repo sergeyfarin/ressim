@@ -19,18 +19,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 from opm.io.ecl import EclFile, ERst, ESmry
 
 HERE = Path(__file__).resolve().parent
-LADDER = json.loads((HERE / "ladder.json").read_text())
-
-
-def key(kvkh: float, refine: int) -> str:
-    text = repr(float(kvkh))
-    return f"kvkh-{text[:-2] if text.endswith('.0') else text}-r{refine}"
+sys.path.insert(0, str(HERE))
+from study_ladder import LADDER, key  # noqa: E402
 
 
 def relative(ressim: np.ndarray, flow: np.ndarray) -> tuple[float, float]:

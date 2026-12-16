@@ -22,7 +22,8 @@ than assuming a doubling. `--levels 10 10 10` and `10 20 30` are rejected, while
 
 `--ladder layered-kvkh` referees #217's layered waterflood instead
 (`tools/layered_kvkh_audit/`). Its levels are the grid level `r` (each base cell split `r` x `r`,
-so the ratio is the linear refinement ratio), its records are the study's
+or only the layers under `KVKH_LADDER=tools/layered_kvkh_audit/ladder-z.json`; the ratio is the
+linear refinement ratio either way), its records are the study's
 `<key>.ts<ts>.<solver>.json` (Flow's from `flow_record.py` under `--solvers flow`), and its
 observables are the study's banded ones, from `tools/layered_kvkh_audit/observables.py`:
 
@@ -144,17 +145,17 @@ def layered_kvkh(args) -> int:
     study = Path(__file__).resolve().parents[1] / "layered_kvkh_audit"
     sys.path.insert(0, str(study))
     from observables import BANDED, observables  # noqa: PLC0415 - the study's own module
+    # `KVKH_LADDER` picks the ladder (#217's, or the layers-only one); keys follow it.
+    from study_ladder import LADDER as ladder, kvkh_text, key  # noqa: PLC0415
 
-    ladder = json.loads((study / "ladder.json").read_text())
     levels = args.levels or ladder["grid_levels"]
     ratio = refinement_ratio(levels)
-    text = repr(float(args.kvkh))
-    kvkh = text[:-2] if text.endswith(".0") else text
+    kvkh = kvkh_text(args.kvkh)
     failed = False
     for solver in args.solvers:
         records = []
         for level in levels:
-            record = load_record(args.ressim_dir / f"kvkh-{kvkh}-r{level}.ts{args.ts}.{solver}.json")
+            record = load_record(args.ressim_dir / f"{key(args.kvkh, level)}.ts{args.ts}.{solver}.json")
             if record["terminal"] != "complete" or abs(
                     record["achieved_days"] - ladder["horizon_days"]) > 1e-7:
                 raise SystemExit(f"{solver}/r{level}: ended at {record['achieved_days']} d "

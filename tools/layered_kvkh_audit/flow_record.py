@@ -30,7 +30,8 @@ from pathlib import Path
 import numpy as np
 from opm.io.ecl import ESmry
 
-KEY = re.compile(r"^kvkh-(?P<kvkh>[0-9.e-]+)-r(?P<refine>\d+)\.ts(?P<ts>\d+)$")
+# `r` levels split every cell (#217's ladder), `z` levels only the layers (`study_ladder.py`).
+KEY = re.compile(r"^kvkh-(?P<kvkh>[0-9.e-]+)-(?P<grid>[rz])(?P<refine>\d+)\.ts(?P<ts>\d+)$")
 
 
 def connection_keys(keys: set[str], mnemonic: str, well: str) -> list[str]:
@@ -98,7 +99,7 @@ def convert(run: Path) -> dict:
         })
     wall = run / "wall_s"
     return {
-        "key": f"kvkh-{match['kvkh']}-r{refine}",
+        "key": f"kvkh-{match['kvkh']}-{match['grid']}{refine}",
         "kvkh": float(match["kvkh"]),
         "refine": refine,
         "ts_level": int(match["ts"]),

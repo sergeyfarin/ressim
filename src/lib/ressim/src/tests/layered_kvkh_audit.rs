@@ -50,15 +50,29 @@ struct Point {
     kvkh: f64,
     refine: usize,
     ts_level: u32,
+    /// Split only the layers (`KVKH_GRID=z`, #235 decision 4): dx and the wells stay put.
+    /// Otherwise every base cell is split r x r, #217's ladder, which moves the end-column wells.
+    layers_only: bool,
 }
 
 impl Point {
     fn key(&self) -> String {
-        format!("kvkh-{}-r{}", self.kvkh, self.refine)
+        let level = if self.layers_only { 'z' } else { 'r' };
+        format!("kvkh-{}-{level}{}", self.kvkh, self.refine)
+    }
+}
+
+/// `KVKH_GRID`: `xz` (the default, #217's ladder) or `z` (layers only).
+fn layers_only() -> bool {
+    match std::env::var("KVKH_GRID").ok().as_deref() {
+        None | Some("") | Some("xz") => false,
+        Some("z") => true,
+        Some(other) => panic!("KVKH_GRID is xz or z, not {other}"),
     }
 }
 
 fn points() -> Vec<Point> {
+    let layers_only = layers_only();
     let spec = std::env::var("KVKH_POINTS").expect("set KVKH_POINTS, e.g. '0.1,1,0;0.1,2,0'");
     spec.split(';')
         .filter(|item| !item.trim().is_empty())
@@ -74,6 +88,7 @@ fn points() -> Vec<Point> {
                 ts_level: fields
                     .get(2)
                     .map_or(0, |ts| ts.parse().expect("ts is an integer")),
+                layers_only,
             }
         })
         .collect()
@@ -91,6 +106,8 @@ fn study_case(point: Point, rate: Option<f64>, fim: bool) -> Waterflood {
     let base = Waterflood::layered_section(1.0);
     let r = point.refine;
     assert!(r >= 1, "grid level r must be at least 1");
+    // Columns split with the layers on #217's ladder, not on the layers-only one.
+    let rx = if point.layers_only { 1 } else { r };
     let perm_xy: Vec<f64> = base
         .perm_xy
         .iter()
@@ -99,9 +116,9 @@ fn study_case(point: Point, rate: Option<f64>, fim: bool) -> Waterflood {
     let perm_z = perm_xy.iter().map(|k| k * point.kvkh).collect();
     let scale = 0.5f64.powi(point.ts_level as i32);
     Waterflood {
-        dims: [base.dims[0] * r, 1, base.dims[2] * r],
+        dims: [base.dims[0] * rx, 1, base.dims[2] * r],
         cell: [
-            base.cell[0] / r as f64,
+            base.cell[0] / rx as f64,
             base.cell[1],
             base.cell[2] / r as f64,
         ],
@@ -109,7 +126,7 @@ fn study_case(point: Point, rate: Option<f64>, fim: bool) -> Waterflood {
         perm_z,
         gravity: true,
         hydrostatic_datum_m: Some(HYDROSTATIC_DATUM_M),
-        producer_ij: (base.dims[0] * r - 1, 0),
+        producer_ij: (base.dims[0] * rx - 1, 0),
         well_datum_m: Some(WELL_DATUM_M),
         injector_rate: rate,
         stability: [
@@ -129,6 +146,7 @@ pub(super) fn scorecard_case(kvkh: f64) -> Waterflood {
         kvkh,
         refine: 1,
         ts_level: 0,
+        layers_only: false,
     };
     study_case(point, Some(SCORECARD_RATE_RM3_DAY), true)
 }
@@ -532,5 +550,34 @@ fn opm_layered_kvkh_prerequisites() {
             json,
         )
         .unwrap();
+    }
+}
+
+/// #235 decision 4: the layers-only ladder keeps dx and the wells' columns at every level,
+/// while #217's ladder moves the producer's column (and both wells' cell centres) with r.
+#[test]
+fn layered_kvkh_layers_only_ladder_keeps_the_wells_in_place() {
+    for r in [1, 2, 4] {
+        let point = |layers_only| Point {
+            kvkh: 0.1,
+            refine: r,
+            ts_level: 0,
+            layers_only,
+        };
+        let z = study_case(point(true), Some(SCORECARD_RATE_RM3_DAY), true);
+        assert_eq!(z.dims, [48, 1, 5 * r]);
+        assert_eq!(z.cell[0], 10.0);
+        assert_eq!(z.producer_ij, (47, 0));
+        assert_eq!(z.perm_z.len(), 5 * r);
+        assert_eq!(point(true).key(), format!("kvkh-0.1-z{r}"));
+
+        let xz = study_case(point(false), Some(SCORECARD_RATE_RM3_DAY), true);
+        assert_eq!(xz.dims, [48 * r, 1, 5 * r]);
+        assert_eq!(xz.cell[0], 10.0 / r as f64);
+        assert_eq!(xz.producer_ij, (48 * r - 1, 0));
+        assert_eq!(point(false).key(), format!("kvkh-0.1-r{r}"));
+        // Both ladders split the layers the same way.
+        assert_eq!(z.cell[2], xz.cell[2]);
+        assert_eq!(z.perm_xy, xz.perm_xy);
     }
 }
