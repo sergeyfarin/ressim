@@ -1377,13 +1377,16 @@ the base grid run through the production worker?
 the same deck, ResSim's kv/kh response agrees with Flow's: no change is contradicted on the base
 or middle grid, and one is on the finest (IMPES, bottom-layer producer share, 0.1 → 1). Most
 changes that resolve are injector allocations and, on the base grid, production allocations and
-recovery. Spatial convergence of the response is **not** established. #217's ladder moves the
-wells as well as refining the cells (*The case*). The layers-only ladder that keeps them in place
-(#235 decision 4, *Layers-only ladder* below) does not change the answer: Flow's own grid
-sequences still do not contract from 5 to 20 layers. On that ladder ResSim follows Flow's
-non-contracting sequences closely, and no finest-level change is contradicted. #217's
-spatial-refinement acceptance stays open: the reference itself is not in its asymptotic range at
-20 layers (#235).
+recovery. #217's ladder moves the wells as well as refining the cells (*The case*), so the owner
+chose one that splits only the layers (#235 decisions 4 and 3). On it, with 10, 20 and 40 layers,
+Flow's reference starts to contract (*Forty-layer level*). The recovery change from kv/kh 0.1 to
+1 then resolves on both solvers, and its extrapolations are within 1.4 % (FIM) and 4.2 % (IMPES)
+of Flow's. In all, 15 FIM and 16 IMPES changes are supported at 40 layers and none is
+contradicted. Spatial convergence holds for those changes, in z, on this case. The others stay
+inconclusive, mostly because Flow's own sequence does not contract. The rows are still
+contradicted where FIM's inventory closure breaks the proposed band (#233) and in one IMPES water-cut
+sequence; the bands are #235's. The 5-layer base grid overstates the recovery change by 81 %, in
+both simulators alike (#238).
 
 **Revision and environment.** ResSim records built from `b455c80d` (the study drivers; the engine
 is canonical master `5297cfa7` plus test-only completion reporting under `#[cfg(test)]`). Judged at
@@ -1766,9 +1769,9 @@ Every contradiction is the bottom layer's share of production, `prod_L4`, on 20 
 | 0.1 → 1 | IMPES | 4.73e-4 | 6.71e-4 | 1.98e-4 | 7.4e-5 |
 
 FIM's change from 0.1 to 1 has the same gap (4.57e-4, 2.14e-4) but is not estimable. This is the
-gap #237 found on #217's finest grid. It appears here on both solvers with dx unchanged, so it
-follows the number of layers, not the column refinement. That is consistent with #237's
-candidate, the one-density wellbore, whose error grows as the completions split.
+gap #237 found on #217's finest grid, here on both solvers with dx unchanged. The forty-layer
+level shows what it is: a gap of nearly constant absolute size on every grid, which only becomes
+a contradiction where Flow's change, and with it the band, has shrunk (*Forty-layer level*).
 
 **Rows.** Under the proposed bands:
 - FIM is contradicted at every kv/kh. At 0.001, 0.01 and 0.1 the cause is its inventory closure
@@ -1780,15 +1783,102 @@ candidate, the one-density wellbore, whose error grows as the completions split.
   (−0.0116, then +3.9e-5). The `prod_L0` steps are 1e-6 to 1e-5. The `t_bt` sequence at 0.01 is
   62.113, 62.114 and 62.041 d against Flow's 61.47, 61.69 and 61.81 d.
 
-These are the noise-floor cases of #235 decision 2, as on #217's ladder. A fourth layer level
-(40 layers, about 5 min per finest FIM run) is #235 decision 3, now that the ladder is settled.
+These are the noise-floor cases of #235 decision 2, as on #217's ladder.
+
+### Forty-layer level (#235 decision 3)
+
+The owner then added a fourth level, 48 × 1 × 40 (`ladder-z.json` → `grid_levels` 1, 2, 4, 8).
+The grid axis now refines over the finest three, 10/20/40 layers (`refinement_grid_levels`; the
+judge and the referee read it). The 5-layer base grid stays in the same-grid and base-grid
+tables. The commands are those of *Layers-only ladder*. ResSim records were built and judged at
+`dc11b2ee`, from scratch: 144 ResSim runs in 14 min on 7 cores, and 48 Flow runs in 110 s. The
+40-layer runs at the finest timestep took 4–5 min on FIM and 3–3.5 min on IMPES. Every run
+reached 150 of 150 d with no solver warning. The prerequisite check at 40 layers matches the
+others: exact depths, the initial state within 1.5e-5 bar, and the 3.3 ppm constant (#232).
+The three-level result above is the same ladder file at `1f1622d4`.
+
+**Flow's reference starts to contract.**
+
+| kv/kh | Grid, worst ratio | Timestep, worst ratio | Sequences failing the 0.8 rule |
+|---:|---:|---:|---|
+| 0.001 | 6.43 | 11.23 | `wct` ts; `t_bt`, `bhp_inj`, `prod_L0`, `L1`, `L2`, `L4` grid |
+| 0.01 | 0.96 | 0.72 | `prod_L1` grid |
+| 0.1 | 3.22 | 0.86 | `t_bt`, `prod_L1`, `L3`, `L4` grid; `inj_L2` ts |
+| 1 | 2.12 | 0.73 | `wct`, `prod_L2`, `inj_L0`, `L1`, `L2`, `L4` grid |
+
+On 5/10/20 layers, 9, 7, 5 and 11 sequences failed at the four kv/kh values; on 10/20/40 the
+counts are 7, 1, 5 and 6. Recovery contracts at every kv/kh.
+
+**The recovery change from kv/kh 0.1 to 1 resolves, and agrees.**
+
+| Layers | 5 | 10 | 20 | 40 | Extrapolated (10/20/40) | Contraction |
+|---|---:|---:|---:|---:|---:|---:|
+| Flow | 0.02695 | 0.02355 | 0.01962 | 0.01748 | 0.01490 | 0.55 |
+| FIM | 0.02695 | 0.02353 | 0.01958 | 0.01739 | 0.01469 | 0.55 |
+| IMPES | 0.02693 | 0.02346 | 0.01946 | 0.01720 | 0.01428 | 0.56 |
+
+The extrapolated changes are within 1.4 % (FIM) and 4.2 % (IMPES) of Flow's, inside the 10 %
+band on their own. The judge's band is wider (0.0111 and 0.0116): each simulator's Richardson
+error at 40 layers is about 0.0028, 16 % of the change, and the band is twice their sum. Both
+simulators share the main point here: **the 5-layer grid overstates this change by 81 %** against
+the extrapolated value. That is vertical resolution, identical in Flow and ResSim, not a ResSim
+defect; #238 asks whether `sweep_crossflow`'s quoted kv/kh numbers on 5 layers carry the same
+error.
+
+**Finest-level sensitivity** (40 layers, finest timestep):
+
+| Change | FIM supported / inconclusive / contradicted | IMPES | Supported on both |
+|---|---:|---:|---|
+| 0.001 → 0.01 | 7 / 7 / 0 | 8 / 6 / 0 | `bhp_inj`, `prod_L2`, `L3`, `L4`, `inj_L1`, `L4` |
+| 0.01 → 0.1 | 6 / 8 / 0 | 5 / 9 / 0 | `t_bt`, `inj_L0`, `L1`, `L2`, `L3` |
+| 0.1 → 1 | 2 / 12 / 0 | 3 / 11 / 0 | `rf`, `prod_L0` |
+
+That is 15 supported changes on FIM and 16 on IMPES, against 13 on 5/10/20 layers and 11 on
+#217's ladder, and none contradicted. ResSim alone accounts for 4 inconclusive changes on FIM
+(`prod_L0`, 0.001 → 0.01; `prod_L1`, `L2` and `L4`, 0.1 → 1) and 3 on IMPES (`wct` twice,
+`prod_L1` once). The rest have a Flow sequence that does not contract either, or are unresolved
+on both.
+
+**Same grid level** (supported / inconclusive / contradicted; the 5–20-layer columns are those of
+*Layers-only ladder*, unchanged):
+
+| Change | FIM, 40 layers | IMPES, 40 layers |
+|---|---|---|
+| 0.001 → 0.01 | 12 / 2 / 0 | 12 / 2 / 0 |
+| 0.01 → 0.1 | 9 / 4 / 1 (`prod_L4`) | 11 / 3 / 0 |
+| 0.1 → 1 | 8 / 5 / 1 (`prod_L1`) | 9 / 3 / 2 (`prod_L1`, `prod_L4`) |
+
+**The bottom-layer gap (#237) does not grow with refinement.** ResSim's change in `prod_L4`
+against Flow's on every layer count:
+
+| Change | Solver | 5 | 10 | 20 | 40 |
+|---|---|---|---|---|---|
+| 0.01 → 0.1 | FIM | 1.465e-3 / 1.606e-3 | 1.326e-3 / 1.463e-3 | 1.187e-3 / 1.326e-3 | 1.031e-3 / 1.172e-3 |
+| 0.1 → 1 | FIM | 3.155e-3 / 3.283e-3 | 1.954e-3 / 2.131e-3 | 4.57e-4 / 6.71e-4 | 1.32e-4 / 3.49e-4 |
+| 0.1 → 1 | IMPES | 3.153e-3 / 3.283e-3 | 1.970e-3 / 2.131e-3 | 4.73e-4 / 6.71e-4 | 1.33e-4 / 3.49e-4 |
+
+The gap is 1.4e-4 at every level for 0.01 → 0.1, and 1.3e-4 to 2.2e-4 for 0.1 → 1. Where Flow's
+change is large it lies inside the 10 % band. It breaks the band only where Flow's change has
+shrunk, and at 40 layers ResSim's change from 0.1 to 1 is 62 % below Flow's. `prod_L1` at 40
+layers is the same pattern on a smaller scale (2.4e-4 and 3.0e-4 against a band of 2.35e-4).
+The one-density wellbore (#237) is still the candidate, and still untested.
+
+**Rows** under the proposed bands:
+- FIM is contradicted at kv/kh 0.001, 0.01 and 0.1 by its inventory closure (#233); at 0.1 that is
+  the only cause. At 0.001 and 0.01, `prod_L2` timestep sequences that fail the rule add to it.
+  Their steps are 1.7e-7 to 1.5e-5: at 0.001 the sequence changes sign, and at 0.01 it grows. FIM is inconclusive at kv/kh 1.
+- IMPES is inconclusive at 0.001, 0.1 and 1. It is contradicted at 0.01 by one non-monotone grid
+  sequence: water cut at 120 d of 0.692958, 0.692997 and 0.692295 on 10, 20 and 40 layers, where
+  Flow's 0.694503, 0.692968 and 0.692631 contracts.
 
 ### Disposition for this study
 
 | Workflow | Verdict under the proposed bands | Recommendation |
 |---|---|---|
 | Layered waterflood with gravity, kv/kh 0.001–1, ResSim against Flow on the same grid (either solver) | resolved changes agree with Flow on every level, except one 1.5e-4 layer-share gap (IMPES, finest grid, #237); recovery 0.1 → 1 resolves and agrees on the base grid | **Keep**, as a fixed-grid claim: ResSim reproduces Flow's kv/kh response on the grid it runs |
-| Spatially converged kv/kh sensitivity (either solver) | not established on either ladder: Flow's own grid sequences do not contract from 5 to 20 layers, even with the wells fixed. On the layers-only ladder 13 finest-level changes per solver are supported and none contradicted | **Open.** #217's spatial-refinement acceptance stays open; a fourth layer level is #235 decision 3 |
+| Spatially converged kv/kh sensitivity, layers-only refinement (either solver) | on 10/20/40 layers 15 FIM and 16 IMPES changes are supported, including recovery 0.1 → 1 (extrapolations within 1.4 % and 4.2 % of Flow's), and none is contradicted; the rest are mostly inconclusive because Flow's sequence does not contract | **Keep** for the supported changes, in z. Rows stay contradicted by FIM closure (#233) and one IMPES water-cut sequence under the proposed bands (#235) |
+| Spatially converged kv/kh sensitivity, column refinement | not tested: #217's ladder moves the wells, and the layers-only ladder keeps dx | **Open** |
+| Quoted kv/kh numbers on a 5-layer grid | the 5-layer recovery change is 81 % above the extrapolated one, in Flow and ResSim alike | **Check** the shipped `sweep_crossflow` ladder (#238) |
 | Base grid through the production worker | runs to the horizon, matches native to 3e-13 | **Keep** |
 
 **Gated regression.** `layered-kvkh-0.1` and `layered-kvkh-1` are on the cross-solver scorecard
@@ -1808,8 +1898,7 @@ The verdicts use the proposed bands. #235 asks the owner to decide:
 `judge.py` then re-judges the same records (both ladders).
 
 **What this does not establish.** One 2D section, one well pair, one mobility ratio, no
-capillary pressure and no gas. Spatial convergence of the kv/kh response: Flow's sequences do
-not contract on either ladder, so neither simulator's response is shown converged in space. The
-layers-only ladder does not refine x. The shipped `sweep_vertical` and `sweep_crossflow` runs, which
+capillary pressure and no gas. Convergence under column refinement (the layers-only ladder keeps
+dx at 10 m). Convergence of the changes that stay inconclusive at 40 layers. The shipped `sweep_vertical` and `sweep_crossflow` runs, which
 have gravity off and a BHP injector, are not re-judged here. The wellbore-density bracket bounds
 the one-density approximation for this producer only.
