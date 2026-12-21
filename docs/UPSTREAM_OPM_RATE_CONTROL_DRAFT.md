@@ -1,13 +1,50 @@
-# Draft issue for OPM/opm-simulators — not filed
+# OPM rate-control issue — filed as OPM/opm-simulators#7719
 
-**Status: a draft for the maintainer to review and decide whether to post.** Nothing here has been
-sent anywhere. It is written to stand alone: an OPM maintainer needs only `flowexp_comp`, the deck
-below, and the `PTFlash` header — nothing from this repository.
+**Status: filed and answered.** This draft went upstream on 2026-11-21 as
+[OPM/opm-simulators#7719](https://github.com/OPM/opm-simulators/issues/7719). Before it was posted, it
+was re-run on 2026.10 RC3 `flow_comp`, so the issue body shows the RC3 numbers: 185.195140 bar at
+0.125-day steps and 192.416670 bar at 0.0625-day steps on day 20. A follow-up on the issue showed
+that the jump does not happen on OPM `master` at `0134e30f`. There, the same pair gave 196.90456 and
+196.91513 bar.
 
 Background and the full investigation that produced it:
 [`COMPOSITIONAL_C12_FORENSICS.md`](COMPOSITIONAL_C12_FORENSICS.md).
 
+## Outcome
+
+OPM's maintainers answered for the deck the issue reports: the one-cell `RATE` injector on 2026.10
+RC3 `flow_comp`. Their first reply says it was drafted with an AI agent. They named two separate
+RC3 problems, both fixed on `master` after the release branch was cut. Neither the diagnosis nor
+the `master` replay covers the `WCONPROD ... ORAT` producer (E4 in the forensics document) or
+2026.04 `flowexp_comp`, which the committed fixtures use. The mechanism on 2026.04 remains open.
+
+1. **Steps are accepted before Newton has converged.** RC3's linear system leaves out the well
+   equations, so each Newton update holds the bottom-hole pressure fixed and only part of the
+   injection reaches the cell. On this deck, the residual for all of the missing injection is only
+   a few times the tolerance, so the step still passes. How much injection is missing depends on
+   the step size, and that causes the 185 → 192 bar jump.
+   [OPM #7518](https://github.com/OPM/opm-simulators/pull/7518) fixed this by adding the wells to
+   the linear solver. This is consistent with the short delivery measured below (0.73× the moles
+   the surface rate implies) and with E7's refutation of the storage-term hypothesis. It does not
+   settle E8: tightening the wellbore flash tolerance aborted the run before the refinement ladder
+   could show whether the tolerance causes the jump, so that verdict stays inconclusive.
+2. **The wellbore is reset at every report step.** With 1280 report steps of 0.015625 days, even a
+   fully converged RC3 run ends at about 199.1 bar instead of 197.0 bar.
+   [OPM #7442](https://github.com/OPM/opm-simulators/pull/7442) fixed this by carrying the wellbore
+   contents from one report step to the next.
+
+On 2026.10, `--newton-tolerance=1e-10` removes the timestep dependence: the 1-, 0.125- and
+0.0625-day runs all end at 196.95 bar. It does not fix the reset. Neither fix will go into 2026.10,
+which presents `flow_comp` as a limited technology preview. RC3 also carries flow through only the
+first connection of a well; [OPM #7621](https://github.com/OPM/opm-simulators/pull/7621) fixed that
+on master. OPM recommends building from `master` for compositional work. #167 tracks evaluating a
+pinned master commit as ResSim's compositional reference.
+
+The separate saturation-pressure abort noted at the end of the draft was not filed.
+
 ---
+
+The original 2026.04 draft follows as written, for its ruled-out list and the PTFlash delivery check.
 
 ## Title
 
@@ -132,14 +169,14 @@ throughout, so the control equation is satisfied in its own terms.
 
 ---
 
-## For the maintainer, before posting
+## Reproducing it in this repository
 
 * Both diagnostic patches were local to `../ressim-opm-build` and are **reverted**; the binary was
   rebuilt and all eight committed fixtures plus the convergence census reproduce
   (`bash scripts/validate-compositional.sh reference`).
 * The full deck is `opm/compositional/injection/INJECTION.DATA` in this repository, and the
   producer variant is `opm/compositional/depletion/DEPLETION.DATA`. Both carry the ODbL notice from
-  the `opm-tests` deck they derive from, so they can be attached to an upstream issue as they are.
+  the `opm-tests` deck they derive from; OPM#7719 links the injection deck at `8479e3c3`.
 * Reproduce the ladder with `python3 tools/opm_compositional/halve_tstep.py <deck> --out <halved>`,
   or the whole census with `bash tools/opm_compositional/check-reference-convergence.sh`.
 * The `CF` and `SGOF` numbers come from `bash tools/opm_compositional/deck-probe.sh`.
