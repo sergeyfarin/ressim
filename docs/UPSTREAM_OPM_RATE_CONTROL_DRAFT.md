@@ -12,9 +12,12 @@ Background and the full investigation that produced it:
 
 ## Outcome
 
-OPM's maintainers confirmed that the defect is in the release branch and has been fixed on
-`master`. They named two separate RC3 problems, both fixed after the release branch was cut. ResSim
-has not checked either one against 2026.04 `flowexp_comp`, which the committed fixtures use.
+OPM's maintainers answered for the deck the issue reports: the one-cell `RATE` injector on 2026.10
+RC3 `flow_comp`. Their first reply says it was drafted with an AI agent. They named two separate
+RC3 problems, both fixed on `master` after the release branch was cut. Neither the diagnosis nor
+the `master` replay covers the `WCONPROD ... ORAT` producer (E4 in the forensics document) or
+2026.04 `flowexp_comp`, which the committed fixtures use. Those, and the broader fixture checks,
+remain open under #167.
 
 1. **Steps are accepted before Newton has converged.** RC3's linear system leaves out the well
    equations, so each Newton update holds the bottom-hole pressure fixed and only part of the
@@ -23,8 +26,9 @@ has not checked either one against 2026.04 `flowexp_comp`, which the committed f
    the step size, and that causes the 185 → 192 bar jump.
    [OPM #7518](https://github.com/OPM/opm-simulators/pull/7518) fixed this by adding the wells to
    the linear solver. This is consistent with the short delivery measured below (0.73× the moles
-   the surface rate implies) and with refuting the storage-term and flash-tolerance hypotheses
-   (E7, E8 in the forensics document).
+   the surface rate implies) and with E7's refutation of the storage-term hypothesis. It does not
+   settle E8: tightening the wellbore flash tolerance aborted the run before the refinement ladder
+   could show whether the tolerance causes the jump, so that verdict stays inconclusive.
 2. **The wellbore is reset at every report step.** With 1280 report steps of 0.015625 days, even a
    fully converged RC3 run ends at about 199.1 bar instead of 197.0 bar.
    [OPM #7442](https://github.com/OPM/opm-simulators/pull/7442) fixed this by carrying the wellbore
