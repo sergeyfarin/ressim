@@ -15,42 +15,47 @@ reach `master` unreviewed.
 
 ## Prepare
 
-- Prepare in one command. It resolves the pull request's repository, reads it, records the head
-  commit, finds the issues it closes and checks the commit out into a scratch worktree. Given a
-  URL, the repository comes from the URL; given a bare number, it is the canonical repository
-  from `scripts/canonical-repo.sh` (`upstream` when that remote exists, otherwise `origin`),
-  never `gh`'s default, which in a fork clone is the fork. It runs in one strict subshell, so it
-  stops at the first failure in any shell, and every tool call starts a new shell anyway:
-  ```sh
-  (
-    set -euo pipefail
-    pr=<number or pull request URL>
-    if [[ $pr == https://github.com/*/pull/* ]]; then
-      repo=$(cut -d/ -f4,5 <<<"$pr"); n=$(cut -d/ -f7 <<<"$pr"); n=${n%%[!0-9]*}
-    else
-      repo=$(bash scripts/canonical-repo.sh); n=$pr
-    fi
-    gh pr view "$n" -R "$repo" --json title,body,baseRefName,commits,files
-    sha=$(gh pr view "$n" -R "$repo" --json headRefOid --jq .headRefOid)
-    gh pr checks "$n" -R "$repo" || echo "checks: failing, pending or none (exit $?)"
-    # closingIssuesReferences is not a `gh pr view` field in gh 2.46; ask GraphQL.
-    gh api graphql -F owner="${repo%/*}" -F name="${repo#*/}" -F n="$n" -f query='
-      query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){
-        pullRequest(number:$n){closingIssuesReferences(first:50){nodes{number title state}}}}}' \
-      --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[]'
-    if git fetch "https://github.com/$repo.git" "pull/$n/head" \
-       && [ "$(git rev-parse FETCH_HEAD)" = "$sha" ]; then
-      git worktree add --detach ".claude/worktrees/review-$n" "$sha"
-    else
-      echo "fetch failed or wrong commit: do not review" >&2; false
-    fi
-    echo "REVIEWING repo=$repo pr=$n sha=$sha worktree=.claude/worktrees/review-$n"
-  )
-  ```
-  The last line names what you are reviewing; write those values literally into later
-  commands (`gh pr diff <n> -R <repo>`, `git -C .claude/worktrees/review-<n> …`). Everything
-  below reviews that `sha`. If the pull request moves on during the review, say so, remove the
-  worktree and start again from this step.
+Prepare in one command. It resolves the pull request's repository, reads it, records the head
+commit, finds the issues it closes and checks the commit out into a scratch worktree. Given a
+URL, the repository comes from the URL; given a bare number, it is the canonical repository
+from `scripts/canonical-repo.sh` (`upstream` when that remote exists, otherwise `origin`),
+never `gh`'s default, which in a fork clone is the fork. It runs in one fresh shell with
+`set -euo pipefail`, so it stops at the first failure even where the calling shell ignores
+`set -e`, and every tool call starts a new shell anyway:
+
+```sh
+bash -c "$(cat <<'EOF'
+set -euo pipefail
+pr=<number or pull request URL>
+if [[ $pr == https://github.com/*/pull/* ]]; then
+  repo=$(cut -d/ -f4,5 <<<"$pr"); n=$(cut -d/ -f7 <<<"$pr"); n=${n%%[!0-9]*}
+else
+  repo=$(bash scripts/canonical-repo.sh); n=$pr
+fi
+gh pr view "$n" -R "$repo" --json title,body,baseRefName,commits,files
+sha=$(gh pr view "$n" -R "$repo" --json headRefOid --jq .headRefOid)
+gh pr checks "$n" -R "$repo" || echo "checks: failing, pending or none (exit $?)"
+# closingIssuesReferences is not a `gh pr view` field in gh 2.46; ask GraphQL.
+gh api graphql -F owner="${repo%/*}" -F name="${repo#*/}" -F n="$n" -f query='
+  query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){
+    pullRequest(number:$n){closingIssuesReferences(first:50){nodes{number title state}}}}}' \
+  --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[]'
+if git fetch "https://github.com/$repo.git" "pull/$n/head" \
+   && [ "$(git rev-parse FETCH_HEAD)" = "$sha" ]; then
+  git worktree add --detach ".claude/worktrees/review-$n" "$sha"
+else
+  echo "fetch failed or wrong commit: do not review" >&2; false
+fi
+echo "REVIEWING repo=$repo pr=$n sha=$sha worktree=.claude/worktrees/review-$n"
+EOF
+)"
+```
+
+The last line names what you are reviewing; write those values literally into later
+commands (`gh pr diff <n> -R <repo>`, `git -C .claude/worktrees/review-<n> …`). Everything
+below reviews that `sha`. If the pull request moves on during the review, say so, remove the
+worktree and start again from this step.
+
 - The worktree is created only when the fetch succeeded and returned the head commit GitHub
   reports. In a fork, `origin` is the fork and its pull request with the same number is a
   different pull request. Never review a commit other than `sha`.
