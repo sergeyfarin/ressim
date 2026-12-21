@@ -16,7 +16,8 @@
  * script cannot be read.
  *
  * These tests pin that form for every fenced block that sets `set -euo pipefail`, keep the files
- * LF (a CRLF `EOF` line never ends the heredoc), and run each block verbatim where `set -e` is
+ * LF (in a CRLF copy every captured line keeps its CR, so bash rejects `set -euo pipefail` with
+ * `pipefail\r: invalid option name` and runs nothing), and run each block verbatim where `set -e` is
  * ignored, twice: with a failing first step injected, and with `cat` missing so the script cannot
  * be loaded. Either way nothing in the block may run and the caller must see a non-zero status.
  * The runs happen in an empty temporary directory with a PATH that holds only `bash` (and `cat`
