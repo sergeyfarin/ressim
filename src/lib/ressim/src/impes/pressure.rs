@@ -28,11 +28,10 @@ const VOLUME_BALANCE_RATE_TOLERANCE_M3_DAY: f64 = 1e-6;
 ///
 /// Transport is explicit, so a substep produces oil at the Rs it started with. Below the bubble
 /// point Rs falls with pressure, and a substep that crosses it overstates the solution gas it
-/// produces. None of the other limits sees this: liberated gas is immobile until it reaches the
-/// critical gas saturation, so the saturation limit never trips, and a bubble-point crossing
-/// can be a few bar. On a depletion column through the bubble point, taking the whole 5-day
-/// report as one substep put cumulative gas 1.5% above the time-converged answer; this limit
-/// holds it to 0.2%.
+/// produces. A change in Rs can be large even when the liberated gas volume and pressure
+/// change are small enough to pass their limits. On a depletion column through the bubble point,
+/// taking the whole 5-day report as one substep put cumulative gas 1.5% above the time-converged
+/// answer; this limit holds it to 0.2%.
 const MAX_RS_RELATIVE_CHANGE_PER_STEP: f64 = 0.05;
 /// Floor on the Rs [Sm³/Sm³] the change above is measured against, so nearly dead oil is not
 /// held to a vanishing absolute change.
@@ -41,7 +40,7 @@ const RS_CHANGE_REFERENCE_FLOOR_M3M3: f64 = 1.0;
 /// Per-cell component changes over one substep, fluxes and wells included.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TransportDeltas {
-    /// Water [reservoir m³], used for the saturation-change timestep limit.
+    /// Water [reservoir m³], used by the explicit-transport timestep limit.
     pub(crate) water_m3: Vec<f64>,
     /// Water [Sm³]; both formulations conserve this.
     pub(crate) water_sc: Vec<f64>,
@@ -346,24 +345,43 @@ impl ReservoirSimulator {
             &mut linear_converged,
             &mut linear_iterations,
         );
-        let mut max_sat_change = 0.0;
+        let mut max_sat_change = 0.0_f64;
+        let mut max_rs_rel_change = 0.0_f64;
 
         for idx in 0..n_cells {
             let vp_m3 = self.pore_volume_m3(idx);
-            if vp_m3 > 0.0 {
-                let sat_change_w = (deltas.water_m3[idx] / vp_m3).abs();
-                let sat_change_g = if self.three_phase_mode {
-                    (deltas.free_gas_sc[idx].abs() * self.get_b_g(self.pressure[idx]).max(1e-9)
-                        / vp_m3)
-                        .abs()
-                } else {
-                    0.0
-                };
-                let sat_change = sat_change_w.max(sat_change_g);
-                if sat_change > max_sat_change {
-                    max_sat_change = sat_change;
-                }
+            if vp_m3 <= 0.0 {
+                continue;
             }
+            let transport_water_change = (deltas.water_m3[idx] / vp_m3).abs();
+            let sat_change = if self.three_phase_mode {
+                // Also check the saturations transport will commit. The flash accounts for volume
+                // changes with pressure and gas liberation. Oil can move more than water or gas.
+                let old = self.cell_masses(idx);
+                let flash = self.flash_cell(idx, p_new[idx], &deltas.applied_to(idx, &old));
+                if let Some(table) = &self.pvt_table {
+                    let rs_reference = table
+                        .interpolate(self.pressure[idx])
+                        .rs_m3m3
+                        .max(self.rs[idx])
+                        .max(RS_CHANGE_REFERENCE_FLOOR_M3M3);
+                    max_rs_rel_change =
+                        max_rs_rel_change.max((flash.rs - self.rs[idx]).abs() / rs_reference);
+                }
+                let flash_change = (flash.sw - self.sat_water[idx])
+                    .abs()
+                    .max((flash.so - self.sat_oil[idx]).abs())
+                    .max((flash.sg - self.sat_gas[idx]).abs());
+                let transport_gas_change = deltas.free_gas_sc[idx].abs()
+                    * self.get_b_g(self.pressure[idx]).max(1e-9)
+                    / vp_m3;
+                flash_change
+                    .max(transport_water_change)
+                    .max(transport_gas_change)
+            } else {
+                transport_water_change
+            };
+            max_sat_change = max_sat_change.max(sat_change);
         }
 
         let sat_factor = if max_sat_change > self.max_sat_change_per_step {
@@ -406,26 +424,6 @@ impl ReservoirSimulator {
             1.0
         };
 
-        // The change in dissolved gas the flash at the end of the substep will make.
-        let mut max_rs_rel_change = 0.0_f64;
-        if self.three_phase_mode
-            && let Some(table) = &self.pvt_table
-        {
-            for idx in 0..n_cells {
-                if self.pore_volume_m3(idx) <= 0.0 {
-                    continue;
-                }
-                let old = self.cell_masses(idx);
-                let flash = self.flash_cell(idx, p_new[idx], &deltas.applied_to(idx, &old));
-                let rs_reference = table
-                    .interpolate(self.pressure[idx])
-                    .rs_m3m3
-                    .max(self.rs[idx])
-                    .max(RS_CHANGE_REFERENCE_FLOOR_M3M3);
-                max_rs_rel_change =
-                    max_rs_rel_change.max((flash.rs - self.rs[idx]).abs() / rs_reference);
-            }
-        }
         let rs_factor = if max_rs_rel_change > MAX_RS_RELATIVE_CHANGE_PER_STEP {
             MAX_RS_RELATIVE_CHANGE_PER_STEP / max_rs_rel_change
         } else {

@@ -44,7 +44,7 @@ now closed:
   raises a solver warning.
 - **The saturation measure missed oil.** It took water and free gas only, so a 0.02 cap let
   S_o move 0.0238 while S_w moved 0.0129 and S_g 0.0149. It now also takes |ΔS_w + ΔS_g|.
-  IMPES has the same gap: #225.
+  The corresponding three-phase IMPES fix is tracked in #225.
 
 The #216 ladder rerun with #221's judge is in `docs/BLACK_OIL_VALIDATION.md` #219. The exponent
 rule moves `early` from supported to "contradicted on refinement only": its errors fall, but
