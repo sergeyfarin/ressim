@@ -34,6 +34,7 @@ import {
     rmSync,
     statSync,
     symlinkSync,
+    writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -131,19 +132,39 @@ describe('strict command blocks in the skills and docs', () => {
 
     it('pins every scanned file to eol=lf in .gitattributes', () => {
         // Resolved in an isolated repository holding only this tree's .gitattributes, so the check
-        // needs no `.git` here (a `git archive` export has none) and no other attributes leak in.
+        // needs no `.git` here (a `git archive` export has none). Nothing from the caller's Git
+        // setup may answer instead: no inherited GIT_* variable (GIT_DIR, GIT_WORK_TREE, …), no
+        // user or system config, no system or XDG attributes file, no template `info/attributes`.
         const rel = FILES.map((f) => path.relative(ROOT, f));
         const fixture = mkdtempSync(path.join(tmpdir(), 'ressim-gitattributes-'));
-        // No user or system config, so no core.attributesFile can answer for this tree.
-        const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
         try {
-            expect(spawnSync('git', ['init', '-q'], { cwd: fixture, env }).status).toBe(0);
-            copyFileSync(path.join(ROOT, '.gitattributes'), path.join(fixture, '.gitattributes'));
-            const attrs = spawnSync('git', ['check-attr', 'eol', '--', ...rel], {
-                cwd: fixture,
-                env,
-                encoding: 'utf8',
+            const repo = path.join(fixture, 'repo');
+            const home = path.join(fixture, 'home');
+            const templates = path.join(fixture, 'templates');
+            const noAttributes = path.join(fixture, 'no-attributes');
+            for (const dir of [repo, home, templates]) mkdirSync(dir);
+            writeFileSync(noAttributes, '');
+            const env: NodeJS.ProcessEnv = Object.fromEntries(
+                Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')),
+            );
+            Object.assign(env, {
+                HOME: home,
+                XDG_CONFIG_HOME: path.join(home, '.config'),
+                GIT_CONFIG_NOSYSTEM: '1',
+                GIT_CONFIG_GLOBAL: '/dev/null',
+                GIT_ATTR_NOSYSTEM: '1',
+                GIT_CEILING_DIRECTORIES: fixture,
             });
+            const git = (...args: string[]) =>
+                spawnSync('git', ['-c', `core.attributesFile=${noAttributes}`, ...args], {
+                    cwd: repo,
+                    env,
+                    encoding: 'utf8',
+                });
+            expect(git('init', '-q', `--template=${templates}`).status).toBe(0);
+            copyFileSync(path.join(ROOT, '.gitattributes'), path.join(repo, '.gitattributes'));
+            const attrs = git('check-attr', 'eol', '--', ...rel);
+            expect(attrs.stderr).toBe('');
             expect(attrs.status).toBe(0);
             const notPinned = attrs.stdout.split('\n').filter((l) => l && !l.endsWith(': eol: lf'));
             expect(notPinned).toEqual([]);
