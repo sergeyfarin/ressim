@@ -19,8 +19,8 @@ approves them):
   (ResSim's and Flow's, grid and timestep) fails the referee's rule, the change is *not
   estimable* and *inconclusive*, as in #216's judge: only a contracting sequence has an estimate.
   Otherwise ResSim's change and Flow's must have the same sign, and
-  `|dResSim - dFlow| <= max(10 % |dFlow|, 2 x (ResSim's error + Flow's error))`. A change smaller
-  than twice its own error is unresolved: *inconclusive*, never agreement.
+  `|dResSim - dFlow| <= max(10 % |dFlow|, 2 x (ResSim's error + Flow's error))`. A zero change or
+  one smaller than twice its own error is unresolved and judged *inconclusive* first.
 * **Refinement.** A ResSim observable whose grid or timestep sequence fails the 0.8 rule is
   *contradicted (refinement)* when Flow's sequence for it passes, and *inconclusive* when Flow's
   fails too (the reference has not converged there either).
@@ -101,7 +101,30 @@ def flow_problem(out: Path, record: dict, kvkh: float, refine: int, ts: int) -> 
     return None
 
 
-def load(out: Path, solver: str, kvkh: float, refine: int, ts: int) -> dict | None:
+def ressim_problem(out: Path, record: dict, solver: str, kvkh: float, refine: int, ts: int,
+                   legacy_revision: str | None) -> str | None:
+    """Check that the native record belongs to this point and matches the current Flow deck."""
+    point_key = key(kvkh, refine)
+    if (record.get("key"), record.get("solver"), record.get("kvkh"),
+            record.get("refine"), record.get("ts_level")) != (point_key, solver, kvkh, refine, ts):
+        return "record is for a different point or solver"
+    if (record.get("rate") != LADDER["injector_rate_rm3_day"] or
+            record.get("producer_density") is not None):
+        return "record used a different injector target or a fixed producer density"
+
+    prov = record.get("provenance")
+    if prov is None:
+        return None if legacy_revision else "missing ResSim provenance (regenerate with run_study.py)"
+    if not all(prov.get(field) for field in ("revision", "binary_sha256", "deck_sha256")):
+        return "incomplete ResSim provenance"
+    deck = out / "decks" / point_key / "CASE.DATA"
+    if not deck.exists() or hashlib.sha256(deck.read_bytes()).hexdigest() != prov["deck_sha256"]:
+        return "the Flow deck is missing or differs from the ResSim build's deck"
+    return None
+
+
+def load(out: Path, solver: str, kvkh: float, refine: int, ts: int,
+         legacy_revision: str | None = None) -> dict | None:
     folder = out / ("flow-records" if solver == "flow" else "ressim")
     path = folder / f"{key(kvkh, refine)}.ts{ts}.{solver}.json"
     if not path.exists():
@@ -113,7 +136,27 @@ def load(out: Path, solver: str, kvkh: float, refine: int, ts: int) -> dict | No
             REFUSED[(kvkh, refine, ts)] = problem
             return None
         FLOW_VERSIONS.add(record["provenance"]["flow_version"])
+    else:
+        problem = ressim_problem(out, record, solver, kvkh, refine, ts, legacy_revision)
+        if problem:
+            raise SystemExit(f"{path.name}: {problem}")
     return record
+
+
+def records_build(points: dict, legacy_revision: str | None) -> tuple[str | None, str | None]:
+    builds = set()
+    for (solver, _), point in points.items():
+        if solver == "flow":
+            continue
+        for record in point["runs"].values():
+            if record is None:
+                continue
+            provenance = record.get("provenance")
+            builds.add((provenance["revision"], provenance["binary_sha256"]) if provenance
+                       else (legacy_revision, None))
+    if len(builds) > 1:
+        raise SystemExit("ResSim records come from more than one build or mix stamped and legacy records")
+    return builds.pop() if builds else (None, None)
 
 
 def error_of(values: list[float]) -> tuple[float, dict]:
@@ -128,11 +171,11 @@ def worst(*verdicts: str) -> str:
     return max(verdicts, key=lambda v: ORDER[v]) if verdicts else "supported"
 
 
-def point(out: Path, solver: str, kvkh: float) -> dict:
+def point(out: Path, solver: str, kvkh: float, legacy_revision: str | None = None) -> dict:
     """Value, error, refinement and run checks of one solver at one kv/kh."""
     grids, steps = LADDER["grid_levels"], LADDER["ts_levels"]
     fine_r, fine_ts = grids[-1], steps[-1]
-    runs = {(r, ts): load(out, solver, kvkh, r, ts) for r in grids for ts in steps}
+    runs = {(r, ts): load(out, solver, kvkh, r, ts, legacy_revision) for r in grids for ts in steps}
     missing = [f"r{r} ts{ts}" + (f" (Flow record refused: {REFUSED[(kvkh, r, ts)]})"
                                  if solver == "flow" and (kvkh, r, ts) in REFUSED else "")
                for (r, ts), rec in runs.items() if rec is None]
@@ -198,11 +241,11 @@ def judge_sequences(ours: dict, flow: dict) -> dict:
                BANDS["numerical_error_multiple"] * (e_ours + e_flow))
     result["band"] = band
     unresolved = [who for who, d, e in (("ResSim", d_ours, e_ours), ("Flow", d_flow, e_flow))
-                  if abs(d) < BANDS["unresolved_richardson_multiple"] * e]
-    if gap > band:
-        verdict, reason = "contradicted", f"|dResSim - dFlow| {gap:.3g} > band {band:.3g}"
-    elif unresolved:
+                  if d == 0.0 or abs(d) < BANDS["unresolved_richardson_multiple"] * e]
+    if unresolved:
         verdict, reason = "inconclusive", f"{' and '.join(unresolved)} change unresolved"
+    elif gap > band:
+        verdict, reason = "contradicted", f"|dResSim - dFlow| {gap:.3g} > band {band:.3g}"
     elif d_ours * d_flow < 0:
         verdict, reason = "contradicted", "opposite sign"
     else:
@@ -230,11 +273,14 @@ def refinement_verdict(name: str, ours: dict, flow: dict) -> tuple[str, str]:
 
 
 def run_check_verdict(p: dict) -> tuple[str, list[str]]:
-    if p["missing"]:
-        return "inconclusive", [f"missing runs: {', '.join(p['missing'])}"]
-    if p["incomplete"]:
-        return "contradicted", [f"did not reach the horizon: {'; '.join(p['incomplete'])}"]
     reasons = []
+    if p["missing"]:
+        reasons.append(f"missing runs: {', '.join(p['missing'])}")
+    if p["incomplete"]:
+        reasons.append(f"did not reach the horizon: {'; '.join(p['incomplete'])}")
+        return "contradicted", reasons
+    if reasons:
+        return "inconclusive", reasons
     worst_sum = max(c["allocation_sum"] for c in p["checks"].values())
     worst_closure = max(max(c["closure_water"], c["closure_oil"]) for c in p["checks"].values())
     worst_bhp = max(c["max_injector_bhp"] for c in p["checks"].values())
@@ -252,12 +298,6 @@ def revision() -> str:
                           capture_output=True, text=True, cwd=HERE).stdout.strip()
 
 
-def records_revision(out: Path) -> str:
-    """The revision `run_study.py` built the ResSim binary from, stamped beside its snapshot."""
-    stamp = out / "bin" / "REVISION"
-    return stamp.read_text().strip() if stamp.exists() else "unknown (no bin/REVISION)"
-
-
 def fmt(value: float, name: str) -> str:
     if math.isnan(value):
         return "—"
@@ -273,9 +313,14 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--markdown", type=Path)
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--legacy-ressim-revision", help="explicit build revision for archived "
+                        "ResSim records without per-record provenance; the replay is marked unverified")
     args = parser.parse_args()
     kvs = LADDER["kvkh"]
-    points = {(s, kv): point(args.out, s, kv) for s in (*SOLVERS, "flow") for kv in kvs}
+    points = {(s, kv): point(args.out, s, kv, args.legacy_ressim_revision)
+              for s in (*SOLVERS, "flow") for kv in kvs}
+    records_rev, records_binary = records_build(points, args.legacy_ressim_revision)
+    legacy = records_binary is None and records_rev is not None
     if len(FLOW_VERSIONS) > 1:
         raise SystemExit(f"Flow records come from more than one Flow: {sorted(FLOW_VERSIONS)}")
     complete = {k: p for k, p in points.items() if "values" in p}
@@ -303,21 +348,25 @@ def main() -> int:
             elif ("flow", kv) not in complete:
                 verdict = worst(verdict, "inconclusive")
                 reasons.append("Flow reference incomplete")
-            adjacent = {pair: c for pair, c in changes.items() if pair[0] == s and kv in pair[1:]}
-            for (_, a, b), per in adjacent.items():
-                for name, change in per.items():
-                    if change["verdict"] != "supported":
-                        verdict = worst(verdict, change["verdict"])
+            for a, b in zip(kvs, kvs[1:]):
+                if kv not in (a, b):
+                    continue
+                per = changes.get((s, a, b))
+                if per is None:
+                    verdict = worst(verdict, "inconclusive")
+                    reasons.append(f"{a:g}→{b:g} sensitivity unavailable (incomplete runs)")
+                else:
+                    verdict = worst(verdict, *(change["verdict"] for change in per.values()))
             rows.append({"solver": s, "kvkh": kv, "verdict": verdict, "reasons": reasons,
                          "refinement": refinement})
 
     lines = []
     rev = revision()
-    records_rev = records_revision(args.out)
     lines.append(f"Ladder `{LADDER_PATH.name}` (grid levels split "
                  f"{'the layers only' if LADDER.get('grid_mode') == 'z' else 'every cell'}). "
                  f"Judged by `tools/layered_kvkh_audit/judge.py` at `{rev}` on ResSim records "
-                 f"built from `{records_rev}`; "
+                 f"built from `{records_rev or 'unknown (no ResSim records)'}`"
+                 f"{' (legacy, build reported by caller and unverified)' if legacy else ''}; "
                  f"Flow records from `{next(iter(FLOW_VERSIONS), 'none').splitlines()[0]}`, each "
                  f"checked against its deck and time-step cap; bands **{LADDER['bands_status']}**.\n")
     if REFUSED:
@@ -335,12 +384,15 @@ def main() -> int:
     for row in rows:
         p = points[(row["solver"], row["kvkh"])]
         c = p["checks"]
-        horizon = ("150 / 150 d" if not p["incomplete"] and not p["missing"]
+        days = LADDER["horizon_days"]
+        horizon = (f"{days:g} / {days:g} d" if not p["incomplete"] and not p["missing"]
                    else "; ".join(p["incomplete"] + p["missing"]))
-        sub = " / ".join(str(c[rt]["substeps"]) if rt in c else "—" for rt in ((BASE_R, 0), (FINE_R, fine_ts)))
-        closure = max(max(x["closure_water"], x["closure_oil"]) for x in c.values()) if c else math.nan
-        alloc = max(x["allocation_sum"] for x in c.values()) if c else math.nan
-        bhp = max(x["max_injector_bhp"] for x in c.values()) if c else math.nan
+        sub = " / ".join(str(c[rt]["substeps"]) if rt in c and c[rt]["substeps"] is not None else "—"
+                         for rt in ((BASE_R, 0), (FINE_R, fine_ts)))
+        measured = [x for x in c.values() if x["substeps"] is not None]
+        closure = max((max(x["closure_water"], x["closure_oil"]) for x in measured), default=math.nan)
+        alloc = max((x["allocation_sum"] for x in measured), default=math.nan)
+        bhp = max((x["max_injector_bhp"] for x in measured), default=math.nan)
         if "refinement" in p:
             grid_c = max(p["refinement"][n]["grid"]["contraction"] for n in BANDED)
             ts_c = max(p["refinement"][n]["ts"]["contraction"] for n in BANDED)
@@ -409,7 +461,7 @@ def main() -> int:
                  "judged by the sensitivity rule with the timestep sequence on that level alone. "
                  f"Of the {len(BANDED)} banded observables: supported (resolved, same sign, within "
                  "band) / inconclusive (unresolved or not estimable) / contradicted; then every "
-                 "observable whose magnitude gap is outside its band where one is estimable.\n")
+                 "contradicted observable whose magnitude gap exceeds its band.\n")
     lines.append("| Change | Solver | " + " | ".join(f"r = {r}" for r in LADDER["grid_levels"]) + " |")
     lines.append("| --- | --- |" + " --- |" * len(LADDER["grid_levels"]))
     same_grid = {}
@@ -428,7 +480,7 @@ def main() -> int:
                 same_grid[f"{s}:{a}->{b}:r{r}"] = per
                 count = {v: sum(c["verdict"] == v for c in per.values()) for v in ORDER}
                 outside = [n for n, c in per.items()
-                           if not math.isnan(c["band"]) and c["gap"] > c["band"]]
+                           if c["verdict"] == "contradicted" and c["gap"] > c["band"]]
                 resolved = [n for n, c in per.items() if c["verdict"] == "supported"]
                 cells.append(f"{count['supported']} / {count['inconclusive']} / "
                              f"{count['contradicted']}"
@@ -460,7 +512,7 @@ def main() -> int:
         lines.append("| ---: | --- | --- | --- | ---: | ---: | ---: |")
         for run in worker["runs"]:
             native = points[(run["solver"], run["kvkh"])]["runs"].get((BASE_R, 0))
-            if native is None:
+            if native is None or not native["reports"]:
                 gap, nsub = "—", "—"
             else:
                 end = native["reports"][-1]
@@ -476,7 +528,8 @@ def main() -> int:
     if args.markdown:
         args.markdown.write_text(text)
     if args.json:
-        dump = {"revision": rev, "records_revision": records_rev, "rows": rows,
+        dump = {"revision": rev, "records_revision": records_rev, "records_binary_sha256": records_binary,
+                "legacy_ressim": legacy, "rows": rows,
                 "values": {f"{s}:{kv}": {"values": p.get("values"), "errors": p.get("errors")}
                            for (s, kv), p in points.items()},
                 "changes": {f"{s}:{a}->{b}": per for (s, a, b), per in changes.items()},

@@ -14,8 +14,8 @@ converted to the ResSim record shape by `flow_record.py`.
 
 Flow runs are skipped when their output directory already holds a finished run of the same deck
 by the same Flow (the deck hash and `flow --version` are stamped beside it). ResSim records are
-always rewritten. Uses `python3` (Flow's `opm.io` is a system package); nothing beyond the
-standard library is needed here.
+always rewritten with the revision, test-binary hash and the deck hash from that same binary.
+The Flow converter uses the system Python's `opm.io`.
 """
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -34,11 +35,11 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 MANIFEST = REPO / "src" / "lib" / "ressim" / "Cargo.toml"
 sys.path.insert(0, str(HERE))
-from study_ladder import GRID_MODE, LADDER, LADDER_PATH, key  # noqa: E402
+from study_ladder import GRID_MODE, LADDER, key  # noqa: E402
 
 
 _BINARY: list[str] = []
-_OUT: list[Path] = []
+_SCRATCH: list[Path] = []
 
 
 def test_binary() -> str:
@@ -61,23 +62,24 @@ def test_binary() -> str:
         if not _BINARY:
             raise SystemExit("cargo built no library test binary")
         # A snapshot, so a rebuild during a long study cannot change the binary half way.
-        snapshot = Path(_OUT[0]) / "bin" / "ressim-tests"
-        snapshot.parent.mkdir(parents=True, exist_ok=True)
+        snapshot = _SCRATCH[0] / "ressim-tests"
         shutil.copy2(_BINARY[0], snapshot)
         _BINARY[0] = str(snapshot)
         # The revision the binary was built from, for judge.py's provenance line.
         described = subprocess.run(["git", "describe", "--always", "--dirty", "--abbrev=8"],
-                                   capture_output=True, text=True, cwd=HERE).stdout.strip()
+                                   capture_output=True, text=True, check=True, cwd=HERE).stdout.strip()
         (snapshot.parent / "REVISION").write_text(described + "\n")
     return _BINARY[0]
 
 
 def cargo_driver(name: str, env: dict[str, str]) -> str:
     """Run one `#[ignore]`d driver of `tests::layered_kvkh_audit` and return its output."""
+    driver_env = {**os.environ, "KVKH_GRID": GRID_MODE, **env}
+    driver_env.pop("KVKH_PRODUCER_DENSITY", None)  # The density bracket uses the driver directly.
     result = subprocess.run(
         [test_binary(), "--ignored", "--nocapture", "--exact",
          f"tests::layered_kvkh_audit::{name}"],
-        env={**os.environ, "KVKH_GRID": GRID_MODE, **env}, capture_output=True, text=True,
+        env=driver_env, capture_output=True, text=True,
     )
     if result.returncode != 0:
         raise SystemExit(f"{name} failed ({env}):\n{result.stdout}\n{result.stderr}")
@@ -93,10 +95,10 @@ def points(args, with_ts: bool) -> list[tuple]:
     return [(k, r) for k in kvkh for r in grid]
 
 
-def write_decks(out: Path, args) -> None:
+def write_decks(deck_dir: Path, args) -> None:
     spec = ";".join(f"{k},{r}" for k, r in points(args, with_ts=False))
     cargo_driver("opm_layered_kvkh_write_decks", {
-        "KVKH_DECK_DIR": str(out / "decks"), "KVKH_POINTS": spec,
+        "KVKH_DECK_DIR": str(deck_dir), "KVKH_POINTS": spec,
         "KVKH_RATE": str(LADDER["injector_rate_rm3_day"]),
     })
     print(f"decks: {spec}")
@@ -164,7 +166,23 @@ def flow_stage(out: Path, args) -> None:
 
 
 def ressim_stage(out: Path, args) -> None:
-    test_binary()
+    binary = Path(test_binary())
+    scratch = binary.parent
+    revision = (scratch / "REVISION").read_text().strip()
+    with binary.open("rb") as stream:
+        binary_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+    # Generate the decks from this very binary, even for a standalone ResSim stage.
+    # Existing Flow decks may have come from a different revision or configuration.
+    write_decks(scratch / "decks", args)
+    deck_hashes = {
+        key(k, r): hashlib.sha256((scratch / "decks" / key(k, r) / "CASE.DATA").read_bytes()).hexdigest()
+        for k, r in points(args, with_ts=False)
+    }
+
+    dest = out / "ressim"
+    dest.mkdir(exist_ok=True)
+    records = scratch / "ressim"
+    records.mkdir()
     rate = str(LADDER["injector_rate_rm3_day"])
     jobs = [(solver, point) for point in points(args, with_ts=True) for solver in ("fim", "impes")]
     # Finest grids and timesteps first: they take longest.
@@ -172,10 +190,20 @@ def ressim_stage(out: Path, args) -> None:
 
     def run(job):
         solver, (kvkh, refine, ts) = job
-        return cargo_driver("opm_layered_kvkh_run_ressim", {
-            "KVKH_OUT": str(out / "ressim"), "KVKH_SOLVER": solver,
+        point_key = key(kvkh, refine)
+        filename = f"{point_key}.ts{ts}.{solver}.json"
+        (dest / filename).unlink(missing_ok=True)
+        output = cargo_driver("opm_layered_kvkh_run_ressim", {
+            "KVKH_OUT": str(records), "KVKH_SOLVER": solver,
             "KVKH_POINTS": f"{kvkh},{refine},{ts}", "KVKH_RATE": rate,
         })
+        path = records / filename
+        record = json.loads(path.read_text())
+        record["provenance"] = {"revision": revision, "binary_sha256": binary_sha256,
+                                "deck_sha256": deck_hashes[point_key]}
+        path.write_text(json.dumps(record) + "\n")
+        path.replace(dest / filename)
+        return output
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         for text in pool.map(run, jobs):
@@ -184,7 +212,7 @@ def ressim_stage(out: Path, args) -> None:
                     print(f"  {line}", flush=True)
 
 
-def prereq_stage(out: Path, args) -> None:
+def prereq_stage(out: Path) -> None:
     spec = ";".join(f"{k},{r}" for k, r in LADDER["prerequisite_points"])
     cargo_driver("opm_layered_kvkh_prerequisites", {
         "KVKH_OUT": str(out / "prereq"), "KVKH_POINTS": spec,
@@ -204,14 +232,20 @@ def main() -> int:
     parser.add_argument("--ts", type=int, nargs="+")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    _OUT.append(args.out)
-    stages = {"decks": write_decks, "prereq": prereq_stage, "flow": flow_stage,
-              "ressim": ressim_stage}
-    for stage in ("decks", "prereq", "flow", "ressim"):
-        if stage in args.stage:
-            started = time.perf_counter()
-            stages[stage](args.out, args)
-            print(f"== {stage}: {time.perf_counter() - started:.0f} s", flush=True)
+    args.out = args.out.resolve()
+    stages = {
+        "decks": lambda: write_decks(args.out / "decks", args),
+        "prereq": lambda: prereq_stage(args.out),
+        "flow": lambda: flow_stage(args.out, args),
+        "ressim": lambda: ressim_stage(args.out, args),
+    }
+    with tempfile.TemporaryDirectory(prefix=".kvkh-", dir=args.out) as scratch:
+        _SCRATCH.append(Path(scratch))
+        for stage, run in stages.items():
+            if stage in args.stage:
+                started = time.perf_counter()
+                run()
+                print(f"== {stage}: {time.perf_counter() - started:.0f} s", flush=True)
     return 0
 
 

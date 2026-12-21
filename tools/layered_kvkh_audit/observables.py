@@ -92,7 +92,7 @@ def observables(record: dict, ladder: dict[str, Any]) -> dict[str, float]:
     return out
 
 
-def checks(record: dict, ladder: dict[str, Any]) -> dict[str, float]:
+def checks(record: dict, ladder: dict[str, Any]) -> dict:
     """Run-level checks over every report: horizon, closure, allocation sum, injector control."""
     pore_volume = ladder["pore_volume_m3"]
     reports = record["reports"]
@@ -100,21 +100,25 @@ def checks(record: dict, ladder: dict[str, Any]) -> dict[str, float]:
         water0, oil0 = record["closure_baseline_sc"]
     else:
         water0, oil0 = record["initial_inventory_sc"]
-    closure_water = max(abs(r["inventory_sc"][0] - water0 - (r["cum_well"][2] - r["cum_well"][1]))
-                        for r in reports) / pore_volume
-    closure_oil = max(abs(r["inventory_sc"][1] - oil0 + r["cum_well"][0])
-                      for r in reports) / pore_volume
+    closure_water = max((abs(r["inventory_sc"][0] - water0 - (r["cum_well"][2] - r["cum_well"][1]))
+                         for r in reports), default=float("nan")) / pore_volume
+    closure_oil = max((abs(r["inventory_sc"][1] - oil0 + r["cum_well"][0])
+                       for r in reports), default=float("nan")) / pore_volume
+    end = reports[-1] if reports else {}
+    horizon = ladder["horizon_days"]
     return {
         "achieved_days": record["achieved_days"],
         "requested_days": record["requested_days"],
-        "complete": float(record["terminal"] == "complete"
-                          and abs(record["achieved_days"] - record["requested_days"]) < 1e-7),
+        "complete": (record["terminal"] == "complete"
+                     and abs(record["achieved_days"] - horizon) < 1e-7
+                     and abs(record["requested_days"] - horizon) < 1e-7
+                     and abs(end.get("t", 0.0) - horizon) < 1e-7),
         "closure_water": closure_water,
         "closure_oil": closure_oil,
-        "allocation_sum": max(max(r["sum_mismatch"]) for r in reports),
-        "max_injector_bhp": max(r["bhp"][0] for r in reports),
-        "substeps": reports[-1]["substeps"],
-        "newton": reports[-1].get("newton"),
-        "retries": reports[-1].get("retries"),
+        "allocation_sum": max((max(r["sum_mismatch"]) for r in reports), default=float("nan")),
+        "max_injector_bhp": max((r["bhp"][0] for r in reports), default=float("nan")),
+        "substeps": end.get("substeps"),
+        "newton": end.get("newton"),
+        "retries": end.get("retries"),
         "warnings": len(record.get("warnings") or []),
     }

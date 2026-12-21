@@ -2,8 +2,8 @@
 
 `sweep_vertical`'s 48 × 1 × 5 layered section with gravity on, a hydrostatic initial state, a
 fully perforated producer on BHP and the injector on a reservoir-volume rate, swept over
-kv/kh ∈ {0.001, 0.01, 0.1, 1} on IMPES, FIM and OPM Flow, at three grid levels and three
-timestep levels each. Results and verdicts:
+kv/kh ∈ {0.001, 0.01, 0.1, 1} on IMPES, FIM and OPM Flow, at three timestep levels on every grid.
+Results and verdicts:
 [`docs/BLACK_OIL_VALIDATION.md` → #217](../../docs/BLACK_OIL_VALIDATION.md#217--layered-waterflood-kvkh-sensitivity-against-flow-2026-12-15).
 
 | File | What it does |
@@ -36,4 +36,8 @@ ResSim driver with `KVKH_PRODUCER_DENSITY`; the command is in the validation doc
 For the layers-only ladder, set `KVKH_LADDER=$PWD/tools/layered_kvkh_audit/ladder-z.json` on every
 command and give it its own `--out` (about 17 minutes on 7 cores).
 
-Run records are not committed; the commands above regenerate them.
+The commands above regenerate the run records. Each ResSim record carries its build revision,
+test-binary hash and deck hash. If a partial rerun leaves records from different builds, rerun
+the native stage for the full ladder before judging. To replay archived records from before
+per-record stamping, pass `judge.py --legacy-ressim-revision <recorded build revision>`. The
+judge marks the reported revision as unverified and refuses to mix legacy and stamped records.
