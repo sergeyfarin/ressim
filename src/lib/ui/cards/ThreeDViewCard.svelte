@@ -126,8 +126,8 @@
                         / {Math.max(0, selectedOutput3D.history.length - 1)}</span
                     >
                     {#if selectedOutput3D.replayTime !== null}
-                        {@const hrs = selectedOutput3D.replayTime * 24}
-                        {@const yrs = selectedOutput3D.replayTime / 365.25}
+                        {const hrs = $derived(selectedOutput3D.replayTime * 24)}
+                        {const yrs = $derived(selectedOutput3D.replayTime / 365.25)}
                         <span class="ml-1 text-muted-foreground">
                             ({selectedOutput3D.replayTime < 1
                                 ? `${hrs.toFixed(1)} hrs`

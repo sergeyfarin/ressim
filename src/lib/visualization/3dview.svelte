@@ -1576,7 +1576,7 @@
             >
                 <canvas
                     bind:this={legendCanvas}
-                    class:legend-canvas--ternary={isTernaryBlend(showProperty)}
+                    class={{ "legend-canvas--ternary": isTernaryBlend(showProperty) }}
                     width={isTernaryBlend(showProperty) ? 140 : 200}
                     height={isTernaryBlend(showProperty) ? 78 : 18}
                     style={isTernaryBlend(showProperty)

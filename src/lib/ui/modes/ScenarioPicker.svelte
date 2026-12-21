@@ -79,7 +79,7 @@
     <div class="ui-panel-kicker text-muted-foreground">Scenario Selection</div>
     <div class="grid grid-cols-[repeat(auto-fill,minmax(16rem,18rem))] items-start gap-2">
       {#each SCENARIO_GROUPS as group}
-        {@const groupScenarios = SCENARIOS.filter((s) => getScenarioGroup(s) === group.key)}
+        {const groupScenarios = $derived(SCENARIOS.filter((s) => getScenarioGroup(s) === group.key))}
         {#if groupScenarios.length > 0}
           <section
             aria-labelledby={`scenario-group-${group.key}`}

@@ -22,7 +22,7 @@ wasm = ["dep:wasm-bindgen", "dep:js-sys", "dep:serde-wasm-bindgen"]
 [dependencies]
 wasm-bindgen = { version = "0.2.130", optional = true }
 js-sys = { version = "0.3.107", optional = true }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde-wasm-bindgen = { version = "0.6.5", optional = true }
 console_error_panic_hook = { version = "0.1.7", optional = true }
 faer = { version = "0.24.4", default-features = false, features = ["std", "sparse-linalg"] }
@@ -32,15 +32,15 @@ libm = "0.2.16"
 nalgebra = "0.35.0"
 # For sparse matrices (the 'A' in Ax=b)
 sprs = "0.11.6"
-rand = "0.10.4"
+rand = "0.10.5"
 
 [dependencies.getrandom]
-version = "0.4.3"
+version = "0.4.4"
 
 # wasm_js is getrandom's browser backend. Scoped to wasm32 so a native build does not ask for a
 # backend that only exists there.
 [target.'cfg(target_arch = "wasm32")'.dependencies.getrandom]
-version = "0.4.3"
+version = "0.4.4"
 features = ["wasm_js"]
 
 [dev-dependencies]
@@ -53,4 +53,4 @@ features = ["wasm_js"]
 # `float_roundtrip` because the default parser misreads about one f64 in ten by an ulp, and the
 # compositional checkpoint test (`comp_api_checkpoint_*`) asserts a bit-exact JSON roundtrip.
 # Without it that test passes or fails by which values the run happens to produce (#75).
-serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
