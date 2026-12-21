@@ -124,7 +124,7 @@ the pull request against the canonical repository, in one fresh shell that stops
 failure:
 
 ```sh
-bash -c "$(cat <<'EOF'
+script=$(cat <<'EOF'
 set -euo pipefail
 repo=$(bash scripts/canonical-repo.sh)
 dest=$(bash scripts/canonical-repo.sh --push origin)
@@ -144,7 +144,7 @@ git push -u origin "$branch"
 gh pr create -R "$repo" --base master --head "$dest_login:$branch" \
   --title "<title>" --body-file <file>
 EOF
-)"
+) && bash -c "$script"
 ```
 
 Everything is checked before the push. `dest` is the one repository `git push origin`

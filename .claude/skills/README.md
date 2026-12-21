@@ -141,15 +141,18 @@ With smaller models, or for long tasks:
   never relies on a variable set by another block or by prose; a value one step reports is
   written literally into the next command. A block whose later lines depend on earlier ones
   stops at the first failure in any shell: join it with `&&`, or run it in a fresh shell,
-  `bash -c "$(cat <<'EOF'` on the first line, `set -euo pipefail` next, then the steps, then
-  `EOF` and `)"` each on a line of their own. Put that block's fence and its `EOF` at column 0,
-  outside any list item, so the block still works when copied verbatim from the raw file.
-  Never rely on `( set -euo pipefail … )`: bash ignores `set -e` inside a subshell that runs
-  where errexit is ignored (an `if` or `while` condition, any command of an `&&`/`||` list but
-  the last, after `!`), and some agent harnesses run every command there, so the subshell
-  carries on after a failure and can print a success line (#240). Run a new block in plain
-  `bash`, and again as `{ <block>; } || echo "failed: $?"`, where `set -e` is ignored; a
-  failing step must stop it in both.
+  `script=$(cat <<'EOF'` on the first line, `set -euo pipefail` next, then the steps, then
+  `EOF` and `) && bash -c "$script"` each on a line of their own. The `&&` matters: if the
+  script cannot be read (`cat` missing, say), the assignment fails and nothing runs, where
+  `bash -c "$(cat …)"` would run an empty script and return 0. Put that block's fence and its
+  `EOF` at column 0, outside any list item, so the block still works when copied verbatim from
+  the raw file. Never rely on `( set -euo pipefail … )`: bash ignores `set -e` inside a subshell
+  that runs where errexit is ignored (an `if` or `while` condition, any command of an `&&`/`||`
+  list but the last, after `!`), and some agent harnesses run every command there, so the
+  subshell carries on after a failure and can print a success line (#240). Run a new block in
+  plain `bash`, and again as `{ <block>; } || echo "failed: $?"`, where `set -e` is ignored; a
+  failing step and a failed script load must each stop it in both.
+  `scripts/doc-strict-blocks.test.ts` checks all of this for every such block.
 - A command's result is judged by that command's own exit status. Never pipe a survey into `wc`
   or `grep` and read the count; count with `awk`. A guard written as `test … || echo "stop"`
   does not stop the next line: put what must not run inside the `if`.

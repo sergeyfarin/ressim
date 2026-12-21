@@ -19,7 +19,7 @@ path, and a changed last bit is a changed answer. Section 3 lists them. Read it 
 ## 1. Survey first
 
 ```sh
-bash -c "$(cat <<'EOF'
+script=$(cat <<'EOF'
 set -euo pipefail
 repo=$(bash scripts/canonical-repo.sh)
 survey() {  # survey <label> <command...>: print the rows, then "<label>: <count>" or UNCHECKED
@@ -36,7 +36,7 @@ survey "code-scanning alerts" gh api --paginate "repos/$repo/code-scanning/alert
 survey "secret-scanning alerts" gh api --paginate "repos/$repo/secret-scanning/alerts?state=open&per_page=100" --jq '.[].number'
 survey "blocked issues" gh issue list -R "$repo" --label blocked --state open --limit 500 --json number,title --jq '.[] | "#\(.number) \(.title)"'
 EOF
-)"
+) && bash -c "$script"
 ```
 
 - `repo` is the canonical repository from `scripts/canonical-repo.sh` (`upstream` when that
@@ -73,7 +73,7 @@ upgrades waiting on a peer range; this run is when they get rechecked.
   completely to exactly 64 bytes; anything else prints nothing to stdout and exits non-zero:
 
 ```sh
-bash -c "$(cat <<'EOF'
+script=$(cat <<'EOF'
 set -euo pipefail
 i=$(pnpm view pnpm@<v> dist.integrity)
 case $i in sha512-?*) ;; *) echo "not a sha512 integrity" >&2; exit 1 ;; esac
@@ -81,7 +81,7 @@ h=$(printf '%s' "${i#sha512-}" | base64 -d | od -An -v -tx1 | tr -d ' \n')
 [ "${#h}" -eq 128 ] || { echo "digest is not 64 bytes" >&2; exit 1; }
 printf '%s\n' "$h"
 EOF
-)"
+) && bash -c "$script"
 ```
 - **Rust**: raise direct versions in `src/lib/ressim/Cargo.toml` and
   `crates/ressim-py/Cargo.toml`, then `cargo update` (one `Cargo.lock` at the root). CI uses the
@@ -129,13 +129,13 @@ exists, labelled `blocked` with the prerequisite named).
   minor. Run:
 
 ```sh
-bash -c "$(cat <<'EOF'
+script=$(cat <<'EOF'
 set -euo pipefail
 base=$(bash scripts/canonical-repo.sh --remote)
 mb=$(git merge-base "$base/master" HEAD)
 node scripts/dependency-major-moves.mjs --base "$mb"
 EOF
-)"
+) && bash -c "$script"
 ```
 
 Equal package lists do not mean nothing moved: a caller can move to a new major while others
@@ -185,7 +185,7 @@ at the first failure and exits non-zero even where the calling shell ignores `se
 the command's own exit status is 0 before reporting any gate as passed:
 
 ```sh
-bash -c "$(cat <<'EOF'
+script=$(cat <<'EOF'
 set -euo pipefail
 RESIM_BUILD_SHA=$(git rev-parse HEAD); export RESIM_BUILD_SHA
 RESIM_BUILD_REF=$(git branch --show-current); export RESIM_BUILD_REF
@@ -199,7 +199,7 @@ bash scripts/benchmarks.sh check --tier fast
 pnpm run package:dist
 bash scripts/smoke-preview.sh
 EOF
-)"
+) && bash -c "$script"
 ```
 
 `validate:full` ends with the production build, which records `RESIM_BUILD_SHA` and the base
@@ -214,7 +214,7 @@ no dependency-tree comparison is a safe filter. Check against the commit this br
 from:
 
 ```sh
-bash -c "$(cat <<'EOF'
+script=$(cat <<'EOF'
 set -euo pipefail
 base=$(bash scripts/canonical-repo.sh --remote)
 mb=$(git merge-base "$base/master" HEAD)
@@ -224,7 +224,7 @@ else
   echo "Rust dependency configuration changed: run the cross-solver gate and benchmarks.sh check"
 fi
 EOF
-)"
+) && bash -c "$script"
 ```
 
 A `git diff` that fails is reported as "changed", so an error runs the gates rather than

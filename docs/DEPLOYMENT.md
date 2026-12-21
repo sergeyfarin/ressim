@@ -39,7 +39,7 @@ smoke. (A plain `( set -euo pipefail … )` subshell does not give that: see
 
 ```bash
 # Production root layout; includes the full Vitest suite and Rust IMPES gate.
-bash -c "$(cat <<'EOF'
+script=$(cat <<'EOF'
 set -euo pipefail
 RESIM_BUILD_SHA=$(git rev-parse HEAD); export RESIM_BUILD_SHA
 RESIM_BUILD_REF=$(git branch --show-current); export RESIM_BUILD_REF
@@ -48,12 +48,12 @@ pnpm run validate:product
 pnpm run package:dist
 bash scripts/smoke-preview.sh
 EOF
-)"
+) && bash -c "$script"
 ```
 
 ```bash
 # Optional legacy layout; reuses the same validated numerical engine.
-bash -c "$(cat <<'EOF'
+script=$(cat <<'EOF'
 set -euo pipefail
 RESIM_BUILD_SHA=$(git rev-parse HEAD); export RESIM_BUILD_SHA
 RESIM_BUILD_REF=$(git branch --show-current); export RESIM_BUILD_REF
@@ -62,7 +62,7 @@ pnpm run build
 pnpm run package:dist
 bash scripts/smoke-preview.sh
 EOF
-)"
+) && bash -c "$script"
 ```
 
 `smoke-preview.sh` starts and stops a loopback Vite preview and runs the existing Playwright

@@ -4,17 +4,26 @@
  * as green. `( set -euo pipefail … )` does not guarantee that. Bash ignores `set -e` inside a
  * subshell that itself runs where errexit is ignored (an `if` condition, the left side of
  * `&&`/`||`, after `!`), and some agent harnesses run every command in such a context (#240).
- * The blocks therefore run in a fresh shell: `bash -c "$(cat <<'EOF'` … `EOF` / `)"`.
+ * The blocks therefore run in a fresh shell:
+ *
+ *     script=$(cat <<'EOF'
+ *     set -euo pipefail
+ *     …
+ *     EOF
+ *     ) && bash -c "$script"
+ *
+ * The `&&` is load-bearing: `bash -c "$(cat …)"` runs an empty script and returns 0 when the
+ * script cannot be read.
  *
  * These tests pin that form for every fenced block that sets `set -euo pipefail`, and run each
- * block, verbatim, where `set -e` is ignored with a failing first step injected: nothing after
- * the failure may run and the caller must see a non-zero status. The run happens in an empty
- * temporary directory with a PATH that holds only `bash` and `cat`, so a block that regressed to
- * a form that keeps going cannot reach git, gh, pnpm or the network.
+ * block verbatim where `set -e` is ignored, twice: with a failing first step injected, and with `cat` missing so the script cannot
+ * be loaded. Either way nothing in the block may run and the caller must see a non-zero status.
+ * The runs happen in an empty temporary directory with a PATH that holds only `bash` (and `cat`
+ * for the first probe), so a block that regressed cannot reach git, gh, pnpm or the network.
  */
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,6 +44,9 @@ const FILES = [
     path.join(ROOT, 'AGENTS.md'),
     path.join(ROOT, 'README.md'),
 ];
+
+const OPEN = `script=$(cat <<'EOF'`;
+const CLOSE = [`EOF`, `) && bash -c "$script"`];
 
 type Block = { where: string; indent: string; body: string };
 
@@ -60,7 +72,43 @@ const PLACEHOLDERS: [string, string][] = [
     ['<file>', 'f'],
 ];
 
+/** Run `src` as the left side of `||`, where bash ignores `set -e`, with only `tools` on PATH. */
+function runWhereSetEIsIgnored(src: string, tools: string[]) {
+    const sandbox = mkdtempSync(path.join(tmpdir(), 'ressim-strict-block-'));
+    try {
+        const bin = path.join(sandbox, 'bin');
+        const work = path.join(sandbox, 'work');
+        mkdirSync(bin);
+        mkdirSync(work);
+        for (const tool of tools) {
+            const real = spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' });
+            symlinkSync(real.stdout.trim(), path.join(bin, tool));
+        }
+        const r = spawnSync(
+            path.join(bin, 'bash'),
+            ['-c', 'set -e\n{ eval "$BLOCK"\n} || echo "caller saw status $?"'],
+            { cwd: work, env: { BLOCK: src, PATH: bin }, encoding: 'utf8', timeout: 20_000 },
+        );
+        return `${r.stdout}${r.stderr}`;
+    } finally {
+        rmSync(sandbox, { recursive: true, force: true });
+    }
+}
+
+/** The block with its placeholders filled and `lines` inserted after `set -euo pipefail`. */
+function inject(b: Block, lines: string[]) {
+    let src = b.body;
+    for (const [from, to] of PLACEHOLDERS) src = src.split(from).join(to);
+    const out = src.replace(
+        /^([ \t]*)set -euo pipefail[ \t]*$/m,
+        (_m, indent: string) => [`${indent}set -euo pipefail`, ...lines.map((l) => indent + l)].join('\n'),
+    );
+    expect(out).not.toBe(src);
+    return out;
+}
+
 const blocks = strictBlocks();
+const cases = blocks.map((b) => [b.where, b] as const);
 
 describe('strict command blocks in the skills and docs', () => {
     it('finds the blocks it guards', () => {
@@ -68,49 +116,27 @@ describe('strict command blocks in the skills and docs', () => {
         expect(blocks.length).toBeGreaterThanOrEqual(9);
     });
 
-    it.each(blocks.map((b) => [b.where, b] as const))('%s runs in a fresh shell', (_where, b) => {
+    it.each(cases)('%s runs in a fresh shell', (_where, b) => {
         const lines = b.body.replace(/\n$/, '').split('\n');
         const code = lines.filter((l) => !/^#/.test(l));
         // Column 0, so the heredoc terminator still matches when the raw file is copied verbatim.
         expect(b.indent).toBe('');
-        expect(code[0]).toBe(`bash -c "$(cat <<'EOF'`);
+        expect(code[0]).toBe(OPEN);
         expect(code[1]).toBe('set -euo pipefail');
-        expect(code.slice(-2)).toEqual(['EOF', ')"']);
+        expect(code.slice(-2)).toEqual(CLOSE);
         expect(code.slice(2, -2)).not.toContain('EOF');
     });
 
-    it.each(blocks.map((b) => [b.where, b] as const))(
-        '%s stops at a failing step where set -e is ignored',
-        (_where, b) => {
-            let src = b.body;
-            for (const [from, to] of PLACEHOLDERS) src = src.split(from).join(to);
-            const injected = src.replace(
-                /^([ \t]*)set -euo pipefail[ \t]*$/m,
-                '$1set -euo pipefail\n$1false\n$1echo SENTINEL-AFTER-FAILURE',
-            );
-            expect(injected).not.toBe(src);
+    it.each(cases)('%s stops at a failing step where set -e is ignored', (_where, b) => {
+        const out = runWhereSetEIsIgnored(inject(b, ['false', 'echo SENTINEL-AFTER-FAILURE']), ['bash', 'cat']);
+        expect(out).not.toContain('SENTINEL-AFTER-FAILURE');
+        expect(out).toContain('caller saw status 1');
+    });
 
-            const sandbox = mkdtempSync(path.join(tmpdir(), 'ressim-strict-block-'));
-            try {
-                const bin = path.join(sandbox, 'bin');
-                const work = path.join(sandbox, 'work');
-                spawnSync('mkdir', ['-p', bin, work]);
-                for (const tool of ['bash', 'cat']) {
-                    const real = spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' });
-                    symlinkSync(real.stdout.trim(), path.join(bin, tool));
-                }
-                // The block is the left side of `||`, where bash ignores `set -e`.
-                const r = spawnSync(
-                    path.join(bin, 'bash'),
-                    ['-c', 'set -e\n{ eval "$BLOCK"\n} || echo "caller saw status $?"'],
-                    { cwd: work, env: { BLOCK: injected, PATH: bin }, encoding: 'utf8', timeout: 20_000 },
-                );
-                const out = `${r.stdout}${r.stderr}`;
-                expect(out).not.toContain('SENTINEL-AFTER-FAILURE');
-                expect(out).toContain('caller saw status 1');
-            } finally {
-                rmSync(sandbox, { recursive: true, force: true });
-            }
-        },
-    );
+    it.each(cases)('%s runs nothing and fails when its script cannot be loaded', (_where, b) => {
+        // No `cat` on PATH: reading the heredoc fails before any step can run.
+        const out = runWhereSetEIsIgnored(inject(b, ['echo SENTINEL-SCRIPT-RAN']), ['bash']);
+        expect(out).not.toContain('SENTINEL-SCRIPT-RAN');
+        expect(out).toMatch(/caller saw status [1-9]/);
+    });
 });

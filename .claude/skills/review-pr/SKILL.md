@@ -24,7 +24,7 @@ never `gh`'s default, which in a fork clone is the fork. It runs in one fresh sh
 `set -e`, and every tool call starts a new shell anyway:
 
 ```sh
-bash -c "$(cat <<'EOF'
+script=$(cat <<'EOF'
 set -euo pipefail
 pr=<number or pull request URL>
 if [[ $pr == https://github.com/*/pull/* ]]; then
@@ -48,7 +48,7 @@ else
 fi
 echo "REVIEWING repo=$repo pr=$n sha=$sha worktree=.claude/worktrees/review-$n"
 EOF
-)"
+) && bash -c "$script"
 ```
 
 The last line names what you are reviewing; write those values literally into later
