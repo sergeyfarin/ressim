@@ -25,7 +25,16 @@
  */
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import {
+    copyFileSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -113,14 +122,34 @@ const blocks = strictBlocks();
 const cases = blocks.map((b) => [b.where, b] as const);
 
 describe('strict command blocks in the skills and docs', () => {
-    it('keeps the scanned files LF, as .gitattributes pins them', () => {
+    it('keeps the scanned files LF', () => {
+        // The bytes, so this holds in a Git checkout and in a source export alike.
         const rel = FILES.map((f) => path.relative(ROOT, f));
-        const attrs = spawnSync('git', ['check-attr', 'eol', '--', ...rel], { cwd: ROOT, encoding: 'utf8' });
-        expect(attrs.status).toBe(0);
-        const notPinned = attrs.stdout.split('\n').filter((l) => l && !l.endsWith(': eol: lf'));
-        expect(notPinned).toEqual([]);
         const crlf = rel.filter((f) => readFileSync(path.join(ROOT, f), 'utf8').includes('\r'));
         expect(crlf).toEqual([]);
+    });
+
+    it('pins every scanned file to eol=lf in .gitattributes', () => {
+        // Resolved in an isolated repository holding only this tree's .gitattributes, so the check
+        // needs no `.git` here (a `git archive` export has none) and no other attributes leak in.
+        const rel = FILES.map((f) => path.relative(ROOT, f));
+        const fixture = mkdtempSync(path.join(tmpdir(), 'ressim-gitattributes-'));
+        // No user or system config, so no core.attributesFile can answer for this tree.
+        const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+        try {
+            expect(spawnSync('git', ['init', '-q'], { cwd: fixture, env }).status).toBe(0);
+            copyFileSync(path.join(ROOT, '.gitattributes'), path.join(fixture, '.gitattributes'));
+            const attrs = spawnSync('git', ['check-attr', 'eol', '--', ...rel], {
+                cwd: fixture,
+                env,
+                encoding: 'utf8',
+            });
+            expect(attrs.status).toBe(0);
+            const notPinned = attrs.stdout.split('\n').filter((l) => l && !l.endsWith(': eol: lf'));
+            expect(notPinned).toEqual([]);
+        } finally {
+            rmSync(fixture, { recursive: true, force: true });
+        }
     });
 
     it('finds the blocks it guards', () => {
