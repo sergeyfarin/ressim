@@ -122,12 +122,11 @@ The other C12 findings are **unaffected**, because none of them rests on a traje
    conversion into a BHP, and it is unit-tested.
 
    **ResSim found no mechanism. One hypothesis is refuted and one is inconclusive** (E7, E8).
-   The wellbore storage term is refuted outright — a millionfold smaller wellbore changes nothing.
-   The wellbore flash tolerance could not be tested: at 1e-9 the reference aborts partway, before
-   the refinement ladder can show whether the tolerance causes the jump. The failure is a
-   **threshold** between 0.125 and 0.0625 days rather than smooth `1/dt` growth. It affects
-   **rate-controlled wells in both directions** and leaves BHP-controlled ones converging. OPM
-   later diagnosed it for the one-cell RC3 injector; see the paragraph after this list.
+   On the one-cell injector, reducing the wellbore volume a millionfold leaves the pressure jump
+   in place, refuting the storage-term hypothesis. Tightening the wellbore flash tolerance to
+   1e-9 aborts the run before the refinement ladder can resolve E8. The RATE injector shows a jump
+   between 0.125- and 0.0625-day steps (E6). The ORAT producer's inferred withdrawal increases
+   over its own refinement ladder (E4). OPM later diagnosed the injector jump on RC3.
 2. **`flowexp_comp` cannot cross a saturation pressure** on the ORAT deck — unchanged, and now
    joined by the observation that its ORAT run also fails at fine timesteps (`orat400` aborted at
    2163 of 2400 steps).
@@ -142,8 +141,9 @@ wellbore at each report step ([OPM #7442](https://github.com/OPM/opm-simulators/
 diagnosis, and the `master` replay that confirmed the jump is gone, cover only the RC3 injector.
 Neither covers the `ORAT` producer (E4), and neither has been reproduced on 2026.04. The draft and
 the outcome are in [`UPSTREAM_OPM_RATE_CONTROL_DRAFT.md`](UPSTREAM_OPM_RATE_CONTROL_DRAFT.md).
-[#167](https://github.com/sergeyfarin/ressim/issues/167) tracks moving to a pinned OPM `master`
-reference, and with it the 2026.04 mechanism and the broader fixture checks.
+The mechanism on 2026.04 remains open. [#167](https://github.com/sergeyfarin/ressim/issues/167)
+tracks reproducing the 2026.04 baseline and evaluating the fixtures on a pinned OPM `master`
+commit.
 
 Neither is ResSim's to fix. Neither blocks a model-equivalence claim, because E2 and E3 establish
 that independently of the rate control.

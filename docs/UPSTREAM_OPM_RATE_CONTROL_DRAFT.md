@@ -16,8 +16,7 @@ OPM's maintainers answered for the deck the issue reports: the one-cell `RATE` i
 RC3 `flow_comp`. Their first reply says it was drafted with an AI agent. They named two separate
 RC3 problems, both fixed on `master` after the release branch was cut. Neither the diagnosis nor
 the `master` replay covers the `WCONPROD ... ORAT` producer (E4 in the forensics document) or
-2026.04 `flowexp_comp`, which the committed fixtures use. Those, and the broader fixture checks,
-remain open under #167.
+2026.04 `flowexp_comp`, which the committed fixtures use. The mechanism on 2026.04 remains open.
 
 1. **Steps are accepted before Newton has converged.** RC3's linear system leaves out the well
    equations, so each Newton update holds the bottom-hole pressure fixed and only part of the
