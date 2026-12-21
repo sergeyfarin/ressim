@@ -168,11 +168,10 @@ impl ReservoirSimulator {
     /// A priori CFL timestep estimate [days] using current pressures and mobilities.
     ///
     /// For each cell, sums outgoing flux T·λ_t·max(Δp,0) across all faces and
-    /// divides by pore volume. The CFL-limited dt is `max_sat_change_per_step`
-    /// divided by the maximum such ratio. Gravity and capillary corrections are
-    /// omitted here (they complicate the pre-solve estimate and the retry loop
-    /// handles any residual exceedances). Returns `f64::INFINITY` when all fluxes
-    /// are zero (quiescent state).
+    /// divides by pore volume. The estimate divides `2 * max_sat_change_per_step`
+    /// by the maximum such ratio. It omits wells, gravity and capillary forces.
+    /// The retry loop checks the limits after solving pressure and transport.
+    /// Returns `f64::INFINITY` when the estimated face fluxes are zero.
     fn cfl_dt_estimate(&self) -> f64 {
         const DARCY_METRIC_FACTOR: f64 = 8.526_988_8e-3;
         let mut max_flux_over_pv = 0.0_f64;
@@ -227,9 +226,6 @@ impl ReservoirSimulator {
         }
 
         if max_flux_over_pv > 0.0 {
-            // Apply a 2× relaxation: the estimate ignores capillary and gravity
-            // corrections and uses single-point mobilities, so it is inherently
-            // conservative. The retry loop handles any residual exceedances.
             2.0 * self.max_sat_change_per_step / max_flux_over_pv
         } else {
             f64::INFINITY
