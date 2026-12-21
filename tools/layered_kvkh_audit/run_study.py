@@ -106,7 +106,10 @@ def write_decks(deck_dir: Path, args) -> None:
 
 def flow_version() -> str:
     result = subprocess.run(["flow", "--version"], capture_output=True, text=True, check=True)
-    return result.stdout.strip()
+    versions = [line.strip() for line in result.stdout.splitlines() if line.strip().startswith("flow ")]
+    if len(versions) != 1:
+        raise SystemExit("expected one 'flow <version>' line from flow --version")
+    return versions[0]
 
 
 def run_flow(deck: Path, out: Path, max_dt: float | None, version: str) -> tuple[bool, str]:
@@ -138,7 +141,7 @@ def run_flow(deck: Path, out: Path, max_dt: float | None, version: str) -> tuple
 
 def flow_stage(out: Path, args) -> None:
     version = flow_version()
-    print(f"flow: {version.splitlines()[0]}")
+    print(f"flow: {version}")
     jobs = []
     for kvkh, refine, ts in points(args, with_ts=True):
         deck = out / "decks" / key(kvkh, refine) / "CASE.DATA"

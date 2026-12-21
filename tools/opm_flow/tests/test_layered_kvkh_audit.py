@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import pytest
 pytest.importorskip("numpy")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "layered_kvkh_audit"))
 import judge
+import run_study
 
 
 def test_zero_change_is_inconclusive():
@@ -95,3 +97,10 @@ def test_mixed_native_builds_are_refused(second):
     points = {("fim", 0.1): {"runs": {0: first, 1: {"provenance": second}}}}
     with pytest.raises(SystemExit, match="more than one build or mix stamped and legacy records"):
         judge.records_build(points, "46566ccf")
+
+
+def test_flow_version_ignores_startup_diagnostics(monkeypatch):
+    result = subprocess.CompletedProcess(["flow", "--version"], 0,
+                                         "MPI startup warning\nflow 2026.10\nMPI shutdown warning\n")
+    monkeypatch.setattr(run_study.subprocess, "run", lambda *args, **kwargs: result)
+    assert run_study.flow_version() == "flow 2026.10"
