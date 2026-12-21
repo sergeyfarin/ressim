@@ -1,0 +1,7 @@
+# Command blocks in these docs are run verbatim from the raw file (see the
+# "Each fenced block is self-contained" rule in .claude/skills/README.md). A CRLF
+# checkout breaks them: the heredoc terminator line becomes "EOF\r" and never matches.
+/.claude/skills/**/*.md text eol=lf
+/docs/**/*.md text eol=lf
+/AGENTS.md text eol=lf
+/README.md text eol=lf

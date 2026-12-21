@@ -146,7 +146,8 @@ With smaller models, or for long tasks:
   script cannot be read (`cat` missing, say), the assignment fails and nothing runs, where
   `bash -c "$(cat …)"` would run an empty script and return 0. Put that block's fence and its
   `EOF` at column 0, outside any list item, so the block still works when copied verbatim from
-  the raw file. Never rely on `( set -euo pipefail … )`: bash ignores `set -e` inside a subshell
+  the raw file; `.gitattributes` keeps these files LF, because a CRLF `EOF` line never ends the
+  heredoc. Never rely on `( set -euo pipefail … )`: bash ignores `set -e` inside a subshell
   that runs where errexit is ignored (an `if` or `while` condition, any command of an `&&`/`||`
   list but the last, after `!`), and some agent harnesses run every command there, so the
   subshell carries on after a failure and can print a success line (#240). Run a new block in

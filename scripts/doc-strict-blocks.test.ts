@@ -15,8 +15,9 @@
  * The `&&` is load-bearing: `bash -c "$(cat …)"` runs an empty script and returns 0 when the
  * script cannot be read.
  *
- * These tests pin that form for every fenced block that sets `set -euo pipefail`, and run each
- * block verbatim where `set -e` is ignored, twice: with a failing first step injected, and with `cat` missing so the script cannot
+ * These tests pin that form for every fenced block that sets `set -euo pipefail`, keep the files
+ * LF (a CRLF `EOF` line never ends the heredoc), and run each block verbatim where `set -e` is
+ * ignored, twice: with a failing first step injected, and with `cat` missing so the script cannot
  * be loaded. Either way nothing in the block may run and the caller must see a non-zero status.
  * The runs happen in an empty temporary directory with a PATH that holds only `bash` (and `cat`
  * for the first probe), so a block that regressed cannot reach git, gh, pnpm or the network.
@@ -111,6 +112,16 @@ const blocks = strictBlocks();
 const cases = blocks.map((b) => [b.where, b] as const);
 
 describe('strict command blocks in the skills and docs', () => {
+    it('keeps the scanned files LF, as .gitattributes pins them', () => {
+        const rel = FILES.map((f) => path.relative(ROOT, f));
+        const attrs = spawnSync('git', ['check-attr', 'eol', '--', ...rel], { cwd: ROOT, encoding: 'utf8' });
+        expect(attrs.status).toBe(0);
+        const notPinned = attrs.stdout.split('\n').filter((l) => l && !l.endsWith(': eol: lf'));
+        expect(notPinned).toEqual([]);
+        const crlf = rel.filter((f) => readFileSync(path.join(ROOT, f), 'utf8').includes('\r'));
+        expect(crlf).toEqual([]);
+    });
+
     it('finds the blocks it guards', () => {
         // update-dependencies (5), review-pr (1), work-issue (1), DEPLOYMENT (2) when written.
         expect(blocks.length).toBeGreaterThanOrEqual(9);
