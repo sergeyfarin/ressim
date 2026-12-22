@@ -3,7 +3,6 @@ import {
     buildLayerThicknesses,
     clampHistoryIndex,
     getExpectedCellCount,
-    getPressureMaxFromHistorySlice,
     selectActiveGrid,
     selectActiveWellState,
     resolvePressureDisplayRange,
@@ -33,13 +32,15 @@ describe('spatialViewModel', () => {
         expect(selectActiveGrid({ history: [], currentIndex: 3, gridState: staticGrid, expectedCellCount: 2 })).toBe(staticGrid);
     });
 
-    it('scans object-shaped GridState history for pressure max', () => {
+    it('shows the first snapshot, not the live state, at index -1 with history present', () => {
+        const first = grid([1, 2]);
         const history: SimulatorSnapshot[] = [
-            { time: 0, grid: grid([10, 20]), wells: [] },
-            { time: 1, grid: grid([15, 35]), wells: [] },
+            { time: 0, grid: first, wells: [{ i: 0, j: 0, k: 0 }] },
+            { time: 1, grid: grid([3, 4]), wells: [] },
         ];
-
-        expect(getPressureMaxFromHistorySlice({ history, startIndex: 1, expectedCellCount: 2 })).toBe(35);
+        expect(clampHistoryIndex(-1, history.length)).toBe(0);
+        expect(selectActiveGrid({ history, currentIndex: -1, gridState: grid([5, 6]), expectedCellCount: 2 })).toBe(first);
+        expect(selectActiveWellState({ history, currentIndex: -1, wellState: [] })).toBe(history[0].wells);
     });
 
     it('clamps invalid history indices and selects wells safely', () => {

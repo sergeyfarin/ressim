@@ -19,7 +19,7 @@
 import type { GridState, RateHistoryPoint, SimulatorSnapshot, WellState } from '../simulator-types';
 import type { RockProps, FluidProps } from '@ressim/analytical/fractionalFlow';
 import type { Scenario } from '../catalog/scenarios';
-import { resolvePressureDisplayRange, type PressureDisplayRange } from '../visualization/spatialViewModel';
+import { clampHistoryIndex, resolvePressureDisplayRange, type PressureDisplayRange } from '../visualization/spatialViewModel';
 import type { SpatialProfileReference } from '../visualization/spatialProfileModel';
 import type { SpatialProperty } from '../visualization/spatialProperty';
 import { getLayerPermeabilities } from '@ressim/charts/analyticalParamAdapters';
@@ -185,9 +185,7 @@ export function buildOutput3D(
 ): Output3DSelection {
     const p = source.params;
     const history = source.history;
-    const currentIndex = history.length === 0
-        ? -1
-        : Math.max(0, Math.min(requestedIndex, history.length - 1));
+    const currentIndex = clampHistoryIndex(requestedIndex, history.length);
     const snapshot = currentIndex >= 0 ? history[currentIndex] : null;
     return {
         history,

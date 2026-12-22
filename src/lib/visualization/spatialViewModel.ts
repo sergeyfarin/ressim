@@ -4,7 +4,7 @@ export function getExpectedCellCount(input: { nx: number; ny: number; nz: number
     return Math.max(0, Math.round(Number(input.nx)) * Math.round(Number(input.ny)) * Math.round(Number(input.nz)));
 }
 
-export function isCompatibleGridState(grid: GridState | null | undefined, expectedCellCount: number): grid is GridState {
+function isCompatibleGridState(grid: GridState | null | undefined, expectedCellCount: number): grid is GridState {
     return Boolean(
         grid
         && expectedCellCount > 0
@@ -13,6 +13,10 @@ export function isCompatibleGridState(grid: GridState | null | undefined, expect
     );
 }
 
+/**
+ * The replay position within a history: an out-of-range index, -1 included, moves to the nearest
+ * snapshot. -1 means "no snapshot" and is returned only for an empty history.
+ */
 export function clampHistoryIndex(index: number, historyLength: number): number {
     if (historyLength <= 0) return -1;
     return Math.max(0, Math.min(Math.round(Number(index)), historyLength - 1));
@@ -40,28 +44,6 @@ export function selectActiveWellState(input: {
     const historyWells = safeIndex >= 0 ? input.history[safeIndex]?.wells ?? null : null;
     if (Array.isArray(historyWells)) return historyWells;
     return Array.isArray(input.wellState) ? input.wellState : [];
-}
-
-export function getPressureMaxFromHistorySlice(input: {
-    history: SimulatorSnapshot[];
-    startIndex: number;
-    expectedCellCount: number;
-}): number | null {
-    if (input.expectedCellCount <= 0 || input.history.length === 0) return null;
-
-    const safeStart = Math.max(0, Math.min(input.history.length, Math.round(Number(input.startIndex))));
-    let max = Number.NEGATIVE_INFINITY;
-
-    for (let index = safeStart; index < input.history.length; index += 1) {
-        const grid = input.history[index]?.grid;
-        if (!isCompatibleGridState(grid, input.expectedCellCount)) continue;
-        for (const value of grid.pressure) {
-            const numeric = Number(value);
-            if (Number.isFinite(numeric) && numeric > max) max = numeric;
-        }
-    }
-
-    return Number.isFinite(max) ? max : null;
 }
 
 export type PressureDisplayRange = { min: number; max: number };
