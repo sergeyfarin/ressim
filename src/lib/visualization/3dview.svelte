@@ -505,7 +505,6 @@
 
     function computeLegendRange(
         property: PropertyKey,
-        values: number[],
     ): { min: number; max: number } {
         const fixed = fixedRanges[property as PhaseSpatialProperty] ?? { min: 0, max: 1 };
         const userMin = Number(legendFixedMin);
@@ -1180,10 +1179,7 @@
             }
         }
 
-        const range = computeLegendRange(
-            property,
-            values.filter((v) => Number.isFinite(v)),
-        );
+        const range = computeLegendRange(property);
         const min = range.min;
         const max = range.max;
 
