@@ -688,15 +688,15 @@ Slice C of the #212 sensitivity audit. **Question:** on a one-cell compositional
 the second phase appear at the right pressure and time as the producer BHP is moved across the
 saturation pressure, natively and through the production worker?
 
-**Answer.** Yes at every BHP and timestep level tested, for the pressure. The time and the
-trajectory agree with `flowexp_comp` wherever that simulator finishes; it aborts on 7 of the 40
-runs, all close to the saturation pressure, and those comparisons are open. The component balance
-misses the proposed band at every BHP.
+**Answer.** Yes. On all 40 runs the pressure, the time and the trajectory agree with an independent
+reference. `flowexp_comp` aborts on 7 runs and misplaces the onset on an eighth, all close to the
+saturation pressure; JutulDarcy referees those. The component balance misses the proposed band at
+every BHP.
 
-**Revision and environment.** Engine unchanged from master `ec3004f`; harness, tests and every number
-below at `0183cbc`. Node v22.24.0 driving the shipped wasm bundle through
+**Revision and environment.** Engine unchanged from master `ec3004f`; runs recorded
+at `0183cbc` and judged at `641d979`. Node v22.24.0 driving the shipped wasm bundle through
 `src/lib/workers/sim.worker.ts`; rustc 1.97.0; `flowexp_comp` and PTFlash from the pinned OPM
-2026.04 build. Commands: [`tools/compositional_phase_appearance`](../tools/compositional_phase_appearance/README.md).
+2026.04 build; JutulDarcy 0.3.7 on Julia 1.12.7. Commands: [`tools/compositional_phase_appearance`](../tools/compositional_phase_appearance/README.md).
 
 #### The study
 
@@ -718,6 +718,10 @@ the 0.05 bar band, so each fluid is judged against its own.
   0.0018 bar lower; the thermodynamic value is the one used.
 - **Oracle 2, trajectory.** `flowexp_comp` on the same deck at the same timesteps. Neither side is
   converged in time, so they are compared level by level and never across levels.
+- **Oracle 2's fallback.** JutulDarcy, which shares no code with OPM or ResSim, on the same ladder.
+  It completes all 40 runs without cutting a step. Where `flowexp_comp` ran at its tight tolerance
+  the two agree within 0.00023 bar, 8e-7 in saturation and 4e-7 in composition, with the onset in
+  the same step. It judges only the runs `flowexp_comp` cannot.
 
 #### Verdicts
 
@@ -734,16 +738,15 @@ separately because they have different oracles.
 | Fluid | BHP (bar) | Pressure before → at appearance, /16 (bar) | Appears at, ResSim / reference step (d) | Worst p (bar) | Worst Sg | Worst z | Worst cumulative | Closure, /1 → /16 | Transition | Time | Trajectory | Closure |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `deck` | 112 | never | never / never | 0.0002 | 0 | 2.0e-8 | 0.008% | 8.7e-8 → 1.8e-6 | supported | supported | supported | **contradicted** |
-| `deck` | 109 | 109.5262 → 109.5222 | 0.49531 / aborted | 0.0002 | 9.8e-8 | 5.8e-8 | 0.001% | 4.8e-8 → 9.0e-7 | supported | *inconclusive* | *inconclusive* | **contradicted** |
-| `deck` | 100 | 109.6434 → 109.5218 | 0.18438 / aborted | 0.0001 | 7.2e-7 | 1.3e-7 | 0.001% | 1.3e-8 → 1.2e-6 | supported | *inconclusive* | *inconclusive* | **contradicted** |
+| `deck` | 109 | 109.5262 → 109.5222 | 0.49531 / (0.49375, 0.49531]† | 0.0003 | 2.2e-7 | 5.8e-8 | 0.003% | 4.8e-8 → 9.0e-7 | supported | supported | supported | **contradicted** |
+| `deck` | 100 | 109.6434 → 109.5218 | 0.18438 / (0.18281, 0.18438]† | 0.0001 | 9.6e-7 | 1.3e-7 | 0.001% | 1.3e-8 → 1.2e-6 | supported | supported | supported | **contradicted** |
 | `deck` | 80 | 109.8811 → 109.5182 | 0.09531 / (0.09375, 0.09531] | 0.0002 | 6.6e-7 | 1.8e-7 | 0.001% | 6.5e-9 → 1.3e-6 | supported | supported | supported | **contradicted** |
 | `pinned` | 112 | never | never / never | 0.0002 | 0 | 2.0e-8 | 0.007% | 8.2e-8 → 1.7e-6 | supported | supported | supported | **contradicted** |
-| `pinned` | 109 | 109.2921 → 109.2891 | 0.56094 / aborted | 0.0070 | 2.1e-6 | 5.3e-8 | 0.021% | 2.8e-8 → 1.1e-6 | supported | *inconclusive* | *inconclusive* | **contradicted** |
+| `pinned` | 109 | 109.2921 → 109.2891 | 0.56094 / (0.55938, 0.56094]† | 0.0003 | 2.2e-7 | 3.6e-8 | 0.003% | 2.8e-8 → 1.1e-6 | supported | supported | supported | **contradicted** |
 | `pinned` | 100 | 109.3051 → 109.2770 | 0.18750 / (0.18594, 0.18750] | 0.0074 | 8.1e-6 | 6.9e-7 | 0.021% | 1.3e-8 → 1.2e-6 | supported | supported | supported | **contradicted** |
 | `pinned` | 80 | 109.3478 → 109.2517 | 0.09688 / (0.09531, 0.09688] | 0.0002 | 6.7e-7 | 3.2e-7 | 0.001% | 6.2e-9 → 1.3e-6 | supported | supported | supported | **contradicted** |
 
-"Worst" covers every level and every shared report, up to the abort where there is one. The
-surface liquid, reported on `deck` only because `pinned-ternary` pins no surface conditions, is
+† JutulDarcy. "Worst" covers every level and every shared report. The surface liquid, reported on `deck` only because `pinned-ternary` pins no surface conditions, is
 never worse than 0.008%. All 40 native runs reached the requested 20 d with no retries. All 20
 `pinned` runs completed through the worker **bit for bit equal** to native, so this study adds no
 native/WASM difference to [#156](https://github.com/sergeyfarin/ressim/issues/156). The worker does
@@ -762,8 +765,9 @@ twice the larger Richardson error.
 | `deck` | 100 → 80 | −9.7101 | 0.0846 | 3.757e6 | 7.893e6 |
 | `pinned` | 112 → 109 | −2.8161 | 0.00085 | 1.427e5 | 2.10e5, *not estimable* |
 | `pinned` | 109 → 100 | −4.6666 | 0.0404 | 1.707e6 | 3.364e6, *not estimable* |
-| `pinned` | 100 → 80 | −9.7395 (reference −9.7395) | 0.0851 (0.0851) | 3.774e6 (3.774e6) | 7.909e6 (7.909e6) |
+| `pinned` | 100 → 80 | −9.7395 | 0.0851 | 3.774e6 | 7.909e6 |
 
+The reference gives the same change to within 5e-5 of its size at 1 d in every row, and to 3e-4 at 20 d.
 Every change is resolved except those marked. They are at least 1500 times the closure drift, but
 that drift stops the 20 d totals at 112 and 109 bar from contracting, so no Richardson error exists
 for them. The time at which the pressure crosses `p_sat` is resolved everywhere: 0.494, 0.184 and
@@ -783,21 +787,19 @@ first-day average rate and the end-of-step rate as separate columns, and the sol
    0.015 bar and 1.3e-4 in composition from its own answer at 1e-10. The first pass of this study used
    the default and found an apparent composition failure of 1.3e-4 at 80 bar. At 1e-10 the same
    comparison is below 1e-6. The reference therefore uses 1e-10, or the default on the two runs
-   where only that completes (`pinned` 109 bar /2 and 100 bar /8, the source of the two 0.007 bar rows).
+   where only that completes. On `pinned` 100 bar /8 that costs 0.007 bar, the largest pressure
+   difference in the table.
    The same error explains the composition drift in C12's committed BHP fixture.
 3. **The reference aborts near `p_sat`** on `deck` 109 bar /4, /8, /16 and 100 bar /16, and on
    `pinned` 109 bar /4, /8, /16. Its Newton stops converging just above the saturation pressure and
    gives up after ten step cuts. Loosening to 1e-6 lets most of these finish but moves the pressure
-   by up to 0.08 bar, so it cannot judge a 0.02 bar band. ResSim completes all of them.
-4. **One level is not refereed by a completing run either.** On `pinned` 109 bar /2 ResSim appears at
-   0.5875 d and the reference one step later. The reference's last single-phase state is at 109.28889 bar,
-   0.0003 bar *below* its own saturation pressure, inside PTFlash's 1e-5 margin. The judge calls
-   that level inconclusive. **This rule was added after seeing the result.** Without it, the row's
-   time verdict would be contradicted.
-
-**Missing measurement.** The *inconclusive* cells need a trajectory reference that crosses the
-saturation pressure at small timesteps: JutulDarcy (`tools/jutul`) on the seven aborted runs, which
-is the fallback #218 names.
+   by up to 0.08 bar, so it cannot judge a 0.02 bar band. ResSim and JutulDarcy complete all of
+   them, and agree within 0.0003 bar.
+4. **`flowexp_comp` places one onset a step late.** On `pinned` 109 bar /2 ResSim appears at 0.5875 d
+   and `flowexp_comp` one step later, from a single-phase state at 109.28889 bar: 0.0003 bar *below*
+   its own saturation pressure, inside PTFlash's 1e-5 margin. JutulDarcy appears at 0.5875 d too.
+   The judge therefore sends such a level to the fallback. **That rule was added after seeing the
+   result**; against `flowexp_comp` alone the row's time verdict would be contradicted.
 
 **What this does not cover:** rate control, water, more than one cell, other mixtures.
 
