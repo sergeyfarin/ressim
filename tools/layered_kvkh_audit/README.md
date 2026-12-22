@@ -16,6 +16,7 @@ Results and verdicts:
 | `prereq.py` | Depths, x and z transmissibilities, connection factors and the hydrostatic initial state against what Flow builds from the same deck (its INIT, `CTFAC`, and its own `EQUIL`). |
 | `observables.py` | The observables and run checks, shared with the `layered-kvkh` ladder of `tools/opm_flow/grid_refinement_referee.py`. |
 | `judge.py` | Refinement, sensitivity against Flow and run checks per kv/kh × solver, and the evidence tables. |
+| `evidence/` | The judge's committed output, records built from `ec3004fc` with Flow 2026.10: tables for all three ladders, and JSON with every run's observables and checks. Replace it when the study is rerun or re-judged. The JSON is Python's (it uses `NaN`). |
 | `run_worker.mjs` | The base grid through the production worker (`sim.worker.ts` and the shipped wasm): achieved time, terminal status, solver work. |
 
 From the repository root (about 50 minutes on 7 cores; the 192 × 1 × 20 runs dominate):
