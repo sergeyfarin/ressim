@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy, onMount, tick } from "svelte";
+    import { onDestroy, onMount, untrack } from "svelte";
     import {
         AmbientLight,
         BoxGeometry,
@@ -58,37 +58,57 @@
     const TERNARY_OIL_OKLAB = srgbToOklab(TERNARY_OIL_SRGB);
     const TERNARY_GAS_OKLAB = srgbToOklab(TERNARY_GAS_SRGB);
 
-    export let nx: number = 20;
-    export let ny: number = 10;
-    export let nz: number = 10;
-    export let cellDx: number = 10;
-    export let cellDy: number = 10;
-    export let cellDz: number = 1;
-    export let gridState: GridState | null = null;
-    export let cellDzPerLayer: number[] = [];
-    export let showProperty: PropertyKey = "pressure";
-    export let history: HistoryEntry[] = [];
-    export let currentIndex: number = -1;
-    export let wellState: WellState | null = null;
-    export let sourceLabel: string = "Live runtime";
-    export let legendFixedMin: number = 0;
-    export let legendFixedMax: number = 1;
-    export let pressureDisplayRange: PressureDisplayRange | null = null;
-    export let s_wc: number = 0.1;
-    export let s_or: number = 0.1;
-    // export let playing = false;
-    // export let playSpeed = 2;
-    // export let showDebugState = false;
-    // export let onPrev: () => void = () => {};
-    // export let onNext: () => void = () => {};
-    // export let onTogglePlay: () => void = () => {};
-    export let theme: "dark" | "light" = "dark";
+    type Props = {
+        nx?: number;
+        ny?: number;
+        nz?: number;
+        cellDx?: number;
+        cellDy?: number;
+        cellDz?: number;
+        gridState?: GridState | null;
+        cellDzPerLayer?: number[];
+        showProperty?: PropertyKey;
+        history?: HistoryEntry[];
+        currentIndex?: number;
+        wellState?: WellState | null;
+        sourceLabel?: string;
+        legendFixedMin?: number;
+        legendFixedMax?: number;
+        pressureDisplayRange?: PressureDisplayRange | null;
+        s_wc?: number;
+        s_or?: number;
+        theme?: "dark" | "light";
+    };
 
-    let renderer: WebGLRenderer | null = null;
-    let scene: Scene | null = null;
+    let {
+        nx = 20,
+        ny = 10,
+        nz = 10,
+        cellDx = 10,
+        cellDy = 10,
+        cellDz = 1,
+        gridState = null,
+        cellDzPerLayer = [],
+        showProperty = $bindable("pressure"),
+        history = [],
+        currentIndex = -1,
+        wellState = null,
+        sourceLabel = "Live runtime",
+        legendFixedMin = $bindable(0),
+        legendFixedMax = $bindable(1),
+        pressureDisplayRange = null,
+        s_wc = 0.1,
+        s_or = 0.1,
+        theme = "dark",
+    }: Props = $props();
+
+    // Three.js objects are never deep proxies. The three the effects below wait for are raw state,
+    // so replacing one (the mesh is rebuilt when the grid geometry changes) re-runs them.
+    let renderer = $state.raw<WebGLRenderer | null>(null);
+    let scene = $state.raw<Scene | null>(null);
     let controls: OrbitControls | null = null;
     let camera: PerspectiveCamera | null = null;
-    let instancedMesh: InstancedMesh | null = null;
+    let instancedMesh = $state.raw<InstancedMesh | null>(null);
     let wireframeGroup: Group | null = null;
     let wellsGroup: Group | null = null;
     let animationId: number | null = null;
@@ -97,16 +117,16 @@
     let legendMin = 0;
     let legendMax = 1;
     let lastDimsKey = "";
-    let lastLegendModeKey = "";
 
-    // Reactive grid reference
-    let activeGrid: GridState | null = null;
+    const activeGrid = $derived(getActiveGrid());
+    const activeWells = $derived(getActiveWellState());
+    const dimensionsKey = $derived(getDimensionsKey());
 
     // Tooltip state
-    let tooltipVisible = false;
-    let tooltipX = 0;
-    let tooltipY = 0;
-    let tooltipContent = "";
+    let tooltipVisible = $state(false);
+    let tooltipX = $state(0);
+    let tooltipY = $state(0);
+    let tooltipContent = $state("");
     let raycaster = new Raycaster();
     let mouse = new Vector2();
     let tooltipRafId: number | null = null;
@@ -169,13 +189,11 @@
     };
 
     // A compositional grid offers one property per component and no water.
-    $: showPropertyOptions = spatialPropertyOptions(activeGrid);
+    const showPropertyOptions = $derived(spatialPropertyOptions(activeGrid));
 
-    let groupSummary = "";
-
-    $: groupSummary = `${showProperty.replace("_", " ")} · snapshot ${Math.max(0, currentIndex)}`;
-
-    $: {
+    // Keep the legend bounds finite and ordered. This only writes state, so it runs before the DOM
+    // update and the inputs never show an inverted range.
+    $effect.pre(() => {
         const minValue = Number(legendFixedMin);
         const maxValue = Number(legendFixedMax);
 
@@ -195,7 +213,7 @@
             legendFixedMin = legendFixedMax;
             legendFixedMax = tmp;
         }
-    }
+    });
 
     function clamp(value: number, min: number, max: number): number {
         return Math.min(max, Math.max(min, value));
@@ -312,55 +330,6 @@
     function onLegendMaxInput(event: Event) {
         const input = event.currentTarget as HTMLInputElement;
         legendFixedMax = Number(input.value);
-    }
-
-    function hasTimestepsRun(): boolean {
-        return (
-            history.length > 0 &&
-            currentIndex >= 0 &&
-            currentIndex < history.length
-        );
-    }
-
-    function getExpectedCellCount(): number {
-        return Math.max(0, Number(nx) * Number(ny) * Number(nz));
-    }
-
-    function getValidHistoryGrids(): GridState[] {
-        const expectedCount = getExpectedCellCount();
-        if (
-            expectedCount <= 0 ||
-            !Array.isArray(history) ||
-            history.length === 0
-        )
-            return [];
-        const grids: GridState[] = [];
-        for (const entry of history) {
-            const grid = entry?.grid;
-            if (
-                grid &&
-                grid.pressure &&
-                grid.pressure.length === expectedCount
-            ) {
-                grids.push(grid);
-            }
-        }
-        return grids;
-    }
-
-    function getStaticReferenceGrid(): GridState | null {
-        const historyGrids = getValidHistoryGrids();
-        if (historyGrids.length > 0) return historyGrids[0];
-        const expectedCount = getExpectedCellCount();
-        if (
-            expectedCount > 0 &&
-            gridState &&
-            gridState.pressure &&
-            gridState.pressure.length === expectedCount
-        ) {
-            return gridState;
-        }
-        return null;
     }
 
     function getPropertyValuesFromGrid(
@@ -642,26 +611,15 @@
         window.removeEventListener("resize", onWindowResize);
     });
 
-    // Compute activeGrid reactively — explicitly reference every dependency
-    // so Svelte's compiler can track them (function-body refs are invisible).
-    $: {
-        gridState;
-        history;
-        history.length;
-        currentIndex;
-        nx;
-        ny;
-        nz;
-        activeGrid = getActiveGrid();
-    }
-
-    $: {
-        const dimsKey = getDimensionsKey();
-        if (renderer && scene && dimsKey !== lastDimsKey) {
-            buildInstancedGrid(true);
-            lastDimsKey = dimsKey;
-        }
-    }
+    // The effects below name what they depend on and do the scene work inside `untrack`: that work
+    // reads whole cell arrays, and reads and replaces `instancedMesh`, none of which may subscribe.
+    // They run in source order, after the DOM update, so the mesh is rebuilt before it is coloured
+    // and the legend canvas already has the size of the current property.
+    $effect(() => {
+        if (!renderer || !scene || dimensionsKey === lastDimsKey) return;
+        lastDimsKey = dimensionsKey;
+        untrack(() => buildInstancedGrid(true));
+    });
 
     function getVisualCellSizes(): { x: number; y: number; z: number } {
         const x = Math.max(0.001, Number(cellDx) || 1);
@@ -794,64 +752,44 @@
             return `${property}|${dimsKey}|${s_wc}|${s_or}`;
         }
 
-        if (property === "saturation_ternary" || compositionIndex(property) !== null) {
-            return `${property}|${dimsKey}`;
-        }
-
-        const staticRefLen = getStaticReferenceGrid()?.pressure?.length ?? 0;
-        return `${property}|${dimsKey}|${staticRefLen}`;
+        // Ternary and composition ranges are fixed.
+        return `${property}|${dimsKey}`;
     }
 
     // Auto legend policy:
     // - pressure: stable pre-run range from the scenario's well controls.
     // - saturation: fixed by Swc/Sor model endpoints.
-    // - permeability/porosity: recalc only when static context changes.
-    $: if (activeGrid) {
+    // - ternary and composition: fixed.
+    // Writes state only, so it runs before the DOM update like the bounds check above.
+    $effect.pre(() => {
+        if (!activeGrid) return;
         const contextKey = getLegendContextKey(showProperty);
-        const contextChanged = contextKey !== lastModelLegendKey;
+        if (contextKey === lastModelLegendKey) return;
+        lastModelLegendKey = contextKey;
+        untrack(applyModelLegendRange);
+    });
 
-        if (contextChanged) {
-            applyModelLegendRange();
-            lastModelLegendKey = contextKey;
-        }
-    }
+    // Recolour the cells and redraw the legend on any mesh, data, property or legend change.
+    $effect(() => {
+        if (!instancedMesh) return;
+        const grid = activeGrid;
+        const property = showProperty;
+        void legendFixedMin;
+        void legendFixedMax;
+        untrack(() => {
+            if (grid) updateVisualization(grid, property);
+            else clearVisualization(property);
+        });
+    });
 
-    // Trigger visualization on any data / property / legend change
-    $: if (instancedMesh && activeGrid) {
-        showProperty;
-        legendFixedMin;
-        legendFixedMax;
-        updateVisualization(activeGrid, showProperty);
-    }
-
-    $: if (legendCanvas) {
-        const legendModeKey = `${showProperty}|${isTernaryBlend(showProperty) ? "ternary" : "scalar"}`;
-        if (legendModeKey !== lastLegendModeKey) {
-            lastLegendModeKey = legendModeKey;
-            const propertyAtSchedule = showProperty;
-            tick().then(() => {
-                if (!legendCanvas || showProperty !== propertyAtSchedule) return;
-                if (activeGrid) {
-                    updateVisualization(activeGrid, propertyAtSchedule);
-                } else {
-                    clearVisualization(propertyAtSchedule);
-                }
-            });
-        }
-    }
-
-    $: if (instancedMesh && !activeGrid) {
-        clearVisualization(showProperty);
-    }
-
-    // Trigger on well state changes
-    $: if (scene) {
-        history;
-        history.length;
-        currentIndex;
-        wellState;
-        updateWellVisualization(getActiveWellState());
-    }
+    // Redraw the wells when they change, and when the geometry that places them does: rebuilding
+    // the grid empties the wells group.
+    $effect(() => {
+        if (!scene) return;
+        const wells = activeWells;
+        void dimensionsKey;
+        untrack(() => updateWellVisualization(wells));
+    });
 
     function getActiveGrid(): GridState | null {
         const expectedCount = nx * ny * nz;
@@ -968,11 +906,12 @@
         animate();
     }
 
-    $: if (scene && renderer) {
+    $effect(() => {
+        if (!scene || !renderer) return;
         const backgroundHex = theme === "dark" ? 0x000000 : 0xf6f6f6;
         scene.background = new Color(backgroundHex);
         renderer.setClearColor(backgroundHex);
-    }
+    });
 
     function resize(): void {
         if (!canvasContainer || !renderer || !camera) return;
