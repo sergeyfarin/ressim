@@ -87,7 +87,7 @@ PAIRS = (("sparse", "dense", True), ("sparse", "impes", False))
 # Sensitivity checks across a pair of cases (#217): each ResSim run's change from `low` to `high`
 # in a cumulative at a fixed day, against Flow's change on the same two decks. The scorecard grades
 # each case's final cumulatives on its own, so it cannot see a sensitivity that moves while both
-# end points hold. Same sign as Flow's change, and within `relative_band` of it: #217's proposed
+# end points hold. Same sign as Flow's change, and within `relative_band` of it: #217's approved
 # 10 % (`tools/layered_kvkh_audit/ladder.json`), which the base grid meets with room
 # (docs/BLACK_OIL_VALIDATION.md, #217). Both decks start from the same inventory, so the change in
 # oil produced is the change in recovery times the oil in place.
