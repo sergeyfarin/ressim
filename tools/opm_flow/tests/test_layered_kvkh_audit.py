@@ -41,6 +41,75 @@ def test_unresolved_ressim_change_within_the_band_stays_inconclusive():
     assert result["verdict"] == "inconclusive"
 
 
+def test_band_as_wide_as_flows_change_cannot_support_a_small_response(monkeypatch):
+    flow = {"timestep": [1.75, 1.25, 1.0]}  # Richardson error 0.25, so the change resolves.
+    ours = {"timestep": [0.8, 0.3, 0.05]}
+    monkeypatch.setitem(judge.BANDS, "unresolved_richardson_multiple", 0.1)
+    result = judge.judge_sequences(ours, flow)
+    assert result["gap"] <= result["band"] == pytest.approx(1.0)
+    assert result["verdict"] == "inconclusive"
+    assert "band is 100.0 % of Flow's change" in result["reason"]
+    # The cap only withholds "supported": an opposite sign stays contradicted.
+    opposite = judge.judge_sequences({"timestep": [0.71, 0.21, -0.04]},
+                                     {"timestep": [1.79, 1.29, 1.04]})
+    assert opposite["verdict"] == "contradicted"
+
+
+def test_band_narrower_than_flows_change_is_still_supported():
+    result = judge.judge_sequences({"timestep": [1.4, 1.2, 1.1]}, {"timestep": [1.3, 1.1, 1.0]})
+    assert result["band"] < abs(result["d_flow"])
+    assert result["verdict"] == "supported"
+
+
+def refinement_of(ts_values, flow_ts_values, name):
+    def one(values):
+        steady = judge.richardson([1.0, 1.0, 1.0], 2.0)
+        return {"refinement": {name: {"grid": steady, "ts": judge.richardson(values, 2.0),
+                                      "grid_values": [1.0] * 3, "ts_values": values}}}
+    return judge.refinement_verdict(name, one(ts_values), one(flow_ts_values))
+
+
+@pytest.mark.parametrize("name, ours, noise", [
+    # FIM inj_L2 at kv/kh 0.1 (#235): steps of 1e-6.
+    ("inj_L2", [0.176895, 0.176896, 0.176895], True),
+    # Each step is below the floor but the full spread is not.
+    ("prod_L4", [0.100000, 0.100015, 0.100030], False),
+    ("t_bt", [72.957, 72.974, 72.947], True),
+    ("t_bt", [72.832, 72.812, 72.863], False),
+    ("bhp_inj", [366.00, 366.01, 366.04], True),
+    ("bhp_inj", [366.00, 366.03, 366.06], False),
+    # A missing breakthrough is not noise, wherever it falls in the sequence.
+    ("t_bt", [60.0, 60.01, float("nan")], False),
+    ("t_bt", [float("nan"), 60.0, 60.01], False),
+])
+def test_sequence_that_does_not_contract_is_a_missing_estimate_not_a_contradiction(name, ours, noise):
+    got, reason = refinement_of(ours, [1.0, 1.4, 1.6], name)
+    assert got == "inconclusive"
+    # Only a sequence above the floor is named as ResSim's own failure to converge.
+    assert ("noise floor" in reason) == noise
+    assert ("where Flow's does" in reason) == (not noise)
+
+
+@pytest.mark.parametrize("solver, closure, verdict", [
+    ("fim", 1.3e-5, "supported"), ("fim", 2.1e-5, "contradicted"),
+    ("impes", 5e-13, "supported"), ("impes", 1.1e-6, "contradicted"),
+])
+def test_closure_band_is_per_solver(solver, closure, verdict):
+    check = {"allocation_sum": 0.0, "closure_water": closure, "closure_oil": 0.0,
+             "max_injector_bhp": 366.0}
+    point = {"solver": solver, "missing": [], "incomplete": [], "checks": {(1, 0): check}}
+    assert judge.run_check_verdict(point)[0] == verdict
+
+
+def test_both_ladders_carry_the_same_approved_bands():
+    folder = Path(judge.__file__).parent
+    first, second = (json.loads((folder / name).read_text())
+                     for name in ("ladder.json", "ladder-z.json"))
+    assert first["bands"] == second["bands"]
+    assert first["bands_status"] == second["bands_status"] == "approved"
+    assert first["bands_basis"] == second["bands_basis"]
+
+
 def test_stop_before_first_report_keeps_terminal_reason(tmp_path, monkeypatch):
     stopped = {
         "solver": "fim",
