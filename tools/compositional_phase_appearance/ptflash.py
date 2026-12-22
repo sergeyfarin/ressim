@@ -13,6 +13,7 @@ CASE_DIR = ROOT / "opm" / "compositional" / "depletion" / "appearance"
 STUDY = CASE_DIR / "study.json"
 SATURATION = CASE_DIR / "saturation_pressure.json"
 REFERENCE = CASE_DIR / "reference.json"
+FALLBACK = CASE_DIR / "jutul_reference.json"
 RECORDS = HERE / "records"
 
 

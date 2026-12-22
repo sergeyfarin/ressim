@@ -14,7 +14,9 @@ says nothing about the others:
 - `trajectory`: pressure, saturation, composition and cumulatives match the reference;
 - `closure`: ResSim's own component balance.
 
-A level the reference aborted on leaves `time` and `trajectory` inconclusive, never passed.
+A level `flowexp_comp` aborts on, or whose onset it does not bracket, is judged against the
+JutulDarcy fallback (`jutul_reference.json`). Without one its `time` and `trajectory` stay
+inconclusive, never passed.
 
 Usage:  python3 tools/compositional_phase_appearance/judge.py [--markdown FILE]
 """
@@ -26,7 +28,7 @@ import math
 import sys
 from pathlib import Path
 
-from ptflash import RECORDS, REFERENCE, ROOT, SATURATION, STUDY, load
+from ptflash import FALLBACK, RECORDS, REFERENCE, ROOT, SATURATION, STUDY, load
 
 sys.path.insert(0, str(ROOT / "tools" / "opm_flow"))
 from grid_refinement_referee import richardson  # noqa: E402
@@ -260,9 +262,11 @@ def worker_parity(native: dict, worker: dict | None) -> tuple[str | None, str]:
     return None, terminal
 
 
-def judge(study: dict, saturation: dict, reference: dict, native: dict, worker: dict) -> list[dict]:
+def judge(study: dict, saturation: dict, reference: dict, fallback: dict, native: dict,
+          worker: dict) -> list[dict]:
     index = lambda runs: {(r["fluid"], r["variant"], r["split"]): r for r in runs}  # noqa: E731
     refs, ours, theirs = index(reference["runs"]), index(native["runs"]), index(worker["runs"])
+    second = index(fallback["runs"])
     p_initial = study["payload"]["initial_pressure_bar"]
     rows = []
     for fluid in study["fluids"]:
@@ -280,6 +284,17 @@ def judge(study: dict, saturation: dict, reference: dict, native: dict, worker: 
                     continue
                 level = compare_level(Run(ours[key], horizon), refs[key], reference["columns"],
                                       variant, p_initial, sat)
+                level["reference"] = "flowexp_comp"
+                unsettled = level["missing"]["time"] or level["missing"]["trajectory"]
+                if unsettled and key in second:
+                    # Whatever flowexp_comp did contradict stays contradicted.
+                    first = level["failures"]
+                    level = compare_level(Run(ours[key], horizon), second[key],
+                                          fallback["columns"], variant, p_initial, sat)
+                    level["reference"] = "JutulDarcy"
+                    for q in ("time", "trajectory"):
+                        level["failures"][q] += [f for f in first[q]
+                                                 if f not in level["failures"][q]]
                 level["newton"] = sum(r["newton_iterations"] for r in ours[key]["rows"])
                 level["steps"] = len(ours[key]["rows"])
                 level["retries"] = sum(r["attempts"] - 1 for r in ours[key]["rows"])
@@ -353,7 +368,8 @@ def markdown(rows: list[dict]) -> str:
         lines.append(" | ".join([
             f"| {r['fluid']}", f"{r['variant']['bhp_bar']:g}", f"{r['sat']['saturation_bar']:.4f}",
             f"{event['p_before']:.4f} → {event['p']:.4f}" if event else "none",
-            (f"{event['t']:.7g} / ({ref['t_before']:.7g}, {ref['t']:.7g}]" if event and ref
+            (f"{event['t']:.7g} / ({ref['t_before']:.7g}, {ref['t']:.7g}]"
+             f"{' (JutulDarcy)' if finest['reference'] == 'JutulDarcy' else ''}" if event and ref
              else "none / none" if not event and finest["reference_complete"]
              else f"{number(event and event['t'], '.7g')} / aborted"),
             number(worst("pressure_bar"), ".4f"), number(worst("sg"), ".1e"),
@@ -406,12 +422,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--markdown", type=Path)
     args = parser.parse_args()
-    rows = judge(load(STUDY), load(SATURATION), load(REFERENCE), load(RECORDS / "native.json"),
-                 load(RECORDS / "worker.json"))
+    rows = judge(load(STUDY), load(SATURATION), load(REFERENCE), load(FALLBACK),
+                 load(RECORDS / "native.json"), load(RECORDS / "worker.json"))
     for r in rows:
         print(f"{r['fluid']:7}{r['variant']['bhp_bar']:>6g} bar  "
               + ", ".join(f"{q} {v}" for q, v in r["verdicts"].items())
               + (f"; worker: {r['parity'] or r['terminal']}" if r["terminal"] else ""))
+        fallback = [f"/{n}" for n, x in r["levels"].items() if x["reference"] == "JutulDarcy"]
+        if fallback:
+            print(f"    judged against JutulDarcy: {', '.join(fallback)}")
         for q, f in r["findings"].items():
             for kind, items in f.items():
                 if items:

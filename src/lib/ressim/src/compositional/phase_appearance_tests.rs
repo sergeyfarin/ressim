@@ -4,10 +4,11 @@
 //! One closed cell, single-phase liquid at 150 bar, one producer on BHP control, swept over the
 //! BHP ladder in `opm/compositional/depletion/appearance/study.json`. Until the second phase
 //! appears the cell's composition cannot change, so it must appear at the saturation pressure of
-//! the initial mixture at every BHP below it, and never at a BHP above it. Two oracles, both OPM:
+//! the initial mixture at every BHP below it, and never at a BHP above it. Two oracles:
 //!
 //! 1. `saturation_pressure.json`: the bisected PTFlash stability test. Static; no transport code.
-//! 2. `reference.json`: `flowexp_comp` on the same ladder at the same timesteps.
+//! 2. `reference.json`: `flowexp_comp` on the same ladder at the same timesteps, with
+//!    `jutul_reference.json`, JutulDarcy, on the runs where it aborts or misplaces the onset.
 //!
 //! Every variant runs on two fluids. `deck` is the committed deck's, which #218 studies. `pinned`
 //! is `pinned-ternary`, whose critical constants are rounder; it is the only ternary the worker
@@ -231,7 +232,7 @@ fn saturation_bar(fluid: Fluid) -> f64 {
     s.fluids[fluid.key()].saturation_bar
 }
 
-/// Oracle 2: `flowexp_comp` on the ladder.
+/// Oracle 2: `flowexp_comp` on the ladder, or JutulDarcy where that cannot referee.
 #[derive(Debug, Deserialize)]
 struct Reference {
     columns: Vec<String>,
@@ -403,31 +404,39 @@ fn comp_depletion_appearance_happens_at_the_saturation_pressure() {
     assert_eq!(below, Fluid::ALL.len() * 3 * study.levels.len());
 }
 
-/// ResSim follows `flowexp_comp` at the same timestep on every level the reference completes, in
-/// C12's bands for this deck, and appears inside the same step.
+/// ResSim follows the reference at the same timestep on every level, in C12's bands for this deck,
+/// and appears inside the same step.
 #[test]
-fn comp_depletion_appearance_trajectory_matches_opm_at_matched_timestep() {
-    let reference: Reference = serde_json::from_str(include_str!(
+fn comp_depletion_appearance_trajectory_matches_the_reference_at_matched_timestep() {
+    let parse =
+        |raw: &str| -> Reference { serde_json::from_str(raw).expect("the reference must parse") };
+    let reference = parse(include_str!(
         "../../../../../opm/compositional/depletion/appearance/reference.json"
-    ))
-    .expect("the reference must parse");
+    ));
+    let fallback = parse(include_str!(
+        "../../../../../opm/compositional/depletion/appearance/jutul_reference.json"
+    ));
+    assert_eq!(reference.columns, fallback.columns);
     let column = |name: &str| reference.columns.iter().position(|c| c == name).unwrap();
     let (t, p, sg) = (column("time_days"), column("pressure_bar"), column("sgas"));
     let (z, made) = (column("z0"), column("produced0_mol"));
-    let (mut completed, mut same_step) = (0, 0);
+    let (mut compared, mut onsets) = (0, 0);
     for (fluid, key, split, r) in ladder() {
         let at = format!("{} {key} /{split}", fluid.key());
-        let theirs = reference
-            .runs
-            .iter()
-            .find(|x| x.fluid == fluid.key() && x.variant == *key && x.split == *split)
-            .unwrap_or_else(|| panic!("{at}: no reference"));
-        if theirs.exit_code != 0 || theirs.steps_written != theirs.steps_requested {
-            continue; // The reference aborted: no evidence either way, and not a pass.
-        }
-        completed += 1;
+        let find = |r: &'_ Reference| {
+            r.runs
+                .iter()
+                .position(|x| x.fluid == fluid.key() && x.variant == *key && x.split == *split)
+        };
+        let theirs = match find(&fallback) {
+            Some(i) => &fallback.runs[i],
+            None => &reference.runs[find(&reference).expect("a reference run")],
+        };
+        assert_eq!(theirs.exit_code, 0, "{at}: the reference aborted");
+        assert_eq!(theirs.steps_written, theirs.steps_requested, "{at}");
+        compared += 1;
         for row in &theirs.rows {
-            let value = |i: usize| row[i].expect("only surface liquid may be missing");
+            let value = |i: usize| row[i].expect("a compared column");
             let ours = r
                 .rows
                 .iter()
@@ -456,21 +465,16 @@ fn comp_depletion_appearance_trajectory_matches_opm_at_matched_timestep() {
         let ours = r.appearance().map(|i| r.rows[i].snapshot.time_days);
         assert_eq!(onset.is_some(), ours.is_some(), "{at}");
         if let (Some(row), Some(ours)) = (onset, ours) {
-            let late = row[t].unwrap() - ours;
-            if late.abs() < 1e-7 {
-                same_step += 1;
-            } else {
-                // `pinned` b109 /2: the reference's previous state is single-phase 3e-4 bar
-                // *below* its own saturation pressure, which PTFlash's 1e-5 margin allows.
-                assert_eq!(
-                    at, "pinned b109 /2",
-                    "appears {late} d before the reference"
-                );
-            }
+            assert!(
+                (row[t].unwrap() - ours).abs() < 1e-7,
+                "{at}: appears at {ours} d, reference {:?} d",
+                row[t]
+            );
+            onsets += 1;
         }
     }
-    // Fixture facts: 7 of 40 runs abort, 10 are the control, and one is the exception above.
-    assert_eq!((completed, same_step), (33, 22));
+    // Every run is compared, and the ten above the saturation pressure have no onset.
+    assert_eq!((compared, onsets, fallback.runs.len()), (40, 30, 8));
 }
 
 /// The component balance drifts by at most Newton's residual tolerance per accepted step.

@@ -12,7 +12,7 @@ from __future__ import annotations
 import copy
 
 import judge
-from ptflash import RECORDS, REFERENCE, SATURATION, STUDY, load
+from ptflash import FALLBACK, RECORDS, REFERENCE, SATURATION, STUDY, load
 
 FINEST = 16
 
@@ -26,10 +26,10 @@ class Row:
                       "variants": [v for v in data["study"]["variants"] if v["key"] == variant]}
         self.saturation = copy.deepcopy(data["saturation"])
         self.sat = self.saturation["fluids"][fluid]
-        self.reference, self.native, self.worker = (
+        self.reference, self.fallback, self.native, self.worker = (
             {**data[name], "runs": [copy.deepcopy(r) for r in data[name]["runs"]
                                     if (r["fluid"], r["variant"]) == (fluid, variant)]}
-            for name in ("reference", "native", "worker"))
+            for name in ("reference", "fallback", "native", "worker"))
 
     def ours(self, split: int = FINEST) -> dict:
         return next(r for r in self.native["runs"] if r["split"] == split)
@@ -45,8 +45,8 @@ class Row:
                     if r["snapshot"]["vapour_saturation"][0] > 0)
 
     def judged(self) -> dict:
-        return judge.judge(self.study, self.saturation, self.reference, self.native,
-                           self.worker)[0]
+        return judge.judge(self.study, self.saturation, self.reference, self.fallback,
+                           self.native, self.worker)[0]
 
 
 def untouched(_: Row) -> None:
@@ -112,6 +112,20 @@ def reference_exit_code(row: Row) -> None:
     row.theirs()["exit_code"] = 1
 
 
+def no_fallback(row: Row) -> None:
+    row.fallback["runs"] = []
+
+
+def fallback_only_at_the_wrong_onset(row: Row) -> None:
+    """`flowexp_comp` alone cannot place this level's onset, and here the fallback is gone too."""
+    row.fallback["runs"] = [r for r in row.fallback["runs"] if r["split"] != 2]
+
+
+def fallback_aborted(row: Row) -> None:
+    for r in row.fallback["runs"]:
+        r["exit_code"] = 1
+
+
 def native_level_missing(row: Row) -> None:
     row.native["runs"].remove(row.ours())
 
@@ -152,6 +166,13 @@ CASES = (
     ("deck", "b080", stopped_short, {"transition": C, "time": C, "trajectory": C}),
     ("deck", "b080", reference_aborted, {"time": I, "trajectory": I}),
     ("deck", "b080", reference_exit_code, {"time": I, "trajectory": I}),
+    ("deck", "b109", untouched, {}),
+    ("pinned", "b109", untouched, {}),
+    ("deck", "b109", no_fallback, {"time": I, "trajectory": I}),
+    ("deck", "b109", fallback_aborted, {"time": I, "trajectory": I}),
+    ("deck", "b109", pressure_moved, {"trajectory": C}),
+    ("deck", "b109", one_step_late, {"time": C}),
+    ("pinned", "b109", fallback_only_at_the_wrong_onset, {"time": I}),
     ("deck", "b080", native_level_missing, {"transition": I, "time": I, "trajectory": I}),
     ("deck", "b080", reports_missing, {"trajectory": I}),
     ("pinned", "b080", worker_pressure_moved, {"worker": True}),
@@ -162,6 +183,7 @@ CASES = (
 
 def main() -> int:
     data = {"study": load(STUDY), "saturation": load(SATURATION), "reference": load(REFERENCE),
+            "fallback": load(FALLBACK),
             "native": load(RECORDS / "native.json"), "worker": load(RECORDS / "worker.json")}
     failures = 0
     for fluid, variant, tamper, changes in CASES:
