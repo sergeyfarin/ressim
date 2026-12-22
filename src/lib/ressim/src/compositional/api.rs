@@ -1896,6 +1896,17 @@ impl CompositionalCase {
         &self.spec
     }
 
+    /// Test-only (#218): run this case on another fluid with the same component count, for one the
+    /// payload cannot name. Only valid before the first step.
+    #[cfg(test)]
+    pub(crate) fn set_spec_for_test(&mut self, spec: FluidSpecification) {
+        assert_eq!(spec.component_count(), self.spec.component_count());
+        assert_eq!(self.run.time_days(), 0.0, "the run has already started");
+        self.spec = spec;
+        self.run
+            .seed_surface_reporting(&self.spec, &self.relperm, self.wells.len());
+    }
+
     /// The accepted state, as the UI needs it.
     ///
     /// Per cell: pressure, the full overall composition, the phase state and the phase

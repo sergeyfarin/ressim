@@ -1,0 +1,22 @@
+{
+ "schema": "ressim-phase-appearance-saturation/1",
+ "command": "python3 tools/compositional_phase_appearance/saturation.py",
+ "opm": "release/2026.04/final, self-built (tools/opm_compositional/build-flowexp-comp.sh)",
+ "temperature_k": 423.15,
+ "z": [
+  0.1,
+  0.3,
+  0.6
+ ],
+ "bisection_tolerance_bar": 1e-08,
+ "fluids": {
+  "deck": {
+   "ptflash_verdict_bar": 109.5207658,
+   "saturation_bar": 109.5226037
+  },
+  "pinned": {
+   "ptflash_verdict_bar": 109.2873974,
+   "saturation_bar": 109.2892306
+  }
+ }
+}

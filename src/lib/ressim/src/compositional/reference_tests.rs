@@ -99,7 +99,7 @@ fn reference() -> Reference {
 /// Every value is the deck's, including the ones that differ from OPM's hard-coded
 /// `ThreeComponentFluidSystem`. `PCRIT` is in bar in the deck (METRIC) and `MW` in g/mol;
 /// both are converted here, at the boundary, exactly once.
-fn deck_fluid() -> FluidSpecification {
+pub(super) fn deck_fluid() -> FluidSpecification {
     let component =
         |id: &str, mw_g_per_mol: f64, tc_k: f64, pc_bar: f64, vc: f64, acf: f64| Component {
             id: id.to_string(),

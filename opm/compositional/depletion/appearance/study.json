@@ -1,0 +1,238 @@
+{
+ "schema": "ressim-phase-appearance-study/1",
+ "note": "#218's frozen ladder. `payload` is the committed bhp/DEPLETION.DATA as a worker payload; target_bar is filled in per variant. Fixed after saturation_pressure.json and a coarse native run that only set the schedule, and before any comparison run.",
+ "temperature_c": 150.0,
+ "saturation_bracket_bar": [
+  115.0,
+  105.0
+ ],
+ "fluids": {
+  "deck": [
+   {
+    "id": "CO2",
+    "molar_mass_g": 44.0,
+    "tc_k": 304.128,
+    "pc_bar": 73.773,
+    "vc_m3_per_kmol": 0.09412,
+    "acentric": 0.22394
+   },
+   {
+    "id": "METHANE",
+    "molar_mass_g": 16.04,
+    "tc_k": 190.564,
+    "pc_bar": 45.992,
+    "vc_m3_per_kmol": 0.09863,
+    "acentric": 0.01142
+   },
+   {
+    "id": "DECANE",
+    "molar_mass_g": 142.28,
+    "tc_k": 617.7,
+    "pc_bar": 21.03,
+    "vc_m3_per_kmol": 0.6098,
+    "acentric": 0.4884
+   }
+  ],
+  "pinned": [
+   {
+    "id": "CO2",
+    "molar_mass_g": 44.0,
+    "tc_k": 304.1,
+    "pc_bar": 73.8,
+    "vc_m3_per_kmol": 0.09412,
+    "acentric": 0.224
+   },
+   {
+    "id": "C1",
+    "molar_mass_g": 16.0,
+    "tc_k": 190.6,
+    "pc_bar": 46.0,
+    "vc_m3_per_kmol": 0.09863,
+    "acentric": 0.011
+   },
+   {
+    "id": "C10",
+    "molar_mass_g": 142.0,
+    "tc_k": 617.7,
+    "pc_bar": 21.0,
+    "vc_m3_per_kmol": 0.6098,
+    "acentric": 0.488
+   }
+  ]
+ },
+ "payload": {
+  "schema": "ressim-compositional-case/1",
+  "fluid": "pinned-ternary",
+  "grid": {
+   "cells": 1,
+   "dx_m": 100.0,
+   "dy_m": 100.0,
+   "dz_m": 10.0,
+   "porosity": 0.1,
+   "permeability_md": 100.0,
+   "rock_reference_pressure_bar": 68.9476,
+   "rock_compressibility_per_bar": 0.0
+  },
+  "relperm": {
+   "model": "tabulated",
+   "liquid_saturation": [
+    0.0,
+    0.04999999999999993,
+    0.09999999999999998,
+    0.1499999999999999,
+    0.19999999999999996,
+    0.25,
+    0.29999999999999993,
+    0.35,
+    0.3999999999999999,
+    0.44999999999999996,
+    0.5,
+    0.55,
+    0.6,
+    0.6499999999999999,
+    0.7,
+    0.75,
+    0.8,
+    0.85,
+    0.9,
+    0.95,
+    1.0
+   ],
+   "kr_liquid": [
+    0.0,
+    0.0024999999999999935,
+    0.009999999999999995,
+    0.022499999999999975,
+    0.03999999999999998,
+    0.0625,
+    0.08999999999999996,
+    0.12249999999999998,
+    0.15999999999999992,
+    0.20249999999999996,
+    0.25,
+    0.30250000000000005,
+    0.36,
+    0.4224999999999999,
+    0.48999999999999994,
+    0.5625,
+    0.6400000000000001,
+    0.7224999999999999,
+    0.81,
+    0.9025,
+    1.0
+   ],
+   "kr_vapour": [
+    1.0,
+    0.9025000000000001,
+    0.81,
+    0.7225000000000001,
+    0.6400000000000001,
+    0.5625,
+    0.4900000000000001,
+    0.42250000000000004,
+    0.3600000000000001,
+    0.30250000000000005,
+    0.25,
+    0.2025,
+    0.16000000000000003,
+    0.12250000000000003,
+    0.09000000000000002,
+    0.0625,
+    0.04000000000000001,
+    0.022500000000000006,
+    0.010000000000000002,
+    0.0025000000000000005,
+    0.0
+   ]
+  },
+  "initial_pressure_bar": 150.0,
+  "initial_composition": [
+   0.1,
+   0.3,
+   0.6
+  ],
+  "wells": [
+   {
+    "id": "PROD",
+    "completions": [
+     {
+      "cell": 0,
+      "well_index": 6.806116489765844
+     }
+    ],
+    "control": "bhp",
+    "target_bar": null
+   }
+  ],
+  "gravity_enabled": false
+ },
+ "levels": [
+  1,
+  2,
+  4,
+  8,
+  16
+ ],
+ "variants": [
+  {
+   "key": "b112",
+   "role": "control: above the saturation pressure",
+   "bhp_bar": 112.0,
+   "batches": [
+    {
+     "steps": 40,
+     "dt_days": 0.025
+    },
+    {
+     "steps": 19,
+     "dt_days": 1.0
+    }
+   ]
+  },
+  {
+   "key": "b109",
+   "role": "0.52 bar below: appearance late and slow",
+   "bhp_bar": 109.0,
+   "batches": [
+    {
+     "steps": 40,
+     "dt_days": 0.025
+    },
+    {
+     "steps": 19,
+     "dt_days": 1.0
+    }
+   ]
+  },
+  {
+   "key": "b100",
+   "role": "about 10 bar below",
+   "bhp_bar": 100.0,
+   "batches": [
+    {
+     "steps": 40,
+     "dt_days": 0.025
+    },
+    {
+     "steps": 19,
+     "dt_days": 1.0
+    }
+   ]
+  },
+  {
+   "key": "b080",
+   "role": "the committed deck",
+   "bhp_bar": 80.0,
+   "batches": [
+    {
+     "steps": 40,
+     "dt_days": 0.025
+    },
+    {
+     "steps": 19,
+     "dt_days": 1.0
+    }
+   ]
+  }
+ ]
+}
