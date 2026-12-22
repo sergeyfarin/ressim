@@ -19,7 +19,7 @@ path, and a changed last bit is a changed answer. Section 3 lists them. Read it 
 ## 1. Survey first
 
 ```sh
-(
+script=$(cat <<'EOF'
 set -euo pipefail
 repo=$(bash scripts/canonical-repo.sh)
 survey() {  # survey <label> <command...>: print the rows, then "<label>: <count>" or UNCHECKED
@@ -35,13 +35,15 @@ survey "dependabot alerts" gh api --paginate "repos/$repo/dependabot/alerts?stat
 survey "code-scanning alerts" gh api --paginate "repos/$repo/code-scanning/alerts?state=open&per_page=100" --jq '.[] | "\(.rule.security_severity_level // "-") \(.rule.id) \(.most_recent_instance.location.path)"'
 survey "secret-scanning alerts" gh api --paginate "repos/$repo/secret-scanning/alerts?state=open&per_page=100" --jq '.[].number'
 survey "blocked issues" gh issue list -R "$repo" --label blocked --state open --limit 500 --json number,title --jq '.[] | "#\(.number) \(.title)"'
-)
+EOF
+) && bash -c "$script"
 ```
 
 - `repo` is the canonical repository from `scripts/canonical-repo.sh` (`upstream` when that
   remote exists, otherwise `origin`). In a fork clone `gh`'s default repository is the fork,
   whose alert feeds are disabled or empty; a survey of it says nothing about this project. The
-  block runs in a strict subshell, so a missing remote stops it before any survey.
+  block runs in a fresh `bash` with `set -euo pipefail`, so a missing remote stops it before any
+  survey, even where the calling shell ignores `set -e`.
 - Every `gh ... list` passes `--limit` and every `gh api` survey passes `--paginate`: a `gh` list
   defaults to 30 results and an unpaginated call returns the first page only, and either way the
   list silently looks complete. Compare each count with its limit.
@@ -70,16 +72,17 @@ upgrades waiting on a peer range; this run is when they get rechecked.
   prints, in hex. It prints the hash only when the lookup returns `sha512-` and the rest decodes
   completely to exactly 64 bytes; anything else prints nothing to stdout and exits non-zero:
 
-  ```sh
-  (
-    set -euo pipefail
-    i=$(pnpm view pnpm@<v> dist.integrity)
-    case $i in sha512-?*) ;; *) echo "not a sha512 integrity" >&2; exit 1 ;; esac
-    h=$(printf '%s' "${i#sha512-}" | base64 -d | od -An -v -tx1 | tr -d ' \n')
-    [ "${#h}" -eq 128 ] || { echo "digest is not 64 bytes" >&2; exit 1; }
-    printf '%s\n' "$h"
-  )
-  ```
+```sh
+script=$(cat <<'EOF'
+set -euo pipefail
+i=$(pnpm view pnpm@<v> dist.integrity)
+case $i in sha512-?*) ;; *) echo "not a sha512 integrity" >&2; exit 1 ;; esac
+h=$(printf '%s' "${i#sha512-}" | base64 -d | od -An -v -tx1 | tr -d ' \n')
+[ "${#h}" -eq 128 ] || { echo "digest is not 64 bytes" >&2; exit 1; }
+printf '%s\n' "$h"
+EOF
+) && bash -c "$script"
+```
 - **Rust**: raise direct versions in `src/lib/ressim/Cargo.toml` and
   `crates/ressim-py/Cargo.toml`, then `cargo update` (one `Cargo.lock` at the root). CI uses the
   floating `stable` toolchain, so run `cargo clippy --workspace --all-targets` with the current
@@ -125,32 +128,33 @@ exists, labelled `blocked` with the prerequisite named).
   move in both lockfiles and name each one in the pull request. A `0.x` version counts its
   minor. Run:
 
-  ```sh
-  (
-    set -euo pipefail
-    base=$(bash scripts/canonical-repo.sh --remote)
-    mb=$(git merge-base "$base/master" HEAD)
-    node scripts/dependency-major-moves.mjs --base "$mb"
-  )
-  ```
+```sh
+script=$(cat <<'EOF'
+set -euo pipefail
+base=$(bash scripts/canonical-repo.sh --remote)
+mb=$(git merge-base "$base/master" HEAD)
+node scripts/dependency-major-moves.mjs --base "$mb"
+EOF
+) && bash -c "$script"
+```
 
-  Equal package lists do not mean nothing moved: a caller can move to a new major while others
-  keep both installed, or a root can switch to an installed version that brings another major.
-  The script's header lists each kind of line it prints. The last check compares every
-  dependency path from every root to each package installed at several majors. No output means
-  no more than this: among the dependencies the script read, every package is installed at the
-  same majors as before and every such path ends at the same major. A dependency it could not
-  read (no semver version, or a resolution naming no entry) is printed as `not compared`, never
-  skipped.
+Equal package lists do not mean nothing moved: a caller can move to a new major while others
+keep both installed, or a root can switch to an installed version that brings another major.
+The script's header lists each kind of line it prints. The last check compares every
+dependency path from every root to each package installed at several majors. No output means
+no more than this: among the dependencies the script read, every package is installed at the
+same majors as before and every such path ends at the same major. A dependency it could not
+read (no semver version, or a resolution naming no entry) is printed as `not compared`, never
+skipped.
 
-  - Treat the output as a first pass. It says what moved, not whether the move matters; read the
-    notes for each move as you would for a direct bump. Paste the output in the pull request.
-  - A `check by hand` or `not compared` line, or one ending `(ambiguous …)`, is a question for
-    you. Answer it with `pnpm why -r <name>` or `cargo tree -i <name>` on both sides, or from
-    the lockfile diff, before calling it no move.
-  - The result is only as good as the script's reading of the lockfile. A reviewer still skims
-    the changed resolutions in the lockfile diff, even when the output is empty, and a lockfile
-    format the script misreads is a bug in the script.
+- Treat the output as a first pass. It says what moved, not whether the move matters; read the
+  notes for each move as you would for a direct bump. Paste the output in the pull request.
+- A `check by hand` or `not compared` line, or one ending `(ambiguous …)`, is a question for
+  you. Answer it with `pnpm why -r <name>` or `cargo tree -i <name>` on both sides, or from
+  the lockfile diff, before calling it no move.
+- The result is only as good as the script's reading of the lockfile. A reviewer still skims
+  the changed resolutions in the lockfile diff, even when the output is empty, and a lockfile
+  format the script misreads is a bug in the script.
 
 What may be said in public about an alert depends on whether the vulnerability is already
 public. `SECURITY.md` governs: nothing unpublished is disclosed before a fix.
@@ -176,23 +180,26 @@ public. `SECURITY.md` governs: nothing unpublished is disclosed before a fix.
 
 Commit the updates first: the packaged-build smoke checks that the bundle was built from the
 commit it is packaged as. Then run, as one command, the local sequence from `docs/DEPLOYMENT.md`
-with the dependency gates added. The strict subshell stops at the first failure in any shell:
+with the dependency gates added. It runs in a fresh `bash` with `set -euo pipefail`, so it stops
+at the first failure and exits non-zero even where the calling shell ignores `set -e`; check that
+the command's own exit status is 0 before reporting any gate as passed:
 
 ```sh
-(
-  set -euo pipefail
-  RESIM_BUILD_SHA=$(git rev-parse HEAD); export RESIM_BUILD_SHA
-  RESIM_BUILD_REF=$(git branch --show-current); export RESIM_BUILD_REF
-  export RESIM_EXPECTED_SHA=$RESIM_BUILD_SHA RESIM_BASE_PATH=/
-  RESSIM_FORCE_WASM_BUILD=1 pnpm run validate:full
-  cargo clippy --workspace --all-targets
-  bash scripts/validate-compositional.sh thermo
-  bash scripts/validate-native-binding.sh
-  bash scripts/benchmarks.sh check --tier fast
-  (cd tools/opm_flow && uv run pytest -q)
-  pnpm run package:dist
-  bash scripts/smoke-preview.sh
-)
+script=$(cat <<'EOF'
+set -euo pipefail
+RESIM_BUILD_SHA=$(git rev-parse HEAD); export RESIM_BUILD_SHA
+RESIM_BUILD_REF=$(git branch --show-current); export RESIM_BUILD_REF
+export RESIM_EXPECTED_SHA=$RESIM_BUILD_SHA RESIM_BASE_PATH=/
+RESSIM_FORCE_WASM_BUILD=1 pnpm run validate:full
+cargo clippy --workspace --all-targets
+bash scripts/validate-compositional.sh thermo
+bash scripts/validate-native-binding.sh
+bash scripts/benchmarks.sh check --tier fast
+(cd tools/opm_flow && uv run pytest -q)
+pnpm run package:dist
+bash scripts/smoke-preview.sh
+EOF
+) && bash -c "$script"
 ```
 
 `validate:full` ends with the production build, which records `RESIM_BUILD_SHA` and the base
@@ -207,16 +214,17 @@ no dependency-tree comparison is a safe filter. Check against the commit this br
 from:
 
 ```sh
-(
-  set -euo pipefail
-  base=$(bash scripts/canonical-repo.sh --remote)
-  mb=$(git merge-base "$base/master" HEAD)
-  if git diff --quiet "$mb" -- Cargo.lock '*Cargo.toml' '.cargo/*' 'rust-toolchain*'; then
-    echo "Rust dependency configuration unchanged"
-  else
-    echo "Rust dependency configuration changed: run the cross-solver gate and benchmarks.sh check"
-  fi
-)
+script=$(cat <<'EOF'
+set -euo pipefail
+base=$(bash scripts/canonical-repo.sh --remote)
+mb=$(git merge-base "$base/master" HEAD)
+if git diff --quiet "$mb" -- Cargo.lock '*Cargo.toml' '.cargo/*' 'rust-toolchain*'; then
+  echo "Rust dependency configuration unchanged"
+else
+  echo "Rust dependency configuration changed: run the cross-solver gate and benchmarks.sh check"
+fi
+EOF
+) && bash -c "$script"
 ```
 
 A `git diff` that fails is reported as "changed", so an error runs the gates rather than

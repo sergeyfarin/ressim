@@ -1,0 +1,9 @@
+# Command blocks in these docs are run verbatim from the raw file (see the
+# "Each fenced block is self-contained" rule in .claude/skills/README.md). A CRLF
+# checkout breaks them: the heredoc still closes (opener and terminator both carry the
+# CR), but the captured script keeps a CR on every line, so bash stops at the first one
+# with "set: pipefail\r: invalid option name" and runs no step.
+/.claude/skills/**/*.md text eol=lf
+/docs/**/*.md text eol=lf
+/AGENTS.md text eol=lf
+/README.md text eol=lf
