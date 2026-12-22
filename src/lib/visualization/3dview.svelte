@@ -31,9 +31,14 @@
     } from "../simulator-types";
     import ToggleGroup from "@ressim/primitives/ToggleGroup.svelte";
     import { fitPerspectiveCameraToBox } from "./cameraFit";
-    import type { PressureDisplayRange } from "./spatialViewModel";
     import {
-        compositionComponentId,
+        buildLayerThicknesses,
+        getExpectedCellCount,
+        selectActiveGrid,
+        selectActiveWellState,
+        type PressureDisplayRange,
+    } from "./spatialViewModel";
+    import {
         compositionIndex,
         spatialPropertyOptions,
         spatialPropertyValues,
@@ -48,9 +53,6 @@
     type RgbTriplet = [number, number, number];
     type OklabTriplet = [number, number, number];
 
-    const TERNARY_WATER_COLOR = new Color("#38bdf8");
-    const TERNARY_OIL_COLOR = new Color("#4ade80");
-    const TERNARY_GAS_COLOR = new Color("#fb7185");
     const TERNARY_WATER_SRGB: RgbTriplet = [0.2196, 0.7412, 0.9725];
     const TERNARY_OIL_SRGB: RgbTriplet = [0.2902, 0.8706, 0.502];
     const TERNARY_GAS_SRGB: RgbTriplet = [0.9843, 0.4431, 0.5216];
@@ -114,12 +116,17 @@
     let animationId: number | null = null;
     let legendCanvas: HTMLCanvasElement | null = null;
     let canvasContainer: HTMLElement | null = null;
-    let legendMin = 0;
-    let legendMax = 1;
     let lastDimsKey = "";
 
-    const activeGrid = $derived(getActiveGrid());
-    const activeWells = $derived(getActiveWellState());
+    const activeGrid = $derived(
+        selectActiveGrid({
+            history,
+            currentIndex,
+            gridState,
+            expectedCellCount: getExpectedCellCount({ nx, ny, nz }),
+        }),
+    );
+    const activeWells = $derived(selectActiveWellState({ history, currentIndex, wellState }));
     const dimensionsKey = $derived(getDimensionsKey());
 
     // Tooltip state
@@ -159,33 +166,6 @@
         saturation_oil: { min: 0, max: 1 },
         saturation_gas: { min: 0, max: 1 },
         saturation_ternary: { min: 0, max: 1 },
-    };
-
-    const propertyDisplay: Record<
-        PhaseSpatialProperty,
-        { label: string; unit: string; decimals: number }
-    > = {
-        pressure: { label: "Pressure", unit: "bar", decimals: 2 },
-        saturation_water: {
-            label: "Water Saturation",
-            unit: "fraction",
-            decimals: 3,
-        },
-        saturation_oil: {
-            label: "Oil Saturation",
-            unit: "fraction",
-            decimals: 3,
-        },
-        saturation_gas: {
-            label: "Gas Saturation",
-            unit: "fraction",
-            decimals: 3,
-        },
-        saturation_ternary: {
-            label: "Ternary Saturation",
-            unit: "blend",
-            decimals: 3,
-        },
     };
 
     // A compositional grid offers one property per component and no water.
@@ -520,36 +500,8 @@
         legendFixedMax = range.max;
     }
 
-    function formatLegendValue(property: PropertyKey, value: number): string {
-        const decimals = getPropertyDisplay(property).decimals;
-        return Number.isFinite(value) ? value.toFixed(decimals) : "n/a";
-    }
-
-    function getPropertyDisplay(property: PropertyKey): {
-        label: string;
-        unit: string;
-        decimals: number;
-    } {
-        const componentId = compositionComponentId(activeGrid, property);
-        if (compositionIndex(property) !== null) {
-            return {
-                label: `Mole Fraction z ${componentId ?? ""}`.trimEnd(),
-                unit: "fraction",
-                decimals: 3,
-            };
-        }
-        return (
-            propertyDisplay[property as PhaseSpatialProperty] ?? {
-                label: "Property",
-                unit: "-",
-                decimals: 3,
-            }
-        );
-    }
-
     function computeLegendRange(
         property: PropertyKey,
-        values: number[],
     ): { min: number; max: number } {
         const fixed = fixedRanges[property as PhaseSpatialProperty] ?? { min: 0, max: 1 };
         const userMin = Number(legendFixedMin);
@@ -621,11 +573,10 @@
         untrack(() => buildInstancedGrid(true));
     });
 
-    function getVisualCellSizes(): { x: number; y: number; z: number } {
+    function getVisualCellSizes(): { x: number; y: number } {
         const x = Math.max(0.001, Number(cellDx) || 1);
         const y = Math.max(0.001, Number(cellDy) || 1);
-        const z = Math.max(0.001, Number(cellDz) || 1) * Z_VISUAL_EXAGGERATION;
-        return { x, y, z };
+        return { x, y };
     }
 
     function getDimensionsKey(): string {
@@ -641,19 +592,12 @@
     function getVisualReservoirMetrics(): VisualReservoirMetrics {
         const { x: cellSizeX, y: cellSizeY } = getVisualCellSizes();
         const fallbackThickness = Math.max(0.001, Number(cellDz) || 1);
-        const layerThicknesses = Array.from(
-            { length: Math.max(0, nz) },
-            (_, k) => {
-                const rawThickness = Array.isArray(cellDzPerLayer)
-                    ? Number(cellDzPerLayer[k])
-                    : Number.NaN;
-                const thickness =
-                    Number.isFinite(rawThickness) && rawThickness > 0
-                        ? rawThickness
-                        : fallbackThickness;
-                return thickness * Z_VISUAL_EXAGGERATION;
-            },
-        );
+        const layerThicknesses = buildLayerThicknesses({
+            nz,
+            cellDz,
+            cellDzPerLayer,
+            visualExaggeration: Z_VISUAL_EXAGGERATION,
+        });
         const totalThickness = Math.max(
             0.001,
             layerThicknesses.reduce((sum, thickness) => sum + thickness, 0),
@@ -791,50 +735,6 @@
         untrack(() => updateWellVisualization(wells));
     });
 
-    function getActiveGrid(): GridState | null {
-        const expectedCount = nx * ny * nz;
-        if (expectedCount <= 0) return null;
-
-        if (
-            history.length > 0 &&
-            currentIndex >= 0 &&
-            currentIndex < history.length
-        ) {
-            const entry = history[currentIndex];
-            const historyGrid = entry?.grid ?? null;
-            if (
-                historyGrid &&
-                historyGrid.pressure &&
-                historyGrid.pressure.length === expectedCount
-            ) {
-                return historyGrid;
-            }
-        }
-
-        if (
-            gridState &&
-            gridState.pressure &&
-            gridState.pressure.length === expectedCount
-        ) {
-            return gridState;
-        }
-
-        return null;
-    }
-
-    function getActiveWellState(): WellState {
-        if (
-            history.length > 0 &&
-            currentIndex >= 0 &&
-            currentIndex < history.length &&
-            Array.isArray(history[currentIndex]?.wells)
-        ) {
-            return history[currentIndex]?.wells ?? [];
-        }
-
-        return Array.isArray(wellState) ? wellState : [];
-    }
-
     function initThree(): void {
         const width = canvasContainer?.clientWidth ?? 800;
         const height = canvasContainer?.clientHeight ?? 600;
@@ -953,8 +853,7 @@
             return;
         }
 
-        // Get the active grid - use current gridState or history entry
-        const currentGrid = getActiveGrid();
+        const currentGrid = activeGrid;
         if (
             !currentGrid ||
             !currentGrid.pressure ||
@@ -1201,9 +1100,8 @@
             // ignore debug exposure failures
         }
 
-        const grid = getActiveGrid();
-        if (grid && instancedMesh) {
-            updateVisualization(grid, showProperty);
+        if (activeGrid && instancedMesh) {
+            updateVisualization(activeGrid, showProperty);
         }
     }
 
@@ -1223,13 +1121,10 @@
         }
         instancedMesh.instanceColor.needsUpdate = true;
 
-        const fixed = fixedRanges[property as PhaseSpatialProperty] ?? { min: 0, max: 1 };
-        legendMin = fixed.min;
-        legendMax = fixed.max;
         if (isTernaryBlend(property)) {
             drawTernaryLegend();
         } else {
-            drawLegend(legendMin, legendMax, property);
+            drawLegend(property);
         }
     }
 
@@ -1249,8 +1144,6 @@
         if (!gridArray || !gridArray.pressure) return;
 
         if (isTernaryBlend(property)) {
-            legendMin = 0;
-            legendMax = 1;
             drawTernaryLegend();
 
             for (let idx = 0; idx < visibleCellIndices.length; idx++) {
@@ -1282,16 +1175,11 @@
             }
         }
 
-        const range = computeLegendRange(
-            property,
-            values.filter((v) => Number.isFinite(v)),
-        );
+        const range = computeLegendRange(property);
         const min = range.min;
         const max = range.max;
 
-        legendMin = min;
-        legendMax = max;
-        drawLegend(min, max, property);
+        drawLegend(property);
 
         for (let idx = 0; idx < numInstances; idx++) {
             const value = values[idx];
@@ -1402,7 +1290,7 @@
         }
     }
 
-    function drawLegend(min: number, max: number, property: PropertyKey): void {
+    function drawLegend(property: PropertyKey): void {
         if (!legendCanvas) return;
         const ctx = legendCanvas.getContext("2d");
         if (!ctx) return;
@@ -1423,14 +1311,6 @@
 
         ctx.strokeStyle = "rgba(0,0,0,0.6)";
         ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
-
-        ctx.font = "11px sans-serif";
-        ctx.fillStyle = "#111";
-        ctx.textBaseline = "top";
-        ctx.fillText(formatLegendValue(property, min), 2, h + 2);
-        const maxText = formatLegendValue(property, max);
-        const textWidth = ctx.measureText(maxText).width;
-        ctx.fillText(maxText, w - textWidth - 2, h + 2);
     }
 
     function drawTernaryLegend(): void {
