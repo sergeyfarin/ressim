@@ -1365,3 +1365,591 @@ Findings:
 here only at the ladder's own values, which halve with the report step. A user who keeps the
 default limits (0.1, 75 bar, 0.75) while shortening the report step gets #216's L0 limits at
 every spacing.
+
+## #217 — layered waterflood kv/kh sensitivity against Flow (2026-12-15)
+
+Slice B of the #212 sensitivity audit. **Question:** does ResSim's response to vertical
+permeability in a layered waterflood (completion allocation, BHP, breakthrough, water cut,
+recovery) agree with OPM Flow's under grid and timestep refinement, on IMPES and on FIM, and does
+the base grid run through the production worker?
+
+**Answer, as far as this ladder can give one.** On #217's original ladder, the same-grid
+comparison finds one contradiction (IMPES, bottom-layer producer share, 0.1 → 1, on 192 × 1 × 20).
+The layers-only ladder finds three contradictions on 48 × 1 × 20 and four on 48 × 1 × 40, all in
+producer allocations for layers L1 or L4. The recovery change from kv/kh 0.1 to 1 resolves and
+agrees on the base grid. #217's ladder moves the wells as well as refining the cells (*The case*).
+The owner chose a ladder that splits only the layers (#235 decisions 4 and 3). With 10, 20 and 40 layers,
+Flow's reference starts to contract (*Forty-layer level*). The recovery change from kv/kh 0.1 to
+1 then resolves on both solvers, and its extrapolations are within 1.4 % (FIM) and 4.2 % (IMPES)
+of Flow's. In all, 15 FIM and 16 IMPES changes are supported at 40 layers and none is
+contradicted. Spatial convergence holds for those changes, in z, on this case. The others stay
+inconclusive, mostly because Flow's own sequence does not contract. The rows are still
+contradicted where FIM's inventory closure breaks the proposed band (#233) and in one IMPES water-cut
+sequence. The bands are #235's. Relative to each simulator's extrapolation, the 5-layer grid
+overstates the recovery change by about 81 % in Flow, 83 % in FIM and 89 % in IMPES (#238).
+
+**Revision and environment.** ResSim records built from `b455c80d` (the study drivers; the engine
+is canonical master `5297cfa7` plus test-only completion reporting under `#[cfg(test)]`). Judged at
+`8ea33066`, after the PR #236 review changed the judge (*Review of the first judgement*, below);
+neither changes engine code. OPM Flow 2026.10 (`/usr/bin/flow`). Node v24.22.1 driving the
+shipped wasm through `src/lib/workers/sim.worker.ts`. Linux 7.0, rustc 1.100.1, single-threaded Flow
+(`--threads-per-process=1`).
+
+**Replay after re-review.** The judge at `5fd2ec63` reproduced every row, finest-level sensitivity
+and same-grid verdict across the original, 5/10/20-layer and 5/10/20/40-layer studies. The
+tables retain their original measurement revisions. The replay used
+`judge.py --out <study-dir> --legacy-ressim-revision <build-revision>` with `b455c80d`,
+`1f1622d4` and `dc11b2ee`, respectively. The 5/10/20 replay used the ladder file from
+`1f1622d4`, and the 5/10/20/40 replay used the current layers-only ladder.
+
+```bash
+python3 tools/layered_kvkh_audit/run_study.py --out "$OUT" --jobs 7   # decks, Flow, IMPES, FIM: 108 runs
+python3 tools/layered_kvkh_audit/prereq.py --out "$OUT"
+python3 tools/layered_kvkh_audit/judge.py --out "$OUT" --markdown "$OUT/table.md" --json "$OUT/judged.json"
+python3 tools/opm_flow/grid_refinement_referee.py --ladder layered-kvkh --ressim-dir "$OUT/ressim" --kvkh 0.1 --ts 2 --solvers fim impes
+bash scripts/build-wasm.sh && node tools/layered_kvkh_audit/run_worker.mjs "$OUT/worker.json"
+```
+
+Flow ran 36 runs in 99 s; ResSim 72 runs in 43 min on 7 cores, the 192 × 1 × 20 FIM runs at the
+finest timestep taking 21–24 min each. Every run reached the 150 d horizon.
+
+**Baseline before the change** (canonical master `5297cfa7`,
+`bash scripts/validate-cross-solver.sh --case sweep-vertical`): Flow 301 steps, 615 Newton; FIM
+419 substeps, FOPT 0.07 %, FWPT 0.60 %, FWIT 0.38 %; IMPES 541 substeps, FOPT 0.38 %, FWPT 1.51 %,
+FWIT 1.04 %; check OK.
+
+### The case
+
+`Waterflood::layered_section(1.0)` (`src/lib/ressim/src/tests/layered_kvkh_audit.rs`), the
+`sweep_vertical` section with three changes that make kv/kh matter: gravity on, a hydrostatic
+initial state (300 bar at the top, 0 m), and the injector on a reservoir-volume rate instead of
+BHP. Both wells are perforated in every layer and quote BHP at 2 m (the top layer's centre on the
+base grid); the producer is on 100 bar BHP. kv/kh is applied to every layer with kx fixed. The
+grid levels split every layer into r equal sublayers and every column into r: r = 1, 2, 4 gives
+48 × 1 × 5, 96 × 1 × 10 and 192 × 1 × 20 (pore volume 19 200 m³ on each), #217's ladder.
+
+**The ladder moves the wells.** Layer boundaries, completion intervals and the 2 m datum stay
+put, but the wells stay in the first and last columns. Their cell centres therefore move from 5
+and 475 m to 2.5 and 477.5 m, then to 1.25 and 478.75 m, and the Peaceman radius moves with the
+cell. Under a ratio of 2 no uniform refinement keeps a cell centre fixed, so #217's ladder cannot
+hold end-column wells in place. The grid axis is therefore a refinement towards wells on the
+boundary faces, not a refinement of this case. This does not affect any comparison made on one
+grid level, where Flow solves the same deck. It does affect every grid-axis Richardson estimate
+below, ResSim's and Flow's alike (found in the PR #236 review). Two ladders would keep the wells
+in place, both an owner decision in #235:
+- refine z only (48 × 1 × 5, 10, 20), which is cheap and is the direction kv/kh acts in;
+- an odd ratio, 1, 3, 9, at 432 × 1 × 45 for the finest level, which takes hours per run.
+
+The owner chose the first; its results are in *Layers-only ladder*, below.
+
+The timestep levels halve the report-step limits
+(`max_sat_change`, `max_pressure_change`) and take 2^ts substeps per 0.5 d report; Flow's
+levels cap its step at none, 0.25 and 0.125 d. 300 reports of 0.5 d, to 150 d.
+
+Two inputs were fixed before the sweep, from the base run (kv/kh 0.1, r = 1), and recorded with
+their basis in `tools/layered_kvkh_audit/ladder.json`:
+
+- **Injection rate 100 rm³/day.** With the injector on its 500 bar limit instead, Flow's
+  smallest injection rate over the run is 152.48 Sm³/day (3.5 d) and FIM's 153.14 (2.5 d); 100 is
+  two thirds of that. The largest injector BHP in any run is 366.6 bar, so the limit never binds.
+- **Fixed time 120 d** for water cut, recovery and the allocations: breakthrough is at 65.5 d on
+  the base run.
+
+### Prerequisite check
+
+`prereq.py` compares what ResSim builds with what Flow builds from the same deck: INIT `DEPTH`,
+`TRANX`, `TRANZ`, the summary `CTFAC` per connection, and Flow's own hydrostatic equilibrium (a
+separate deck with `EQUIL` at 300 bar, 0 m, written beside each study deck) at report step 0.
+The native prerequisite record carries its build revision, binary hash and both deck hashes.
+Missing or mismatched provenance fails the comparison. Numerical differences above
+`--tolerance` are flagged in the report for interpretation.
+
+| Point | Quantity | Values | Flow / ResSim (median) | Largest relative difference | Largest absolute difference |
+|---|---|---:|---:|---:|---:|
+| kv/kh 0.001 and 1, r = 1 | cell-centre depth | 5 | 1 | 0 | — |
+| kv/kh 0.001 and 1, r = 1 | x transmissibility | 235 | 1.0000033 | 3.35e-6 | — |
+| kv/kh 0.001 and 1, r = 1 | z transmissibility | 192 | 1.0000033 | 3.35e-6 | — |
+| kv/kh 0.001 and 1, r = 1 | injector and producer connection factors | 5 each | 1.0000033 | 3.34e-6 | — |
+| kv/kh 0.001 and 1, r = 1 | initial pressure against Flow's `EQUIL` | 240 | — | 4.95e-8 | 1.49e-5 bar |
+| kv/kh 0.001 and 1, r = 1 | initial S_w against Flow's `EQUIL` | 240 | — | 1.49e-8 | 1.49e-9 |
+
+Every transmissibility and connection factor differs by the same factor, 1.0000033: ResSim's
+metric Darcy constant (8.5269888e-3) is 3.3 ppm below Flow's (8.5270173e-3). That is explained
+and too small to move any observable here, so the sweep went ahead; it is #232.
+
+### Observables and bands
+
+Per run, from per-completion rates recorded at every accepted step (test-only reporting; the
+production build is unchanged): `rf` (oil recovery at 120 d), `wct` (producer water cut at
+120 d), `t_bt` (when water cut reaches 0.01, interpolated between reports), `bhp_inj` (injector
+BHP at 120 d), and each layer's share of the producer's liquid and of the injector's water
+over 0–120 d (`prod_L0`–`L4`,
+`inj_L0`–`L4`, from cumulative completion volumes; layer k sums its sublayers). Instantaneous
+allocations are recorded as a diagnostic only. Run checks: horizon reached, allocations summing
+to the well total, phase-inventory closure, injector below its limit.
+
+The bands are #217's, **proposed** (not yet approved; #235):
+- ResSim's change between neighbouring kv/kh values has Flow's sign, and differs from it by at
+  most max(10 % of Flow's change, 2 × the combined numerical error);
+- allocations sum to the well total within 1e-9 relative; closure within 1e-6 of pore volume;
+- a zero change or a change smaller than 2 × its Richardson error is *unresolved*.
+
+How `judge.py` applies them, as revised after the PR #236 review:
+- **Changes.** A change between neighbouring kv/kh values is judged as its own sequence: the
+  signed change on each refinement grid level (at ts = 2) and on each timestep level at the
+  finest grid. Its error is
+  the grid plus the timestep Richardson estimate of those sequences, by the referee's rule
+  (`grid_refinement_referee.richardson`: monotone, the finer difference at most 0.8 of the
+  coarser).
+- **Not estimable.** If any of the four sequences (ResSim's or Flow's, on either axis) fails that
+  rule, the change has no estimate and is inconclusive, as in #216's judge.
+- **Resolution.** A zero or unresolved Flow change is inconclusive. When Flow's change resolves,
+  a gap outside the combined band is contradicted. Inside the band, a zero or unresolved
+  ResSim change is inconclusive and a resolved change must have Flow's sign.
+- **Point values** carry the same estimate, or *n/e* when not estimable.
+- **Refinement verdicts.** A ResSim observable whose sequence does not contract where Flow's does
+  makes the row contradicted; if Flow's does not contract either, the row is inconclusive.
+- **Flow records** are refused unless their stamped deck hash, time-step cap and point match the
+  study, and all come from one Flow.
+- **ResSim records** carry the revision, the test-binary hash and the deck hash generated by that
+  binary. The judge checks the point and deck and requires one build across the records. The
+  archived runs in this section predate these stamps. To replay them, pass
+  `--legacy-ressim-revision` with the build revision recorded for that ladder. The output marks
+  the caller-supplied revision as unverified. A run that stops before its first report still
+  records the achieved time and terminal reason.
+
+**Disclosed:** the two refinement-verdict rules were fixed after Flow's refinement results were
+seen. The change rule replaced a |fine − medium| fallback that the review showed could certify a
+change whose own sequence diverges. The bands are #217's text, unchanged.
+
+### Flow's own refinement
+
+| kv/kh | Grid, worst ratio | Timestep, worst ratio | Sequences failing the 0.8 rule | Flow steps r1·ts0 / r4·ts2 |
+|---:|---:|---:|---|---:|
+| 0.001 | 9.84 | 1.40 | `rf` ts; `wct`, `bhp_inj`, `prod_L0`, `L1`, `L3`, `L4`, `inj_L0`, `L1`, `L3`, `L4` grid | 301 / 1201 |
+| 0.01 | 1.50 | 2.31 | `rf`, `wct`, `t_bt`, `inj_L2` ts; `wct`, `bhp_inj`, `prod_L0`, `L1`, `inj_L1`, `L4` grid | 301 / 1201 |
+| 0.1 | 1.15 | 10.83 | `rf`, `wct`, `t_bt`, `inj_L0`, `L1`, `L3`, `L4` ts; `bhp_inj`, `prod_L2`, `L3` grid | 301 / 1201 |
+| 1 | 47.32 | 31.38 | 18 of 28 sequences | 301 / 1201 |
+
+The reference is not in its asymptotic range on this ladder. The injector BHP fails on the grid
+at every kv/kh. The moving well (*The case*) does not explain that: the injector BHP fails on
+the layers-only ladder too, where the wells stay put (*Layers-only ladder*). That leaves
+pre-asymptotic refinement. Most kv/kh changes below are not estimable for the same reason, on Flow
+as much as on ResSim.
+
+### Results
+
+**Evidence table**, one row per kv/kh × solver. All 9 runs of every row reached 150 of 150 d
+with terminal status `complete` and no solver warning; allocation sums are exact (0) and the
+injector's largest BHP is 366.0–366.6 bar on every row, so neither appears below. Contraction
+ratios are the worst over the 14 banded observables (above 0.8 or non-monotone fails).
+Sensitivity counts the changes to the neighbouring kv/kh values judged against Flow's.
+
+| kv/kh | Solver | Substeps r1·ts0 / r4·ts2 | Grid ratio, worst | Timestep ratio, worst | Sensitivity vs Flow: supported / inconclusive / contradicted | Worst closure (PV) | Verdict | Not supported because |
+|---:|---|---:|---:|---:|---|---:|---|---|
+| 0.001 | FIM | 436 / 5401 | 94.3 | 0.52 | 6 / 8 / 0 | 1.3e-5 | **contradicted** | closure (#233, #235) |
+| 0.01 | FIM | 418 / 4388 | 1.52 | 0.73 | 10 / 18 / 0 | 2.7e-6 | **contradicted** | closure |
+| 0.1 | FIM | 393 / 4173 | 2.69 | 0.83 | 5 / 23 / 0 | 3.1e-6 | **contradicted** | closure; `wct`, `prod_L0` grid and `inj_L2` timestep sequences do not contract where Flow's do |
+| 1 | FIM | 355 / 4155 | 11.1 | 1.98 | 1 / 13 / 0 | 4.3e-6 | **contradicted** | closure; `t_bt`, `prod_L3` timestep sequences |
+| 0.001 | IMPES | 537 / 6174 | 11.8 | 8.72 | 6 / 8 / 0 | 5.2e-13 | **contradicted** | `t_bt`, `prod_L0` timestep sequences |
+| 0.01 | IMPES | 523 / 5222 | 1.58 | 3.83 | 9 / 19 / 0 | 5.2e-13 | **inconclusive** | missing measurement: 19 of 28 changes not estimable (a sequence that does not contract) or unresolved, and 7 sequences that do not contract on either solver |
+| 0.1 | IMPES | 515 / 4869 | 2.79 | 8.84 | 5 / 23 / 0 | 5.2e-13 | **contradicted** | `wct` grid; `prod_L0`, `prod_L2` timestep sequences |
+| 1 | IMPES | 520 / 4630 | 13.1 | 5.64 | 2 / 12 / 0 | 4.7e-13 | **contradicted** | `t_bt`, `prod_L0`, `prod_L3`, `prod_L4` timestep sequences |
+
+Every *contradicted* comes from a run check or a refinement rule; no sensitivity is
+contradicted. The ResSim-only refinement failures, as the values at the three levels:
+
+| Solver, kv/kh | Observable, axis | ResSim | Flow |
+|---|---|---|---|
+| FIM 0.1 | `wct`, grid | 0.708199, 0.708449, 0.707775 | 0.707948, 0.708289, 0.708455 |
+| FIM 0.1 | `prod_L0`, grid | 0.369865, 0.368055, 0.366604 (ratio 0.801) | 0.36963, 0.36778, 0.366406 |
+| FIM 0.1 | `inj_L2`, timestep | 0.176895, 0.176896, 0.176895 | 0.176884, 0.176901, 0.176902 |
+| FIM 1 | `t_bt`, timestep | 72.957, 72.974, 72.947 d | 72.615, 72.884, 73.008 d |
+| FIM 1 | `prod_L3`, timestep | 0.110765, 0.110762, 0.110764 | 0.111034, 0.110947, 0.110906 |
+| IMPES 0.001 | `t_bt`, timestep | 60.605, 60.587, 60.587 d | 60.133, 60.405, 60.548 d |
+| IMPES 0.001 | `prod_L0`, timestep | 0.378948, 0.378948, 0.378943 | 0.378257, 0.378564, 0.378731 |
+| IMPES 0.1 | `wct`, grid | 0.708452, 0.708855, 0.707733 | 0.707948, 0.708289, 0.708455 |
+| IMPES 0.1 | `prod_L0`, timestep | 0.366293, 0.366362, 0.366442 | 0.366185, 0.366354, 0.366406 |
+| IMPES 0.1 | `prod_L2`, timestep | 0.178617, 0.178605, 0.178507 | 0.178184, 0.178248, 0.178291 |
+| IMPES 1 | `t_bt`, timestep | 72.832, 72.812, 72.863 d | 72.615, 72.884, 73.008 d |
+| IMPES 1 | `prod_L0`, timestep | 0.367864, 0.367909, 0.367971 | 0.367957, 0.367955, 0.367955 |
+| IMPES 1 | `prod_L3`, timestep | 0.110784, 0.110778, 0.110772 | 0.111034, 0.110947, 0.110906 |
+| IMPES 1 | `prod_L4`, timestep | 0.074790, 0.074814, 0.074836 | 0.075578, 0.075399, 0.075310 |
+
+Several move by less than 1e-5 (FIM `inj_L2`, `prod_L3`; IMPES 0.001 `prod_L0`), which no band
+here could resolve. The IMPES timestep sequences that grow (`prod_L0`, `prod_L2` at 0.1,
+`prod_L0`, `prod_L4` at 1) move by up to 1e-4 per level, below every band in the sensitivity table.
+Whether a noise floor should excuse them is decision 2 of #235.
+
+**Sensitivity, at the finest level.** Of the 42 neighbouring-pair changes per solver (3 pairs ×
+14 observables), 11 are supported on each solver, 31 inconclusive and none contradicted. Every
+grid-axis estimate here carries the moving-well caveat. Breakthrough is supported for
+0.1 → 1 on IMPES (5.01 d against 4.91 d in Flow). Recovery and water-cut changes fail the
+grid contraction test on this ladder. For recovery 0.1 → 1, Flow's change on the three grids
+is 0.02695, 0.02301 and 0.01850.
+
+| Change | Observable | Flow | FIM | IMPES | FIM gap / band (%) | IMPES gap / band (%) |
+|---|---|---:|---:|---:|---:|---:|
+| 0.001 → 0.01 | `prod_L3` | 0.00381 | 0.00378 | 0.00377 | 0.73 / 26.5 | 0.97 / 25.7 |
+| 0.001 → 0.01 | `inj_L0` | 0.00427 | 0.00418 | 0.00415 | 2.21 / 114.4 | 2.89 / 114.2 |
+| 0.001 → 0.01 | `inj_L1` | 0.00420 | 0.00417 | 0.00416 | 0.62 / 69.1 | 0.84 / 69.2 |
+| 0.001 → 0.01 | `inj_L2` | 0.00062 | 0.00065 | 0.00066 | 4.56 / 49.8 | 5.75 / 49.6 |
+| 0.001 → 0.01 | `inj_L3` | −0.00350 | −0.00345 | −0.00344 | 1.34 / 74.3 | 1.76 / 74.2 |
+| 0.001 → 0.01 | `inj_L4` | −0.00559 | −0.00555 | −0.00553 | 0.81 / 95.2 | 1.10 / 95.3 |
+| 0.01 → 0.1 | `bhp_inj` | 1.458 bar | 1.463 bar | not estimable | 0.37 / 107.6 | — |
+| 0.01 → 0.1 | `inj_L0` | −0.00580 | −0.00588 | −0.00591 | 1.31 / 134.8 | 1.77 / 132.2 |
+| 0.01 → 0.1 | `inj_L2` | 0.00237 | 0.00239 | 0.00240 | 1.08 / 43.8 | 1.49 / 42.2 |
+| 0.01 → 0.1 | `inj_L3` | 0.00250 | 0.00254 | 0.00255 | 1.53 / 172.6 | 2.05 / 169.9 |
+| 0.1 → 1 | `inj_L1` | −0.00258 | −0.00260 | −0.00261 | 0.71 / 174.3 | 0.98 / 174.1 |
+| 0.1 → 1 | `t_bt` | 4.91 d | not estimable | 5.01 d | — | 1.97 / 114.0 |
+
+Gap and band are percentages of the magnitude of Flow's change. Each solver has 5 of 11
+supported changes with a band wider than Flow's change. The measured gaps in these 22
+comparisons are at most 5.75 % of Flow's change.
+
+**Same grid level** (diagnostic, not a verdict): ResSim's change against Flow's on each grid level,
+judged by the same rule with the timestep sequence on that level alone. Counts of the 14 banded
+observables, supported / inconclusive / contradicted:
+
+| Change | Solver | r = 1 | r = 2 | r = 4 |
+|---|---|---|---|---|
+| 0.001 → 0.01 | FIM | 9 / 5 / 0 | 10 / 4 / 0 | 8 / 6 / 0 |
+| 0.01 → 0.1 | FIM | 10 / 4 / 0 | 7 / 7 / 0 | 7 / 7 / 0 |
+| 0.1 → 1 | FIM | 11 / 3 / 0 | 8 / 6 / 0 | 9 / 5 / 0 |
+| 0.001 → 0.01 | IMPES | 8 / 6 / 0 | 10 / 4 / 0 | 8 / 6 / 0 |
+| 0.01 → 0.1 | IMPES | 11 / 3 / 0 | 7 / 7 / 0 | 5 / 9 / 0 |
+| 0.1 → 1 | IMPES | 10 / 4 / 0 | 9 / 5 / 0 | 8 / 5 / 1 |
+
+The first version of this section said all 14 agree on every level. That counted magnitude gaps
+within band, unresolved changes included. One example: on the base grid, 0.01 → 0.1, Flow's
+bottom injector layer share falls by 3.6e-6 while FIM's rises by 7.0e-6 and IMPES's by 3.2e-5,
+none of them resolved. The table above counts only resolved changes as supported. On the base
+grid, 0.1 → 1, recovery, water cut, injector BHP and every producer layer's share resolve and
+agree on both solvers. The pair check below gates the recovery change. The resolved changes per
+cell are in `judge.py`'s output.
+
+**The one contradiction:** IMPES, the bottom layer's share of production, 0.1 → 1 on the finest
+grid. ResSim's change is 5.50e-4 against Flow's 6.98e-4. Both timestep sequences contract, to
+different limits: ResSim's 5.66e-4, 5.53e-4, 5.50e-4 and Flow's 6.37e-4, 6.74e-4, 6.98e-4. The
+gap is 1.5e-4 against a band of 8.6e-5. FIM shows the same gap (5.42e-4), but its sequence does not
+contract, so it is inconclusive. A gap of 1.5e-4 in a layer share sits inside the wellbore-density
+bracket below, and the finest grid has 20 completions per well, so the one-density wellbore is the
+untested candidate (#237).
+
+**Base grid and timestep** (r = 1, ts = 0, what the browser runs), against Flow at the same level:
+
+| kv/kh | Solver | `rf` | `wct` | `t_bt` (d) | `bhp_inj` (bar) | `prod_L0` | `prod_L4` | `inj_L0` | `inj_L4` |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0.001 | Flow | 0.52442 | 0.66643 | 57.805 | 313.678 | 0.38012 | 0.07086 | 0.38953 | 0.06345 |
+| 0.001 | FIM | 0.52436 | 0.66384 | 58.002 | 313.445 | 0.38058 | 0.07072 | 0.38987 | 0.06329 |
+| 0.001 | IMPES | 0.52481 | 0.64008 | 58.794 | 312.417 | 0.38088 | 0.07028 | 0.39047 | 0.06296 |
+| 0.01 | Flow | 0.52763 | 0.70267 | 61.129 | 313.949 | 0.37416 | 0.07466 | 0.39666 | 0.05577 |
+| 0.01 | FIM | 0.52752 | 0.70283 | 61.158 | 313.744 | 0.37453 | 0.07452 | 0.39690 | 0.05564 |
+| 0.01 | IMPES | 0.52814 | 0.70460 | 61.946 | 312.830 | 0.37497 | 0.07402 | 0.39723 | 0.05545 |
+| 0.1 | Flow | 0.53143 | 0.70671 | 65.031 | 316.350 | 0.36905 | 0.07625 | 0.39318 | 0.05570 |
+| 0.1 | FIM | 0.53127 | 0.70713 | 65.044 | 316.169 | 0.36936 | 0.07601 | 0.39333 | 0.05561 |
+| 0.1 | IMPES | 0.53184 | 0.70818 | 66.045 | 315.252 | 0.37016 | 0.07550 | 0.39346 | 0.05551 |
+| 1 | Flow | 0.55846 | 0.68088 | 72.784 | 337.191 | 0.34747 | 0.07947 | 0.38571 | 0.05962 |
+| 1 | FIM | 0.55830 | 0.68116 | 72.727 | 337.167 | 0.34758 | 0.07912 | 0.38584 | 0.05956 |
+| 1 | IMPES | 0.55872 | 0.68232 | 73.761 | 336.552 | 0.34767 | 0.07868 | 0.38595 | 0.05951 |
+
+FIM is within 0.2 d of Flow's breakthrough and 0.0005 of the allocations shown at every kv/kh. IMPES
+breaks through 0.8–1 d late at this timestep; at the finest level it is within 0.25 d of Flow.
+
+**Crossflow is material at kv/kh 0.1.** From 0.001 to 0.1 on the base grid, Flow's
+breakthrough moves from 57.8 to 65.0 d and recovery at 120 d from 0.5244 to 0.5314, and FIM's
+base-grid values follow Flow's within 0.2 d in breakthrough and 2e-4 in recovery (table above). With gravity
+off, `sweep_crossflow`'s own ladder already shows the same at kv/kh 0.1 (35 % later breakthrough
+than sealed). `sweep_vertical`'s description still calls its kv/kh 0.1 layers non-communicating:
+#234.
+
+**No crossflow in the wellbore.** The smallest connection rate in any run is 3.0e-8 m³/day of
+the right sign, so FIM's crossflow clip (`raw_rate.max(0.0)` for producers) never acts.
+
+**Wellbore density bracket.** ResSim carries a well's BHP to each completion with one mixture
+density per well (`Well::head_offset_bar`); Flow uses per-segment densities from the connection
+flows. To bound the effect, the producer's density was fixed at 800 and at 1000 kg/m³ (pure oil,
+pure water) on the base grid and timestep, both solvers, every kv/kh:
+
+```bash
+KVKH_OUT="$OUT/bracket" KVKH_SOLVER=fim KVKH_RATE=100 KVKH_PRODUCER_DENSITY=800 \
+KVKH_POINTS='0.001,1,0;0.01,1,0;0.1,1,0;1,1,0' \
+  cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib \
+    tests::layered_kvkh_audit::opm_layered_kvkh_run_ressim -- --ignored --exact
+# and with KVKH_SOLVER=impes, and KVKH_PRODUCER_DENSITY=1000
+```
+
+The largest spread between the two is 0.0085 in a producer allocation (`prod_L0`, kv/kh 1),
+1.5e-4 in `rf`, 7.4e-4 in `wct`, 0.04 d in `t_bt` and 0.095 bar in `bhp_inj`; the injector's
+allocation moves by at most 6e-5 (kv/kh 0.001). On the base grid the runs sit much closer to Flow
+than that (FIM's `prod_L0` within 1.1e-4 at kv/kh 1), so the one-density wellbore does not limit
+agreement there. On the finest grid it is the candidate for the one same-grid contradiction above.
+
+**Production worker.** `run_worker.mjs` drives the shipped wasm through `sim.worker.ts` with
+`sweep_vertical`'s parameters plus the study's overrides (gravity, datum 0 m, rate injector,
+`layerPermsZ` = kv/kh × `layerPermsX`):
+
+| kv/kh | Solver | Achieved / requested | Terminal | Substeps (native) | Wall | Cumulatives, largest relative gap to native |
+|---:|---|---|---|---:|---:|---:|
+| 0.001 | FIM | 150 / 150 d | `batchComplete` | 436 (436) | 39.8 s | 1.7e-13 |
+| 0.001 | IMPES | 150 / 150 d | `batchComplete` | 537 (537) | 4.3 s | 1.3e-13 |
+| 0.01 | FIM | 150 / 150 d | `batchComplete` | 418 (418) | 31.7 s | 6.2e-14 |
+| 0.01 | IMPES | 150 / 150 d | `batchComplete` | 523 (523) | 3.4 s | 8.4e-14 |
+| 0.1 | FIM | 150 / 150 d | `batchComplete` | 393 (393) | 29.8 s | 1.9e-13 |
+| 0.1 | IMPES | 150 / 150 d | `batchComplete` | 515 (515) | 4.5 s | 8.2e-14 |
+| 1 | FIM | 150 / 150 d | `batchComplete` | 355 (355) | 26.5 s | 2.8e-13 |
+| 1 | IMPES | 150 / 150 d | `batchComplete` | 520 (520) | 4.1 s | 2.1e-13 |
+
+**Closure.** IMPES closes to 5e-13 of pore volume. FIM's closure reaches 1.3e-5 (kv/kh 0.001,
+r = 4, ts = 0), drifting by about 1e-7 per report with one sign and shrinking with the timestep
+at that kv/kh. That run first exceeds 1e-6 at the 7.5 d report (water 1.03e-6, oil 1.02e-6).
+Flow's closure, measured the same way from its summary, reaches 1.5e-5 with mixed sign. FIM accepts
+a step at a material-balance norm of 1e-5 (`fim/newton.rs`), Flow at 1e-7: #233.
+
+### Review of the first judgement
+
+The PR #236 review (Codex, at `da34de4a`) found five problems. Each is fixed or recorded:
+
+1. **A change could be certified with no error estimate.** The judge gave a non-contracting
+   sequence the error |fine − medium| and let that error resolve a change. Judged as their own
+   signed sequences, 7 of the first 10 supported FIM changes and 6 of the 10 IMPES ones fail the
+   rule. They included the headline recovery change 0.1 → 1. Fixed in `9b20b301`. The supported
+   changes are now different ones, 11 per solver, mostly injector allocations.
+2. **The grid ladder moves the wells** (*The case*). Recorded here, and the owner chose a
+   layers-only ladder that keeps them in place (#235 decision 4; *Layers-only ladder*).
+3. **A failed Flow run could leave its old record in place.** The runner and the converter now
+   fail and delete the record, and the judge checks each record's stamp (`aea0899d`, `9b20b301`).
+   Replayed with a `flow` that exits 42: the stage exits 1, the record is gone, and the row reads
+   "Flow reference incomplete".
+4. **The scorecard did not gate the sensitivity.** It grades each case's final cumulatives on its
+   own, so the scorecard still passed when FIM's day-120 oil was shifted by 91.8 Sm³. Fixed in
+   `8ea33066` with a pair check, below.
+5. **Same-grid agreement counted unresolved changes.** Fixed with item 1; see *Same grid level*.
+
+The row verdicts did not move: they were set by the run checks and refinement rules, not by the
+sensitivity changes.
+
+### Layers-only ladder (#235 decision 4)
+
+The owner chose to refine the layers only: 48 × 1 × 5, 10, 20 (`ladder-z.json`, runs keyed
+`-z<r>`). dx stays 10 m and the wells stay in columns 0 and 47, so their cell centres and
+Peaceman radii are the same at every level. The kv/kh values, timestep levels, horizon, rate,
+observables and bands are the first study's. Its base grid is the first study's base grid: the
+r1 and z1 decks differ only in the run name, and their records are identical.
+
+At `1f1622d4`, the three-level ladder ran as follows.
+
+```bash
+export KVKH_LADDER=$PWD/tools/layered_kvkh_audit/ladder-z.json
+python3 tools/layered_kvkh_audit/run_study.py --out "$OUT_Z" --jobs 6   # 108 runs
+python3 tools/layered_kvkh_audit/prereq.py --out "$OUT_Z"
+python3 tools/layered_kvkh_audit/judge.py --out "$OUT_Z" --markdown "$OUT_Z/table.md" --json "$OUT_Z/judged.json"
+```
+
+ResSim records built from `1f1622d4`, judged there; OPM Flow 2026.10. Flow ran 36 runs in 72 s
+and ResSim 72 runs in 6 min on 6 cores; the slowest, FIM at 48 × 1 × 20 and the finest timestep,
+took about 100 s. Every run reached 150 of 150 d with no solver warning. The prerequisite check
+covers z1 and z4 at kv/kh 0.001 and 1. Depths are exact and the initial state is within 1.5e-5
+bar of Flow's EQUIL; every transmissibility and connection factor is the same 3.3 ppm low (#232).
+
+**Flow's own refinement still does not contract.** Worst grid ratio 6.26, 8.29, 8.60 and 2.50 at
+kv/kh 0.001, 0.01, 0.1 and 1; the injector BHP fails on the grid at three of the four. With the
+wells fixed, the moving well cannot be the cause. On this ladder going from 5 to 20 layers
+resolves the vertical saturation profile inside each geological layer, and the changes grow
+rather than shrink. For example Flow's recovery change from 0.1 to 1 is 0.02695, 0.02355 and
+0.01962 on 5, 10 and 20 layers.
+
+**ResSim follows those sequences.** ResSim's recovery change from 0.1 to 1 at the finest timestep
+is 0.02693, 0.02346 and 0.01946 on IMPES, within 1.6e-4 of Flow's at every level. The FIM share of
+production from layer 2 at kv/kh 1 is 0.181309, 0.178626 and 0.174370 against Flow's 0.181275,
+0.178593 and 0.174352. Neither sequence contracts, so neither change is estimable.
+
+**Finest-level sensitivity** (each change judged as its own grid and timestep sequence):
+
+| Change | FIM supported / inconclusive / contradicted | IMPES | Supported on both |
+|---|---:|---:|---|
+| 0.001 → 0.01 | 6 / 8 / 0 | 6 / 8 / 0 | `prod_L2`, `L3`, `L4`, `inj_L1`, `L3`, `L4` |
+| 0.01 → 0.1 | 5 / 9 / 0 | 5 / 9 / 0 | `rf`, `wct`, `inj_L0`, `L2`, `L3` |
+| 0.1 → 1 | 2 / 12 / 0 | 2 / 12 / 0 | `prod_L3`, `inj_L2` |
+
+That is 13 supported changes per solver against 11 on #217's ladder, and recovery and water cut
+from 0.01 to 0.1 are among them. For each solver, 2 of those 13 have a band wider than Flow's
+change. Of the 29 inconclusive changes per solver, three are
+inconclusive on ResSim's account alone, each a timestep sequence that does not contract:
+- FIM: `bhp_inj` from 0.01 to 0.1, and `t_bt` from 0.1 to 1;
+- IMPES: `t_bt` from 0.1 to 1.
+
+Every other inconclusive change has a Flow sequence that does not contract either, or is
+unresolved on both simulators.
+
+**Same grid level** (supported / inconclusive / contradicted of the 14 banded observables):
+
+| Change | FIM r1 | r2 | r4 | IMPES r1 | r2 | r4 |
+|---|---|---|---|---|---|---|
+| 0.001 → 0.01 | 9 / 5 / 0 | 11 / 3 / 0 | 12 / 2 / 0 | 8 / 6 / 0 | 11 / 3 / 0 | 12 / 2 / 0 |
+| 0.01 → 0.1 | 10 / 4 / 0 | 12 / 2 / 0 | 10 / 3 / 1 | 11 / 3 / 0 | 9 / 5 / 0 | 10 / 3 / 1 |
+| 0.1 → 1 | 11 / 3 / 0 | 10 / 4 / 0 | 9 / 5 / 0 | 10 / 4 / 0 | 9 / 5 / 0 | 10 / 3 / 1 |
+
+Every contradiction is the bottom layer's share of production, `prod_L4`, on 20 layers:
+
+| Change | Solver | ResSim | Flow | Gap | Band |
+|---|---|---:|---:|---:|---:|
+| 0.01 → 0.1 | FIM | 1.187e-3 | 1.326e-3 | 1.38e-4 | 1.33e-4 |
+| 0.01 → 0.1 | IMPES | 1.180e-3 | 1.326e-3 | 1.45e-4 | 1.33e-4 |
+| 0.1 → 1 | IMPES | 4.73e-4 | 6.71e-4 | 1.98e-4 | 7.4e-5 |
+
+FIM's change from 0.1 to 1 has the same gap (4.57e-4, 2.14e-4) but is not estimable. This is the
+gap #237 found on #217's finest grid, here on both solvers with dx unchanged. The forty-layer
+level shows what it is: a gap of nearly constant absolute size on every grid, which only becomes
+a contradiction where Flow's change, and with it the band, has shrunk (*Forty-layer level*).
+
+**Rows.** Under the proposed bands:
+- FIM is contradicted at every kv/kh. At 0.001, 0.01 and 0.1 the cause is its inventory closure
+  (8.4e-6, 2.7e-6 and 1.0e-6 of pore volume; #233). At every kv/kh it is also a ResSim-only
+  timestep sequence on `prod_L2` that does not contract, and at 0.1 one on `inj_L0`. The
+  `prod_L2` timestep steps are of order 1e-5, against grid steps of 3e-3.
+- IMPES is inconclusive at 0.001 and 1. It is contradicted at 0.01 and 0.1 by ResSim-only
+  timestep sequences on `t_bt` and `prod_L0`, and at 0.01 by a non-monotone `wct` grid sequence
+  (−0.0116, then +3.9e-5). The `prod_L0` steps are 1e-6 to 1e-5. The `t_bt` sequence at 0.01 is
+  62.113, 62.114 and 62.041 d against Flow's 61.47, 61.69 and 61.81 d.
+
+These are the noise-floor cases of #235 decision 2, as on #217's ladder.
+
+### Forty-layer level (#235 decision 3)
+
+The owner then added a fourth level, 48 × 1 × 40 (`ladder-z.json` → `grid_levels` 1, 2, 4, 8).
+The grid axis now refines over the finest three, 10/20/40 layers (`refinement_grid_levels`; the
+judge and the referee read it). The 5-layer base grid stays in the same-grid and base-grid
+tables. The commands are those of *Layers-only ladder*. ResSim records were built and judged at
+`dc11b2ee`, from scratch: 144 ResSim runs in 14 min on 7 cores, and 48 Flow runs in 110 s. The
+40-layer runs at the finest timestep took 4–5 min on FIM and 3–3.5 min on IMPES. Every run
+reached 150 of 150 d with no solver warning. The prerequisite check at 40 layers matches the
+others: exact depths, the initial state within 1.5e-5 bar, and the 3.3 ppm constant (#232).
+The three-level result above is the same ladder file at `1f1622d4`.
+
+**Flow's reference starts to contract.**
+
+| kv/kh | Grid, worst ratio | Timestep, worst ratio | Sequences failing the 0.8 rule |
+|---:|---:|---:|---|
+| 0.001 | 6.43 | 11.23 | `wct` ts; `t_bt`, `bhp_inj`, `prod_L0`, `L1`, `L2`, `L4` grid |
+| 0.01 | 0.96 | 0.72 | `prod_L1` grid |
+| 0.1 | 3.22 | 0.86 | `t_bt`, `prod_L1`, `L3`, `L4` grid; `inj_L2` ts |
+| 1 | 2.12 | 0.73 | `wct`, `prod_L2`, `inj_L0`, `L1`, `L2`, `L4` grid |
+
+On 5/10/20 layers, 9, 7, 5 and 11 sequences failed at the four kv/kh values; on 10/20/40 the
+counts are 7, 1, 5 and 6. Recovery contracts at every kv/kh.
+
+**The recovery change from kv/kh 0.1 to 1 resolves, and agrees.**
+
+| Layers | 5 | 10 | 20 | 40 | Extrapolated (10/20/40) | Contraction |
+|---|---:|---:|---:|---:|---:|---:|
+| Flow | 0.02695 | 0.02355 | 0.01962 | 0.01748 | 0.01490 | 0.55 |
+| FIM | 0.02695 | 0.02353 | 0.01958 | 0.01739 | 0.01469 | 0.55 |
+| IMPES | 0.02693 | 0.02346 | 0.01946 | 0.01720 | 0.01428 | 0.56 |
+
+The extrapolated changes are within 1.4 % (FIM) and 4.2 % (IMPES) of Flow's, inside the 10 %
+band on their own. The judge's band is wider (0.0111 and 0.0116): each simulator's Richardson
+error at 40 layers is about 0.0028, 16 % of the change, and the band is twice their sum. Both
+simulators show the same vertical-resolution effect: the 5-layer grid overstates the change
+against the respective extrapolation by **81 % (Flow), 83 % (FIM) and 89 % (IMPES)**. #238 asks
+whether `sweep_crossflow`'s quoted kv/kh numbers on 5 layers carry a similar error.
+
+**Finest-level sensitivity** (40 layers, finest timestep):
+
+| Change | FIM supported / inconclusive / contradicted | IMPES | Supported on both |
+|---|---:|---:|---|
+| 0.001 → 0.01 | 7 / 7 / 0 | 8 / 6 / 0 | `bhp_inj`, `prod_L2`, `L3`, `L4`, `inj_L1`, `L4` |
+| 0.01 → 0.1 | 6 / 8 / 0 | 5 / 9 / 0 | `t_bt`, `inj_L0`, `L1`, `L2`, `L3` |
+| 0.1 → 1 | 2 / 12 / 0 | 3 / 11 / 0 | `rf`, `prod_L0` |
+
+That is 15 supported changes on FIM and 16 on IMPES, against 13 on 5/10/20 layers and 11 on
+#217's ladder, and none contradicted. ResSim alone accounts for 4 inconclusive changes on FIM
+(`prod_L0`, 0.001 → 0.01; `prod_L1`, `L2` and `L4`, 0.1 → 1) and 3 on IMPES (`wct` twice,
+`prod_L1` once). The rest have a Flow sequence that does not contract either, or are unresolved
+on both.
+
+The table gives the gap and band for each supported change as percentages of the magnitude
+of Flow's change. One IMPES comparison and zero FIM comparisons have a band wider than
+Flow's change. For the one broad band (IMPES producer layer L1), the measured gap is 7.98 %
+and the band is 177.0 %.
+
+| Change | Observable | FIM gap / band (%) | IMPES gap / band (%) |
+|---|---|---:|---:|
+| 0.001 → 0.01 | `wct` | 0.30 / 10.0 | — |
+| 0.001 → 0.01 | `bhp_inj` | 0.06 / 88.4 | 1.73 / 87.1 |
+| 0.001 → 0.01 | `prod_L0` | — | 0.21 / 16.3 |
+| 0.001 → 0.01 | `prod_L1` | — | 7.98 / 177.0 |
+| 0.001 → 0.01 | `prod_L2` | 0.30 / 21.0 | 1.49 / 21.1 |
+| 0.001 → 0.01 | `prod_L3` | 0.73 / 10.0 | 1.41 / 10.0 |
+| 0.001 → 0.01 | `prod_L4` | 1.29 / 11.6 | 1.73 / 11.3 |
+| 0.001 → 0.01 | `inj_L1` | 0.16 / 10.0 | 0.51 / 10.0 |
+| 0.001 → 0.01 | `inj_L4` | 0.24 / 10.0 | 0.70 / 10.0 |
+| 0.01 → 0.1 | `wct` | 1.41 / 23.4 | — |
+| 0.01 → 0.1 | `t_bt` | 0.41 / 43.4 | 0.63 / 44.6 |
+| 0.01 → 0.1 | `inj_L0` | 1.02 / 37.1 | 2.64 / 36.8 |
+| 0.01 → 0.1 | `inj_L1` | 1.22 / 31.0 | 4.08 / 30.2 |
+| 0.01 → 0.1 | `inj_L2` | 0.63 / 28.2 | 1.44 / 28.0 |
+| 0.01 → 0.1 | `inj_L3` | 1.94 / 69.2 | 5.40 / 68.3 |
+| 0.1 → 1 | `rf` | 0.50 / 63.7 | 1.57 / 66.3 |
+| 0.1 → 1 | `prod_L0` | 1.57 / 27.0 | 6.19 / 27.2 |
+| 0.1 → 1 | `prod_L2` | — | 0.11 / 22.5 |
+
+**Same grid level** (supported / inconclusive / contradicted; the 5–20-layer columns are those of
+*Layers-only ladder*, unchanged):
+
+| Change | FIM, 40 layers | IMPES, 40 layers |
+|---|---|---|
+| 0.001 → 0.01 | 12 / 2 / 0 | 12 / 2 / 0 |
+| 0.01 → 0.1 | 9 / 4 / 1 (`prod_L4`) | 11 / 3 / 0 |
+| 0.1 → 1 | 8 / 5 / 1 (`prod_L1`) | 9 / 3 / 2 (`prod_L1`, `prod_L4`) |
+
+**The bottom-layer gap (#237) does not grow with refinement.** ResSim's change in `prod_L4`
+against Flow's on every layer count:
+
+| Change | Solver | 5 | 10 | 20 | 40 |
+|---|---|---|---|---|---|
+| 0.01 → 0.1 | FIM | 1.465e-3 / 1.606e-3 | 1.326e-3 / 1.463e-3 | 1.187e-3 / 1.326e-3 | 1.031e-3 / 1.172e-3 |
+| 0.1 → 1 | FIM | 3.155e-3 / 3.283e-3 | 1.954e-3 / 2.131e-3 | 4.57e-4 / 6.71e-4 | 1.32e-4 / 3.49e-4 |
+| 0.1 → 1 | IMPES | 3.153e-3 / 3.283e-3 | 1.970e-3 / 2.131e-3 | 4.73e-4 / 6.71e-4 | 1.33e-4 / 3.49e-4 |
+
+The gap is 1.4e-4 at every level for 0.01 → 0.1, and 1.3e-4 to 2.2e-4 for 0.1 → 1. Where Flow's
+change is large it lies inside the 10 % band. It breaks the band only where Flow's change has
+shrunk, and at 40 layers ResSim's change from 0.1 to 1 is 62 % below Flow's. `prod_L1` at 40
+layers is the same pattern on a smaller scale (2.4e-4 and 3.0e-4 against a band of 2.35e-4).
+The one-density wellbore (#237) is still the candidate, and still untested.
+
+**Rows** under the proposed bands:
+- FIM is contradicted at kv/kh 0.001, 0.01 and 0.1 by its inventory closure (#233); at 0.1 that is
+  the only cause. At 0.001 and 0.01, `prod_L2` timestep sequences that fail the rule add to it.
+  Their steps are 1.7e-7 to 1.5e-5: at 0.001 the sequence changes sign, and at 0.01 it grows. FIM is inconclusive at kv/kh 1.
+- IMPES is inconclusive at 0.001, 0.1 and 1. It is contradicted at 0.01 by one non-monotone grid
+  sequence: water cut at 120 d of 0.692958, 0.692997 and 0.692295 on 10, 20 and 40 layers, where
+  Flow's 0.694503, 0.692968 and 0.692631 contracts.
+
+### Disposition for this study
+
+| Workflow | Verdict under the proposed bands | Recommendation |
+|---|---|---|
+| Layered waterflood with gravity, kv/kh 0.001–1, ResSim against Flow on the same grid (either solver) | one contradicted producer-allocation change on the original ladder (IMPES, 192 × 1 × 20, #237). On the layers-only ladder, three at 20 layers and four at 40 layers. Recovery 0.1 → 1 resolves and agrees on the base grid | **Keep** the fixed-grid claim for the changes that resolve and agree |
+| Spatially converged kv/kh sensitivity, layers-only refinement (either solver) | on 10/20/40 layers 15 FIM and 16 IMPES changes are supported, including recovery 0.1 → 1 (extrapolations within 1.4 % and 4.2 % of Flow's), and none is contradicted; the rest are mostly inconclusive because Flow's sequence does not contract | **Keep** for the supported changes, in z. Rows stay contradicted by FIM closure (#233) and one IMPES water-cut sequence under the proposed bands (#235) |
+| Spatially converged kv/kh sensitivity, column refinement | not tested: #217's ladder moves the wells, and the layers-only ladder keeps dx | **Open** |
+| Quoted kv/kh numbers on a 5-layer grid | the 5-layer recovery change is above each simulator's extrapolation by 81 % (Flow), 83 % (FIM) and 89 % (IMPES) | **Check** the shipped `sweep_crossflow` ladder (#238) |
+| Base grid through the production worker | runs to the horizon, matches native to 3e-13 | **Keep** |
+
+**Gated regression.** `layered-kvkh-0.1` and `layered-kvkh-1` are on the cross-solver scorecard
+(base grid and timestep), which grades each case's runs against Flow on its own. The claim itself
+is gated by `SENSITIVITY_CHECKS` in `tools/opm_flow/compare_small_direct.py`, which
+`bash scripts/validate-cross-solver.sh` runs with every complete check. Each ResSim run's change in
+oil produced by 120 d, from 0.1 to 1, must have Flow's sign and lie within 10 % of Flow's change.
+At `8ea33066` the changes are Flow +467.19 Sm³, FIM +466.95 Sm³ and IMPES +464.49 Sm³, against a
+band of 46.7 Sm³. The scorecard's rows are in `opm/reference-decks/small-direct/scorecard.json`
+and are not copied here.
+
+The verdicts use the proposed bands. The closure band and refinement noise floor await the
+owner's decisions in #235.
+
+**What this does not establish.** One 2D section, one well pair, one mobility ratio, no
+capillary pressure and no gas. Convergence under column refinement (the layers-only ladder keeps
+dx at 10 m). Convergence of the changes that stay inconclusive at 40 layers. The shipped `sweep_vertical` and `sweep_crossflow` runs, which
+have gravity off and a BHP injector, are not re-judged here. The wellbore-density bracket bounds
+the one-density approximation for this producer only.

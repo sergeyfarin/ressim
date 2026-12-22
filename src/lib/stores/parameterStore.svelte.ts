@@ -155,10 +155,11 @@ class ParameterStoreImpl {
     producerJ = $state(9);
     /**
      * Perforated layers, empty = every layer (the historical behaviour).
-     * A well with completions in more than one layer shares a single bottom
-     * hole pressure across them without a wellbore hydrostatic correction, so
-     * any scenario that enables gravity in a multi-layer grid has to perforate
-     * one layer to stay honest — see `wf_gravity`.
+     * Under gravity the engine carries a well's BHP from its datum down to each
+     * completion with one wellbore density (`Well::head_offset_bar`), where
+     * Flow uses per-segment densities from the connection flows; the two differ
+     * once a producer makes water (#217 measures by how much). `wf_gravity`
+     * perforates one layer per well, which avoids the question.
      */
     producerKLayers: number[] = $state([]);
     injectorKLayers: number[] = $state([]);

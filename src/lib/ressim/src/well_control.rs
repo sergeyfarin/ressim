@@ -216,6 +216,13 @@ impl ReservoirSimulator {
         if offset.is_finite() { offset } else { 0.0 }
     }
 
+    /// Depth [m] a completion's physical well quotes its `bhp` at. Test-only: the deck writer
+    /// of `tests::opm_small_direct` reads it.
+    #[cfg(test)]
+    pub(crate) fn well_datum_depth_for(&self, well: &Well) -> f64 {
+        self.well_datum_depth_m(&self.well_control_group_indices(well))
+    }
+
     /// Depth `bhp` is quoted at: the first explicit `datum_depth_m` in the
     /// group, else the shallowest completion — Eclipse's `WELSPECS` default.
     fn well_datum_depth_m(&self, group: &[usize]) -> f64 {

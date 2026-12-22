@@ -252,6 +252,19 @@ pub struct FimStepStats {
     pub state_update_ms: Option<f64>,
 }
 
+/// One accepted substep's rates per completion, test-only (#217): entry `i` is `wells[i]`, as
+/// `[surface water, surface oil, surface gas, reservoir volume]` per day, production positive and
+/// injection negative. Surface gas includes dissolved gas. These are the values the reporting pass sums into the substep's `rate_history` row,
+/// before that row's clamps, so a test can check that the completions add up to the well.
+#[cfg(test)]
+#[derive(Clone, Debug)]
+pub(crate) struct CompletionRates {
+    /// End time of the substep [days].
+    pub(crate) time: f64,
+    pub(crate) dt_days: f64,
+    pub(crate) rates: Vec<[f64; 4]>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct TimePointRates {
     pub time: f64,
@@ -430,6 +443,8 @@ impl ReservoirSimulator {
         let mut producer_bhp_limited_wells = 0usize;
         let mut injector_bhp_limited_wells = 0usize;
         let mut counted_control_groups = HashSet::new();
+        #[cfg(test)]
+        let mut completion_rates = vec![[0.0; 4]; self.wells.len()];
 
         for (w_idx, w) in self.wells.iter().enumerate() {
             let id = self.idx(w.i, w.j, w.k);
@@ -466,11 +481,19 @@ impl ReservoirSimulator {
                                 total_injection += water_sc;
                                 total_water_injection_sc += water_sc;
                                 total_water_injection_reservoir += -q_m3_day;
+                                #[cfg(test)]
+                                {
+                                    completion_rates[w_idx] = [-water_sc, 0.0, 0.0, q_m3_day];
+                                }
                             }
                             InjectedFluid::Gas => {
                                 let bg = self.get_b_g(self.pressure[id]).max(1e-9);
                                 total_injection += -q_m3_day / bg;
                                 total_gas_injection_sc += -q_m3_day / bg;
+                                #[cfg(test)]
+                                {
+                                    completion_rates[w_idx] = [0.0, 0.0, q_m3_day / bg, q_m3_day];
+                                }
                             }
                         }
                     } else {
@@ -478,6 +501,10 @@ impl ReservoirSimulator {
                         total_injection += water_sc;
                         total_water_injection_sc += water_sc;
                         total_water_injection_reservoir += -q_m3_day;
+                        #[cfg(test)]
+                        {
+                            completion_rates[w_idx] = [-water_sc, 0.0, 0.0, q_m3_day];
+                        }
                     }
                 } else {
                     total_prod_liquid_reservoir += q_m3_day;
@@ -505,11 +532,32 @@ impl ReservoirSimulator {
 
                     let bg = producer_state.gas_fvf.max(1e-9);
                     total_prod_gas += q_m3_day * fg / bg;
-                    if self.pvt_table.is_some() && self.three_phase_mode {
-                        total_prod_dissolved_gas += oil_rate_sc * producer_state.rs_sm3_sm3;
+                    let dissolved_gas_sc = if self.pvt_table.is_some() && self.three_phase_mode {
+                        oil_rate_sc * producer_state.rs_sm3_sm3
+                    } else {
+                        0.0
+                    };
+                    total_prod_dissolved_gas += dissolved_gas_sc;
+                    #[cfg(test)]
+                    {
+                        completion_rates[w_idx] = [
+                            water_rate_sc,
+                            oil_rate_sc,
+                            q_m3_day * fg / bg + dissolved_gas_sc,
+                            q_m3_day,
+                        ];
                     }
                 }
             }
+        }
+
+        #[cfg(test)]
+        if let Some(records) = self.test_completion_rates.as_mut() {
+            records.push(CompletionRates {
+                time: self.time_days + dt_days,
+                dt_days,
+                rates: completion_rates,
+            });
         }
 
         self.cumulative_injection_m3 += total_water_injection_reservoir * dt_days;
@@ -671,11 +719,22 @@ impl ReservoirSimulator {
             }
         }
 
+        #[cfg(test)]
+        let mut completion_rates = vec![[0.0; 4]; self.wells.len()];
         for (perf_idx, perforation) in topology.perforations.iter().enumerate() {
             let q_m3_day =
                 current_reservoir_connection_rate(self, state, &topology, perf_idx).unwrap_or(0.0);
             let components_sc_day =
                 perforation_component_rates_sc_day(self, state, &topology, perf_idx);
+            #[cfg(test)]
+            if let Some(entry) = completion_rates.get_mut(perforation.well_entry_index) {
+                *entry = [
+                    components_sc_day[0],
+                    components_sc_day[1],
+                    components_sc_day[2],
+                    q_m3_day,
+                ];
+            }
 
             if perforation.injector {
                 total_injection_reservoir += (-q_m3_day).max(0.0);
@@ -700,6 +759,15 @@ impl ReservoirSimulator {
             total_prod_oil += components_sc_day[1].max(0.0);
             total_prod_liquid += components_sc_day[0].max(0.0) + components_sc_day[1].max(0.0);
             total_prod_gas += components_sc_day[2].max(0.0);
+        }
+
+        #[cfg(test)]
+        if let Some(records) = self.test_completion_rates.as_mut() {
+            records.push(CompletionRates {
+                time: self.time_days + dt_days,
+                dt_days,
+                rates: completion_rates,
+            });
         }
 
         self.cumulative_injection_m3 += total_water_injection_reservoir * dt_days;
