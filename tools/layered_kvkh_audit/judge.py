@@ -24,11 +24,11 @@ their basis in `bands_basis`):
   ResSim change is inconclusive and a resolved change must have Flow's sign. A band as wide as
   Flow's change or wider (`max_band_of_flow_change`) would also accept a ResSim that hardly
   responds, so it leaves the change inconclusive.
-* **Refinement.** A ResSim observable whose grid or timestep sequence fails the 0.8 rule is
-  *contradicted (refinement)* when Flow's sequence for it passes, and *inconclusive* when Flow's
-  fails too (the reference has not converged there either). A failing ResSim sequence whose full
-  spread over the three levels is below the `refinement_noise_floor` is *inconclusive* as well: it
-  is too small to contradict anything, and it still has no error estimate, so it supports nothing.
+* **Refinement.** A ResSim observable whose grid or timestep sequence fails the 0.8 rule has no
+  error estimate. That is a missing measurement, not a disagreement with Flow, so it is
+  *inconclusive*, whether or not Flow's sequence passes. Where Flow's passes and ResSim's full
+  spread over the three levels is above the `refinement_noise_floor`, the observable is listed as
+  *ResSim not converged where Flow is*; below the floor it is labelled noise.
 * **Run checks**, every run of the row (every grid level x 3 timesteps): it reaches the 150 d horizon; the
   completions sum to the well total within 1e-9 relative at every substep; water and oil close
   against cumulative injection and production within the solver's `closure_of_pore_volume` (2e-5 of
@@ -273,6 +273,8 @@ def judge_change(name: str, ours: tuple[dict, dict], flow: tuple[dict, dict]) ->
 
 def below_noise_floor(name: str, sequence: list[float]) -> bool:
     """Whether the full spread of a sequence, not just each step, is below the noise floor."""
+    if not all(math.isfinite(value) for value in sequence):
+        return False  # No breakthrough at some level is a different answer, not noise.
     floor = BANDS["refinement_noise_floor"][UNITS.get(name, "fraction")]
     return max(sequence) - min(sequence) < floor
 
@@ -283,9 +285,10 @@ def refinement_verdict(name: str, ours: dict, flow: dict) -> tuple[str, str]:
         if not ours["refinement"][name][axis]["passes"]:
             flow_ok = flow["refinement"][name][axis]["passes"]
             noise = below_noise_floor(name, ours["refinement"][name][f"{axis}_values"])
-            verdict = worst(verdict, "contradicted" if flow_ok and not noise else "inconclusive")
+            verdict = "inconclusive"
             reasons.append(f"{axis} sequence does not contract"
-                           + ("" if flow_ok else " (nor does Flow's)")
+                           + (" (nor does Flow's)" if not flow_ok
+                              else "" if noise else " where Flow's does")
                            + (" (spread below the noise floor)" if noise else ""))
     return verdict, "; ".join(reasons)
 
@@ -432,6 +435,14 @@ def main() -> int:
                      f"{sub} | {closure:.1e} | {alloc:.1e} | {bhp:.2f} bar | {grid_c:.2f} | {ts_c:.2f} | "
                      f"{'<br>'.join(why) if why else '—'} |")
     lines.append("")
+    lines.append("ResSim not converged where Flow is (spread above the noise floor; a missing error "
+                 "estimate, not a disagreement with Flow):\n")
+    for row in rows:
+        named = [f"`{n}` {why}" for n, (_, why) in row["refinement"].items()
+                 if "where Flow's does" in why]
+        if named:
+            lines.append(f"- {LABEL[row['solver']]}, kv/kh {row['kvkh']}: {'; '.join(named)}")
+    lines.append("")
     # Flow's own refinement.
     lines.append("Flow's own refinement (the reference): worst contraction over the banded observables.\n")
     lines.append("| kv/kh | Grid, worst | Timestep, worst | Sequences failing the 0.8 rule | "
@@ -570,8 +581,13 @@ def main() -> int:
                 "values": {f"{s}:{kv}": {"values": p.get("values"), "errors": p.get("errors")}
                            for (s, kv), p in points.items()},
                 "changes": {f"{s}:{a}->{b}": per for (s, a, b), per in changes.items()},
-                "same_grid": same_grid}
-        args.json.write_text(json.dumps(dump, indent=1, default=str) + "\n")
+                "same_grid": same_grid,
+                # Every run's observables and checks: enough to judge again under other bands.
+                "runs": {f"{key(kv, r)}.ts{ts}.{s}": {"observables": o, "checks": p["checks"][(r, ts)]}
+                         for (s, kv), p in points.items() for (r, ts), o in p.get("obs", {}).items()}}
+        # One line per top-level entry, so a committed copy diffs by section.
+        body = ",\n".join(f"{json.dumps(k)}: {json.dumps(v, default=str)}" for k, v in dump.items())
+        args.json.write_text("{\n" + body + "\n}\n")
     return 0
 
 

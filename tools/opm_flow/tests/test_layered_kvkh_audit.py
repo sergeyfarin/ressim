@@ -69,20 +69,25 @@ def refinement_of(ts_values, flow_ts_values, name):
     return judge.refinement_verdict(name, one(ts_values), one(flow_ts_values))
 
 
-@pytest.mark.parametrize("name, ours, verdict", [
+@pytest.mark.parametrize("name, ours, noise", [
     # FIM inj_L2 at kv/kh 0.1 (#235): steps of 1e-6.
-    ("inj_L2", [0.176895, 0.176896, 0.176895], "inconclusive"),
+    ("inj_L2", [0.176895, 0.176896, 0.176895], True),
     # Each step is below the floor but the full spread is not.
-    ("prod_L4", [0.100000, 0.100015, 0.100030], "contradicted"),
-    ("t_bt", [72.957, 72.974, 72.947], "inconclusive"),
-    ("t_bt", [72.832, 72.812, 72.863], "contradicted"),
-    ("bhp_inj", [366.00, 366.01, 366.04], "inconclusive"),
-    ("bhp_inj", [366.00, 366.03, 366.06], "contradicted"),
+    ("prod_L4", [0.100000, 0.100015, 0.100030], False),
+    ("t_bt", [72.957, 72.974, 72.947], True),
+    ("t_bt", [72.832, 72.812, 72.863], False),
+    ("bhp_inj", [366.00, 366.01, 366.04], True),
+    ("bhp_inj", [366.00, 366.03, 366.06], False),
+    # A missing breakthrough is not noise, wherever it falls in the sequence.
+    ("t_bt", [60.0, 60.01, float("nan")], False),
+    ("t_bt", [float("nan"), 60.0, 60.01], False),
 ])
-def test_noise_floor_judges_the_full_spread_and_never_supports(name, ours, verdict):
+def test_sequence_that_does_not_contract_is_a_missing_estimate_not_a_contradiction(name, ours, noise):
     got, reason = refinement_of(ours, [1.0, 1.4, 1.6], name)
-    assert got == verdict
-    assert ("noise floor" in reason) == (verdict == "inconclusive")
+    assert got == "inconclusive"
+    # Only a sequence above the floor is named as ResSim's own failure to converge.
+    assert ("noise floor" in reason) == noise
+    assert ("where Flow's does" in reason) == (not noise)
 
 
 @pytest.mark.parametrize("solver, closure, verdict", [
