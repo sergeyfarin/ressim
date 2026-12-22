@@ -31,34 +31,38 @@ same SHA.
 
 ## Local and CI validation before deployment
 
-From a clean, committed revision, using Node 26 and pnpm. Each block runs in a strict subshell,
-so it stops at the first failing step in any shell; packaging without a SHA, for example, never
-reaches the browser smoke.
+From a clean, committed revision, using Node 26 and pnpm. Each block runs in a fresh `bash` with
+`set -euo pipefail`, so it stops at the first failing step and exits non-zero even where the
+calling shell ignores `set -e`; packaging without a SHA, for example, never reaches the browser
+smoke. (A plain `( set -euo pipefail … )` subshell does not give that: see
+`.claude/skills/README.md`, *Each fenced block is self-contained*.)
 
 ```bash
 # Production root layout; includes the full Vitest suite and Rust IMPES gate.
-(
-  set -euo pipefail
-  RESIM_BUILD_SHA=$(git rev-parse HEAD); export RESIM_BUILD_SHA
-  RESIM_BUILD_REF=$(git branch --show-current); export RESIM_BUILD_REF
-  export RESIM_EXPECTED_SHA=$RESIM_BUILD_SHA RESIM_BASE_PATH=/
-  pnpm run validate:product
-  pnpm run package:dist
-  bash scripts/smoke-preview.sh
-)
+script=$(cat <<'EOF'
+set -euo pipefail
+RESIM_BUILD_SHA=$(git rev-parse HEAD); export RESIM_BUILD_SHA
+RESIM_BUILD_REF=$(git branch --show-current); export RESIM_BUILD_REF
+export RESIM_EXPECTED_SHA=$RESIM_BUILD_SHA RESIM_BASE_PATH=/
+pnpm run validate:product
+pnpm run package:dist
+bash scripts/smoke-preview.sh
+EOF
+) && bash -c "$script"
 ```
 
 ```bash
 # Optional legacy layout; reuses the same validated numerical engine.
-(
-  set -euo pipefail
-  RESIM_BUILD_SHA=$(git rev-parse HEAD); export RESIM_BUILD_SHA
-  RESIM_BUILD_REF=$(git branch --show-current); export RESIM_BUILD_REF
-  export RESIM_EXPECTED_SHA=$RESIM_BUILD_SHA RESIM_BASE_PATH=/ressim/
-  pnpm run build
-  pnpm run package:dist
-  bash scripts/smoke-preview.sh
-)
+script=$(cat <<'EOF'
+set -euo pipefail
+RESIM_BUILD_SHA=$(git rev-parse HEAD); export RESIM_BUILD_SHA
+RESIM_BUILD_REF=$(git branch --show-current); export RESIM_BUILD_REF
+export RESIM_EXPECTED_SHA=$RESIM_BUILD_SHA RESIM_BASE_PATH=/ressim/
+pnpm run build
+pnpm run package:dist
+bash scripts/smoke-preview.sh
+EOF
+) && bash -c "$script"
 ```
 
 `smoke-preview.sh` starts and stops a loopback Vite preview and runs the existing Playwright
