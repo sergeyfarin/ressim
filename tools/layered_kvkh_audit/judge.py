@@ -2,8 +2,8 @@
 """Judge the #217 study: refinement, sensitivity against Flow and the run checks, per kv/kh x solver.
 
 Reads the ResSim records (`<out>/ressim/`) and the converted Flow records (`<out>/flow-records/`)
-and applies #217's proposed bands (`ladder.json` -> `bands`, status `proposed` until the owner
-approves them):
+and applies #217's bands as the owner approved them on #235 (`ladder.json` -> `bands`, with
+their basis in `bands_basis`):
 
 * **Value and its numerical error.** Every observable is taken at the finest grid and timestep
   level (r = 4, ts = 2 on #217's ladder). Its numerical error is the grid error plus the timestep
@@ -21,13 +21,18 @@ approves them):
   A zero change or one smaller than twice its own error is unresolved. An unresolved Flow
   change is inconclusive. With a resolved Flow change, a gap beyond the larger of 10 % of
   Flow's change and twice the combined error is contradicted. Within that band, an unresolved
-  ResSim change is inconclusive and a resolved change must have Flow's sign.
+  ResSim change is inconclusive and a resolved change must have Flow's sign. A band as wide as
+  Flow's change or wider (`max_band_of_flow_change`) would also accept a ResSim that hardly
+  responds, so it leaves the change inconclusive.
 * **Refinement.** A ResSim observable whose grid or timestep sequence fails the 0.8 rule is
   *contradicted (refinement)* when Flow's sequence for it passes, and *inconclusive* when Flow's
-  fails too (the reference has not converged there either).
+  fails too (the reference has not converged there either). A failing ResSim sequence whose full
+  spread over the three levels is below the `refinement_noise_floor` is *inconclusive* as well: it
+  is too small to contradict anything, and it still has no error estimate, so it supports nothing.
 * **Run checks**, every run of the row (every grid level x 3 timesteps): it reaches the 150 d horizon; the
   completions sum to the well total within 1e-9 relative at every substep; water and oil close
-  against cumulative injection and production within 1e-6 of pore volume at every report; and the
+  against cumulative injection and production within the solver's `closure_of_pore_volume` (2e-5 of
+  pore volume for FIM, for this study only, #233; 1e-6 for IMPES) at every report; and the
   injector stays on rate (its BHP below the 500 bar limit). Any failure is *contradicted*.
 
 A row is the worst of its run checks, its refinement and the sensitivity changes it takes part in
@@ -250,6 +255,9 @@ def judge_sequences(ours: dict, flow: dict) -> dict:
         verdict, reason = "inconclusive", "ResSim change unresolved"
     elif d_ours * d_flow < 0:
         verdict, reason = "contradicted", "opposite sign"
+    elif band >= BANDS["max_band_of_flow_change"] * abs(d_flow):
+        verdict = "inconclusive"
+        reason = f"band is {100 * band / abs(d_flow):.1f} % of Flow's change"
     else:
         verdict, reason = "supported", ""
     return {**result, "verdict": verdict, "reason": reason}
@@ -263,14 +271,22 @@ def judge_change(name: str, ours: tuple[dict, dict], flow: tuple[dict, dict]) ->
     return judge_sequences(change_sequences(ours, name, axes), change_sequences(flow, name, axes))
 
 
+def below_noise_floor(name: str, sequence: list[float]) -> bool:
+    """Whether the full spread of a sequence, not just each step, is below the noise floor."""
+    floor = BANDS["refinement_noise_floor"][UNITS.get(name, "fraction")]
+    return max(sequence) - min(sequence) < floor
+
+
 def refinement_verdict(name: str, ours: dict, flow: dict) -> tuple[str, str]:
     reasons, verdict = [], "supported"
     for axis in ("grid", "ts"):
         if not ours["refinement"][name][axis]["passes"]:
             flow_ok = flow["refinement"][name][axis]["passes"]
-            verdict = worst(verdict, "contradicted" if flow_ok else "inconclusive")
+            noise = below_noise_floor(name, ours["refinement"][name][f"{axis}_values"])
+            verdict = worst(verdict, "contradicted" if flow_ok and not noise else "inconclusive")
             reasons.append(f"{axis} sequence does not contract"
-                           + ("" if flow_ok else " (nor does Flow's)"))
+                           + ("" if flow_ok else " (nor does Flow's)")
+                           + (" (spread below the noise floor)" if noise else ""))
     return verdict, "; ".join(reasons)
 
 
@@ -288,7 +304,7 @@ def run_check_verdict(p: dict) -> tuple[str, list[str]]:
     worst_bhp = max(c["max_injector_bhp"] for c in p["checks"].values())
     if worst_sum > BANDS["allocation_sum_relative"]:
         reasons.append(f"allocation sum off by {worst_sum:.2e}")
-    if worst_closure > BANDS["closure_of_pore_volume"]:
+    if worst_closure > BANDS["closure_of_pore_volume"][p["solver"]]:
         reasons.append(f"closure {worst_closure:.2e} of pore volume")
     if worst_bhp >= 500.0 - 1e-6:
         reasons.append(f"injector reached its 500 bar limit ({worst_bhp:.4g} bar)")
@@ -454,7 +470,8 @@ def main() -> int:
     # Sensitivity table.
     lines.append("Sensitivity: change between neighbouring kv/kh values at the finest level, "
                  "ResSim's against Flow's, each change judged as its own grid and timestep sequence. "
-                 "Band = max(10 % of Flow's change, 2 × combined error); — where not estimable.\n")
+                 "Band = max(10 % of Flow's change, 2 × combined error); — where not estimable. A band of "
+                 "100 % of Flow's change or more supports nothing.\n")
     lines.append("| Change | Solver | Observable | ResSim Δ | Flow Δ | Gap | Band | Gap / abs(Flow Δ) "
                  "| Band / abs(Flow Δ) | Verdict |")
     lines.append("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
@@ -468,12 +485,13 @@ def main() -> int:
                          f"{ch['verdict']}{' — ' + ch['reason'] if ch['reason'] else ''} |")
     lines.append("")
     for solver in SOLVERS:
-        supported = [ch for (s, _, _), per in changes.items() if s == solver
-                     for ch in per.values() if ch["verdict"] == "supported"]
-        if supported:
-            wide = sum(ch["band"] > abs(ch["d_flow"]) for ch in supported)
-            lines.append(f"{LABEL[solver]}: {wide} of {len(supported)} supported changes have a band "
-                         "wider than Flow's change.")
+        judged = [ch for (s, _, _), per in changes.items() if s == solver for ch in per.values()]
+        if judged:
+            count = {v: sum(ch["verdict"] == v for ch in judged) for v in ORDER}
+            capped = sum(ch["reason"].startswith("band is ") for ch in judged)
+            lines.append(f"{LABEL[solver]}: {count['supported']} supported, {count['inconclusive']} "
+                         f"inconclusive ({capped} only because the band is as wide as Flow's change), "
+                         f"{count['contradicted']} contradicted.\n")
     lines.append("")
     # Same grid level: only the timestep error separates the two discrete solutions.
     lines.append("Same grid level (diagnostic): ResSim's change against Flow's on each grid level, "

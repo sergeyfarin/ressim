@@ -53,12 +53,15 @@
       8
     ]
   ],
-  "bands_status": "proposed",
+  "bands_status": "approved",
+  "bands_basis": "Approved by the owner on 2026-12-22 (#235), after the results were seen. relative_of_flow_change, numerical_error_multiple, allocation_sum_relative, unresolved_richardson_multiple and contraction_limit are #217's text, unchanged. closure_of_pore_volume: 1e-6 is #217's text and stays for IMPES; 2e-5 for FIM is an exception for this study only and is no statement that FIM conserves mass well enough, which is #233. refinement_noise_floor: a ResSim sequence that does not contract, with a full spread over the three levels below the floor, leaves its row inconclusive instead of contradicted. max_band_of_flow_change: a band at or above this multiple of Flow's change supports nothing.",
   "bands": {
     "relative_of_flow_change": 0.1,
     "numerical_error_multiple": 2.0,
-    "allocation_sum_relative": 1e-09,
-    "closure_of_pore_volume": 1e-06,
+    "max_band_of_flow_change": 1.0,
+    "allocation_sum_relative": 1e-9,
+    "closure_of_pore_volume": { "fim": 2e-5, "impes": 1e-6 },
+    "refinement_noise_floor": { "fraction": 2e-5, "d": 0.05, "bar": 0.05 },
     "unresolved_richardson_multiple": 2.0,
     "contraction_limit": 0.8
   },

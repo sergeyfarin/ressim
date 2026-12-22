@@ -8,7 +8,7 @@ Results and verdicts:
 
 | File | What it does |
 | --- | --- |
-| `ladder.json` | #217's ladder (every cell split r × r, which moves the end-column wells), the injection rate and fixed time with how each was fixed before the sweep, and the proposed bands. |
+| `ladder.json` | #217's ladder (every cell split r × r, which moves the end-column wells), the injection rate and fixed time with how each was fixed before the sweep, and the bands with their basis (approved on #235). |
 | `ladder-z.json` | The same study on a layers-only ladder, 48 × 1 × 5, 10, 20, 40, which keeps dx and the wells in place (#235 decisions 4 and 3). The grid axis refines over its `refinement_grid_levels`, the finest three. Runs keyed `-z<r>`. |
 | `study_ladder.py` | Reads the ladder `KVKH_LADDER` names (default `ladder.json`) and the run keys, for every tool here and the referee. |
 | `run_study.py` | Writes the decks from the engine's own simulator (`tests::layered_kvkh_audit`), runs Flow on them, runs ResSim's IMPES and FIM natively, and writes ResSim's grid and well inputs for the prerequisite check. |
