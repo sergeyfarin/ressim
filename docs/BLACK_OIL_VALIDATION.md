@@ -153,6 +153,21 @@ python3 tools/opm_flow/spe1_refinement_oracle.py --out /tmp/spe1-refinement
 cargo test --release --manifest-path src/lib/ressim/Cargo.toml spe1_areal_refinement_reference_error_replay -- --ignored --nocapture
 ```
 
+### Three-phase IMPES saturation limits (#225)
+
+IMPES pairs the explicit-transport limit with a check of the actual water, oil and gas saturation
+changes after the trial flash. In the one-cell depletion regression, oil saturation falls as
+connate water swells and gas comes out of solution in the same step.
+
+For SPE1 Case 1 at `d8051ea3`, IMPES used 30-day reports. Flow 2026.10 ran the same
+small-direct deck with `1200*3` and `2400*1.5` in place of its original `120*30` TSTEP. At day
+3600 the maximum cell pressure differences were 1.60 and 1.59 bar, respectively, against a
+reference pressure of about 220 bar in that cell. The maximum final gas-saturation difference
+was about 0.008 at both spacings. The two Flow references differed by at most 0.0162 bar at day
+3600. The earlier 3-day comparison measured a smaller pressure error and a larger gas-saturation
+error. The scorecard records the revised trajectory on the original report grid.
+[Earlier 3-day comparison](FIM_CONVERGENCE_WORKLOG.md) · [Cross-solver scorecard](../opm/reference-decks/small-direct/scorecard.json)
+
 ## 2. Grid convergence for black-oil depletion
 
 **Case.** 1D column, 1000 m × 200 m × 20 m, φ = 0.2, k = 100 mD, initial pressure 175 bar
