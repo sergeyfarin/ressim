@@ -332,55 +332,6 @@
         legendFixedMax = Number(input.value);
     }
 
-    function hasTimestepsRun(): boolean {
-        return (
-            history.length > 0 &&
-            currentIndex >= 0 &&
-            currentIndex < history.length
-        );
-    }
-
-    function getExpectedCellCount(): number {
-        return Math.max(0, Number(nx) * Number(ny) * Number(nz));
-    }
-
-    function getValidHistoryGrids(): GridState[] {
-        const expectedCount = getExpectedCellCount();
-        if (
-            expectedCount <= 0 ||
-            !Array.isArray(history) ||
-            history.length === 0
-        )
-            return [];
-        const grids: GridState[] = [];
-        for (const entry of history) {
-            const grid = entry?.grid;
-            if (
-                grid &&
-                grid.pressure &&
-                grid.pressure.length === expectedCount
-            ) {
-                grids.push(grid);
-            }
-        }
-        return grids;
-    }
-
-    function getStaticReferenceGrid(): GridState | null {
-        const historyGrids = getValidHistoryGrids();
-        if (historyGrids.length > 0) return historyGrids[0];
-        const expectedCount = getExpectedCellCount();
-        if (
-            expectedCount > 0 &&
-            gridState &&
-            gridState.pressure &&
-            gridState.pressure.length === expectedCount
-        ) {
-            return gridState;
-        }
-        return null;
-    }
-
     function getPropertyValuesFromGrid(
         grid: GridState | null | undefined,
         property: PropertyKey,
@@ -801,18 +752,14 @@
             return `${property}|${dimsKey}|${s_wc}|${s_or}`;
         }
 
-        if (property === "saturation_ternary" || compositionIndex(property) !== null) {
-            return `${property}|${dimsKey}`;
-        }
-
-        const staticRefLen = getStaticReferenceGrid()?.pressure?.length ?? 0;
-        return `${property}|${dimsKey}|${staticRefLen}`;
+        // Ternary and composition ranges are fixed.
+        return `${property}|${dimsKey}`;
     }
 
     // Auto legend policy:
     // - pressure: stable pre-run range from the scenario's well controls.
     // - saturation: fixed by Swc/Sor model endpoints.
-    // - permeability/porosity: recalc only when static context changes.
+    // - ternary and composition: fixed.
     // Writes state only, so it runs before the DOM update like the bounds check above.
     $effect.pre(() => {
         if (!activeGrid) return;
