@@ -4,12 +4,13 @@
 //! The study case is `sweep_vertical`'s 48x1x5 section (`Waterflood::layered_section(1.0)`)
 //! with gravity on, a hydrostatic initial state, a fully perforated producer on BHP and the
 //! injector on a reservoir-volume rate below its BHP limit. kv/kh is applied to every layer with
-//! kx = ky fixed. A grid level `r` splits every cell into `r` x `r` (x and z), so the layer
-//! boundaries, the completion intervals and the well columns stay put; both wells quote their
-//! BHP at the base grid's top cell centre (2 m) on every level.
+//! kx = ky fixed. The original ladder splits each cell into `r` x `r` in x and z. The wells
+//! follow the centres of the shrinking end columns. With `KVKH_GRID=z`, only layers split and
+//! the well locations stay fixed. Both ladders preserve the layer boundaries and completion
+//! intervals and quote BHP at the same 2 m datum.
 //!
-//! Every function here is an `#[ignore]`d driver, not a gate. `tools/layered_kvkh_audit/` runs
-//! them, runs Flow on the decks they write and judges the result:
+//! `tools/layered_kvkh_audit/` invokes the `#[ignore]`d study drivers, runs Flow on the decks
+//! they write and judges the result. The shared solver gate checks the layers-only geometry.
 //!
 //! ```bash
 //! KVKH_DECK_DIR=/tmp/kvkh/decks KVKH_POINTS='0.1,1' KVKH_RATE=150 cargo test --release \

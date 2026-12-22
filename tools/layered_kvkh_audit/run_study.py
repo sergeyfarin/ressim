@@ -95,13 +95,27 @@ def points(args, with_ts: bool) -> list[tuple]:
     return [(k, r) for k in kvkh for r in grid]
 
 
-def write_decks(deck_dir: Path, args) -> None:
-    spec = ";".join(f"{k},{r}" for k, r in points(args, with_ts=False))
+def write_decks(deck_dir: Path, deck_points) -> None:
+    spec = ";".join(f"{k},{r}" for k, r in deck_points)
     cargo_driver("opm_layered_kvkh_write_decks", {
         "KVKH_DECK_DIR": str(deck_dir), "KVKH_POINTS": spec,
         "KVKH_RATE": str(LADDER["injector_rate_rm3_day"]),
     })
     print(f"decks: {spec}")
+
+
+def build_stamp(binary: Path) -> dict[str, str]:
+    with binary.open("rb") as stream:
+        binary_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+    return {"revision": (binary.parent / "REVISION").read_text().strip(),
+            "binary_sha256": binary_sha256}
+
+
+def publish_record(path: Path, dest: Path, provenance: dict[str, str]) -> None:
+    record = json.loads(path.read_text())
+    record["provenance"] = provenance
+    path.write_text(json.dumps(record) + "\n")
+    path.replace(dest / path.name)
 
 
 def flow_version() -> str:
@@ -171,15 +185,14 @@ def flow_stage(out: Path, args) -> None:
 def ressim_stage(out: Path, args) -> None:
     binary = Path(test_binary())
     scratch = binary.parent
-    revision = (scratch / "REVISION").read_text().strip()
-    with binary.open("rb") as stream:
-        binary_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+    build = build_stamp(binary)
     # Generate the decks from this very binary, even for a standalone ResSim stage.
     # Existing Flow decks may have come from a different revision or configuration.
-    write_decks(scratch / "decks", args)
+    deck_points = points(args, with_ts=False)
+    write_decks(scratch / "decks", deck_points)
     deck_hashes = {
         key(k, r): hashlib.sha256((scratch / "decks" / key(k, r) / "CASE.DATA").read_bytes()).hexdigest()
-        for k, r in points(args, with_ts=False)
+        for k, r in deck_points
     }
 
     dest = out / "ressim"
@@ -200,12 +213,7 @@ def ressim_stage(out: Path, args) -> None:
             "KVKH_OUT": str(records), "KVKH_SOLVER": solver,
             "KVKH_POINTS": f"{kvkh},{refine},{ts}", "KVKH_RATE": rate,
         })
-        path = records / filename
-        record = json.loads(path.read_text())
-        record["provenance"] = {"revision": revision, "binary_sha256": binary_sha256,
-                                "deck_sha256": deck_hashes[point_key]}
-        path.write_text(json.dumps(record) + "\n")
-        path.replace(dest / filename)
+        publish_record(records / filename, dest, {**build, "deck_sha256": deck_hashes[point_key]})
         return output
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
@@ -216,11 +224,29 @@ def ressim_stage(out: Path, args) -> None:
 
 
 def prereq_stage(out: Path) -> None:
-    spec = ";".join(f"{k},{r}" for k, r in LADDER["prerequisite_points"])
+    binary = Path(test_binary())
+    build = build_stamp(binary)
+    scratch = binary.parent
+    decks = scratch / "prereq-decks"
+    records = scratch / "prereq"
+    dest = out / "prereq"
+    dest.mkdir(exist_ok=True)
+    prereq_points = LADDER["prerequisite_points"]
+    write_decks(decks, prereq_points)
+    spec = ";".join(f"{k},{r}" for k, r in prereq_points)
     cargo_driver("opm_layered_kvkh_prerequisites", {
-        "KVKH_OUT": str(out / "prereq"), "KVKH_POINTS": spec,
+        "KVKH_OUT": str(records), "KVKH_POINTS": spec,
         "KVKH_RATE": str(LADDER["injector_rate_rm3_day"]),
     })
+    for k, r in prereq_points:
+        name = key(k, r)
+        study = (decks / name / "CASE.DATA").read_bytes()
+        equil = (decks / f"{name}-equil" / "CASE.DATA").read_bytes()
+        publish_record(records / f"{name}.prereq.json", dest, {
+            **build,
+            "deck_sha256": hashlib.sha256(study).hexdigest(),
+            "equil_deck_sha256": hashlib.sha256(equil).hexdigest(),
+        })
     print(f"prereq: {spec}")
 
 
@@ -237,7 +263,7 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     args.out = args.out.resolve()
     stages = {
-        "decks": lambda: write_decks(args.out / "decks", args),
+        "decks": lambda: write_decks(args.out / "decks", points(args, with_ts=False)),
         "prereq": lambda: prereq_stage(args.out),
         "flow": lambda: flow_stage(args.out, args),
         "ressim": lambda: ressim_stage(args.out, args),

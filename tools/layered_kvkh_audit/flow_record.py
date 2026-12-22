@@ -27,9 +27,6 @@ import json
 import re
 from pathlib import Path
 
-import numpy as np
-from opm.io.ecl import ESmry
-
 # `r` levels split every cell (#217's ladder), `z` levels only the layers (`study_ladder.py`).
 KEY = re.compile(r"^kvkh-(?P<kvkh>[0-9.e-]+)-(?P<grid>[rz])(?P<refine>\d+)\.ts(?P<ts>\d+)$")
 
@@ -49,6 +46,9 @@ def convergence(run: Path) -> list[tuple[float, int, int]]:
 
 
 def convert(run: Path) -> dict:
+    import numpy as np
+    from opm.io.ecl import ESmry
+
     match = KEY.match(run.name)
     smry = ESmry(str(run / "CASE.SMSPEC"))
     keys = set(smry.keys())

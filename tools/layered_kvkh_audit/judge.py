@@ -18,9 +18,10 @@ approves them):
   the grid plus the timestep Richardson error of those two sequences. If any of the four sequences
   (ResSim's and Flow's, grid and timestep) fails the referee's rule, the change is *not
   estimable* and *inconclusive*, as in #216's judge: only a contracting sequence has an estimate.
-  Otherwise ResSim's change and Flow's must have the same sign, and
-  `|dResSim - dFlow| <= max(10 % |dFlow|, 2 x (ResSim's error + Flow's error))`. A zero change or
-  one smaller than twice its own error is unresolved and judged *inconclusive* first.
+  A zero change or one smaller than twice its own error is unresolved. An unresolved Flow
+  change is inconclusive. With a resolved Flow change, a gap beyond the larger of 10 % of
+  Flow's change and twice the combined error is contradicted. Within that band, an unresolved
+  ResSim change is inconclusive and a resolved change must have Flow's sign.
 * **Refinement.** A ResSim observable whose grid or timestep sequence fails the 0.8 rule is
   *contradicted (refinement)* when Flow's sequence for it passes, and *inconclusive* when Flow's
   fails too (the reference has not converged there either).
@@ -240,12 +241,13 @@ def judge_sequences(ours: dict, flow: dict) -> dict:
     band = max(BANDS["relative_of_flow_change"] * abs(d_flow),
                BANDS["numerical_error_multiple"] * (e_ours + e_flow))
     result["band"] = band
-    unresolved = [who for who, d, e in (("ResSim", d_ours, e_ours), ("Flow", d_flow, e_flow))
-                  if d == 0.0 or abs(d) < BANDS["unresolved_richardson_multiple"] * e]
-    if unresolved:
-        verdict, reason = "inconclusive", f"{' and '.join(unresolved)} change unresolved"
+    multiple = BANDS["unresolved_richardson_multiple"]
+    if d_flow == 0.0 or abs(d_flow) < multiple * e_flow:
+        verdict, reason = "inconclusive", "Flow change unresolved"
     elif gap > band:
         verdict, reason = "contradicted", f"|dResSim - dFlow| {gap:.3g} > band {band:.3g}"
+    elif d_ours == 0.0 or abs(d_ours) < multiple * e_ours:
+        verdict, reason = "inconclusive", "ResSim change unresolved"
     elif d_ours * d_flow < 0:
         verdict, reason = "contradicted", "opposite sign"
     else:
@@ -306,6 +308,12 @@ def fmt(value: float, name: str) -> str:
     if name == "bhp_inj":
         return f"{value:.3f}"
     return f"{value:.5f}"
+
+
+def percent_of_flow(value: float, flow_change: float) -> str:
+    if not math.isfinite(value) or not math.isfinite(flow_change) or flow_change == 0.0:
+        return "—"
+    return f"{value / abs(flow_change):.3%}"
 
 
 def main() -> int:
@@ -447,14 +455,25 @@ def main() -> int:
     lines.append("Sensitivity: change between neighbouring kv/kh values at the finest level, "
                  "ResSim's against Flow's, each change judged as its own grid and timestep sequence. "
                  "Band = max(10 % of Flow's change, 2 × combined error); — where not estimable.\n")
-    lines.append("| Change | Solver | Observable | ResSim Δ | Flow Δ | Gap | Band | Verdict |")
-    lines.append("| --- | --- | --- | ---: | ---: | ---: | ---: | --- |")
+    lines.append("| Change | Solver | Observable | ResSim Δ | Flow Δ | Gap | Band | Gap / abs(Flow Δ) "
+                 "| Band / abs(Flow Δ) | Verdict |")
+    lines.append("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
     for (s, a, b), per in changes.items():
         for name, ch in per.items():
             lines.append(f"| {a} → {b} | {LABEL[s]} | `{name}` | {ch['d_ours']:.4g} | "
                          f"{ch['d_flow']:.4g} | {ch['gap']:.2g} | "
                          f"{'—' if math.isnan(ch['band']) else format(ch['band'], '.2g')} | "
+                         f"{percent_of_flow(ch['gap'], ch['d_flow'])} | "
+                         f"{percent_of_flow(ch['band'], ch['d_flow'])} | "
                          f"{ch['verdict']}{' — ' + ch['reason'] if ch['reason'] else ''} |")
+    lines.append("")
+    for solver in SOLVERS:
+        supported = [ch for (s, _, _), per in changes.items() if s == solver
+                     for ch in per.values() if ch["verdict"] == "supported"]
+        if supported:
+            wide = sum(ch["band"] > abs(ch["d_flow"]) for ch in supported)
+            lines.append(f"{LABEL[solver]}: {wide} of {len(supported)} supported changes have a band "
+                         "wider than Flow's change.")
     lines.append("")
     # Same grid level: only the timestep error separates the two discrete solutions.
     lines.append("Same grid level (diagnostic): ResSim's change against Flow's on each grid level, "

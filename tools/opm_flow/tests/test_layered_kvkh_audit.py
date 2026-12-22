@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip("numpy")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "layered_kvkh_audit"))
 import judge
+import prereq
 import run_study
 
 
@@ -19,10 +20,24 @@ def test_zero_change_is_inconclusive():
                                  {"timestep": [0.0] * 3})["verdict"] == "inconclusive"
 
 
-def test_unresolved_change_stays_inconclusive_outside_the_band():
+def test_unresolved_flow_change_stays_inconclusive_outside_the_band():
     result = judge.judge_sequences({"timestep": [1.0, 1.0, 1.0]},
                                    {"timestep": [0.5, 0.1, 0.01]})
     assert result["gap"] > result["band"]
+    assert result["verdict"] == "inconclusive"
+
+
+def test_zero_ressim_change_contradicts_resolved_flow_outside_the_band():
+    result = judge.judge_sequences({"timestep": [0.0, 0.0, 0.0]},
+                                   {"timestep": [0.045, 0.049, 0.05]})
+    assert result["gap"] > result["band"]
+    assert result["verdict"] == "contradicted"
+
+
+def test_unresolved_ressim_change_within_the_band_stays_inconclusive():
+    result = judge.judge_sequences({"timestep": [-0.5, -0.2, -0.01]},
+                                   {"timestep": [1.0, 0.7, 0.6]})
+    assert result["gap"] <= result["band"]
     assert result["verdict"] == "inconclusive"
 
 
@@ -104,3 +119,38 @@ def test_flow_version_ignores_startup_diagnostics(monkeypatch):
                                          "MPI startup warning\nflow 2026.10\nMPI shutdown warning\n")
     monkeypatch.setattr(run_study.subprocess, "run", lambda *args, **kwargs: result)
     assert run_study.flow_version() == "flow 2026.10"
+
+
+@pytest.mark.parametrize("changed", [None, "study", "equil"])
+def test_prereq_requires_both_flow_runs_to_match_native_decks(tmp_path, changed):
+    point = judge.key(0.1, 1)
+    stamp = {"revision": "4ba22698", "binary_sha256": "native build"}
+    for mode, deck, run, field, max_dt in (
+        ("study", point, f"{point}.ts0", "deck_sha256", prereq.LADDER["flow_max_dt_days"]["0"]),
+        ("equil", f"{point}-equil", f"{point}-equil", "equil_deck_sha256", None),
+    ):
+        deck_path = tmp_path / "decks" / deck / "CASE.DATA"
+        deck_path.parent.mkdir(parents=True)
+        deck_path.write_text(mode)
+        actual = hashlib.sha256(mode.encode()).hexdigest()
+        stamp[field] = actual
+        stamp_path = tmp_path / "flow" / run / "deck.sha"
+        stamp_path.parent.mkdir(parents=True)
+        digest = "stale stamp" if mode == changed else actual
+        stamp_path.write_text(f"{digest}\nflow 2026.10\nmax_dt={max_dt}\n")
+    record = {"key": point, "kvkh": 0.1, "refine": 1, "provenance": stamp}
+    if changed:
+        with pytest.raises(SystemExit, match="Flow deck does not match"):
+            prereq.verify_inputs(tmp_path, 0.1, 1, record)
+    else:
+        prereq.verify_inputs(tmp_path, 0.1, 1, record)
+
+
+def test_prereq_threshold_flags_are_report_only(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["prereq.py", "--out", str(tmp_path)])
+    monkeypatch.setattr(prereq, "check", lambda out, kvkh, refine: [
+        {"point": judge.key(kvkh, refine), "quantity": "CTFAC", "n": 1,
+         "max_rel": 3.3e-6, "median_ratio": 1.0000033},
+    ])
+    assert prereq.main() == 0
+    assert "**finding**" in capsys.readouterr().out
