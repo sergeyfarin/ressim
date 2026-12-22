@@ -1397,7 +1397,7 @@ neither changes engine code. OPM Flow 2026.10 (`/usr/bin/flow`). Node v24.22.1 d
 shipped wasm through `src/lib/workers/sim.worker.ts`. Linux 7.0, rustc 1.100.1, single-threaded Flow
 (`--threads-per-process=1`).
 
-**Current judgement.** The verdicts below are `judge.py`'s at `b45ba5f0`, under the approved bands,
+**Current judgement.** The verdicts below are `judge.py`'s at `b45ba5f2`, under the approved bands,
 on records regenerated from `ec3004fc` with OPM Flow 2026.10 (*Re-judged under the approved
 bands*). Measured values and wall times are the original runs'.
 
