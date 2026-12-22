@@ -1124,7 +1124,6 @@
         }
         instancedMesh.instanceColor.needsUpdate = true;
 
-        const fixed = fixedRanges[property as PhaseSpatialProperty] ?? { min: 0, max: 1 };
         if (isTernaryBlend(property)) {
             drawTernaryLegend();
         } else {
