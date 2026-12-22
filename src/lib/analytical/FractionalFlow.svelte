@@ -53,19 +53,11 @@
         initialSw: number;
     };
 
-    let welgeMetrics = $state<WelgeMetrics>({
-        shockSw: 0,
-        breakthroughPvi: 0,
-        waterCutAtBreakthrough: 0,
-        initialSw: 0,
-    });
-
     let analyticalProduction: AnalyticalPoint[] = [];
 
     $effect(() => {
         if (rockProps && fluidProps) {
             const metrics = computeWelgeMetrics();
-            welgeMetrics = metrics;
             // Fire callback outside reactive tracking to avoid infinite loop
             queueMicrotask(() => onWelgeMetrics(metrics));
         }

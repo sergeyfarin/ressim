@@ -1,7 +1,6 @@
 <script lang="ts">
   import Collapsible from "../controls/Collapsible.svelte";
   import Input from "../controls/Input.svelte";
-  import ValidatedInput from "../controls/ValidatedInput.svelte";
 
   let {
     s_wc = $bindable(0.2),

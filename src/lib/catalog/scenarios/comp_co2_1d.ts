@@ -66,14 +66,6 @@ const POROSITY = 0.1;
 /** `COMPDAT ... 0.0151` is a **diameter**; reading it as a radius overstates the well index. */
 const WELL_DIAMETER_M = 0.0151;
 
-const WELL_INDEX = peacemanWellIndex({
-    permeabilityMd: PERMEABILITY_MD,
-    dxM: CELL_DX_M,
-    dyM: CELL_DY_M,
-    dzM: CELL_DZ_M,
-    wellRadiusM: WELL_DIAMETER_M / 2,
-});
-
 /** `ZMF` — 10% CO2, 30% methane, 60% decane. */
 const INITIAL_COMPOSITION = [0.1, 0.3, 0.6];
 /** `WELLSTRE ISTR 1.0 0.0 0.0` — the injected stream is pure CO2. */

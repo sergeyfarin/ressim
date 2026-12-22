@@ -31,9 +31,6 @@
         <GeometrySection
           bindings={params}
           fieldErrors={validationErrors}
-          {onParamEdit}
-          showHeader={false}
-          hideQuickPickOptions={false}
         />
       </div>
     {:else if section.key === "reservoir"}

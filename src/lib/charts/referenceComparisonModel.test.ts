@@ -8,7 +8,7 @@ import { buildBenchmarkRunResult } from '../benchmarkRunModel';
 import type { BenchmarkRunSpec } from '../benchmarkRunModel';
 import type { SimulatorSnapshot } from '../simulator-types';
 import { buildReferenceComparisonModel } from './buildChartData';
-import { ANALYTICAL_DASH, REFERENCE_DASH } from './curveStylePolicy';
+import { ANALYTICAL_DASH } from './curveStylePolicy';
 import { getReferenceColor, getReferenceComparisonCaseColor } from './referenceChartTypes';
 
 // Live scenarios stand in for the archived bl_case_a_refined/dietz_sq_center
@@ -282,41 +282,6 @@ function buildSweepSnapshots(params: Record<string, any>, counts: number[]): Sim
         for (let cell = 0; cell < Math.min(total, sweptCount); cell += 1) {
             satWater[cell] = swc + 0.2;
             satOil[cell] = Math.max(0, 1 - satWater[cell]);
-        }
-
-        return {
-            time: index + 1,
-            grid: {
-                pressure: new Float64Array(total).fill(pressure),
-                sat_water: satWater,
-                sat_oil: satOil,
-                sat_gas: satGas,
-            },
-            wells: [],
-        };
-    });
-}
-
-function buildSweepColumnSnapshots(
-    params: Record<string, any>,
-    layerCountsPerSnapshot: number[],
-): SimulatorSnapshot[] {
-    const nx = Number(params.nx);
-    const ny = Number(params.ny);
-    const nz = Number(params.nz);
-    const total = nx * ny * nz;
-    const swc = Number(params.s_wc ?? 0.1);
-    const pressure = Number(params.initialPressure ?? 300);
-    const offInjectorColumn = nx + 1;
-
-    return layerCountsPerSnapshot.map((layerCount, index) => {
-        const satWater = new Float64Array(total).fill(swc);
-        const satOil = new Float64Array(total).fill(Math.max(0, 1 - swc));
-        const satGas = new Float64Array(total).fill(0);
-        for (let k = 0; k < Math.min(nz, layerCount); k += 1) {
-            const cellIndex = k * nx * ny + offInjectorColumn;
-            satWater[cellIndex] = swc + 0.2;
-            satOil[cellIndex] = Math.max(0, 1 - satWater[cellIndex]);
         }
 
         return {
