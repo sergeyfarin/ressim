@@ -575,7 +575,7 @@ oracle's own quality, which bounds any target a test can hold ResSim to.
 | Tiny assembled Jacobian | ≤ 1e-5 scaled entrywise vs FD at smooth states | Deferred to C8/C9 | Not yet |
 | Tiny direct linear oracle | ≤ 1e-10 full-system relative residual | Dense and sparse LU both reported on the true full-system residual (`LinearSolveReport`); asserted ≤ 1e-10 on both by `comp_linear_routes_agree_with_the_dense_oracle`; measured ≤ 1.3e-14 at 882 rows and 2.5e-15 at 3,240 (#49) | **Met** |
 | Local conservative face exchange | Cancellation to roundoff | Deferred to C9 | Not yet |
-| Global closed/source balance | ≤ 1e-8 relative accumulated mole error per component | Deferred to C9/C10 | Not yet |
+| Global closed/source balance | ≤ 1e-8 relative accumulated mole error per component | First long-run measurement (#218): up to **1.8e-6** over 944 steps on a one-cell depletion, growing with the step count because Newton accepts a residual up to 1e-8 on every step | **Not met** — [#254](https://github.com/sergeyfarin/ressim/issues/254) |
 | Refined external trajectories | ≤ 1% on cumulative quantities, per-observable tolerances in C12 | **Study done.** Sub-step halved four times (first-order convergence confirmed; the comparison step is on the converged part of the curve) and the grid refined 5 → 10 → 20 → 40 with the reference re-solved on each. Per-observable bands frozen from those measurements (rows above). The cumulative target is **not met** — see the C12 record | Partial — the study is complete, the cumulative target is not |
 | Newton acceptance | Derived and frozen in C8/C11 | Deferred | Not yet |
 
@@ -681,6 +681,125 @@ No existing black-oil benchmark tolerance is changed by any of this.
 | #47 | Structured grids, gravity, multi-layer completions | **COMPLETE** (2026-10-29) | `grid.box_grid` with per-layer `dz/kx/ky/kz`, TPFA x/y/z faces, a hydrostatic gradient initialization and multi-completion head offsets; 1-D path unchanged. 2-D quarter five spot against `flowexp_comp`: 0.0070 bar, 2.8e-5 saturation, 4.2e-5 composition, 5.4e-12 cumulative. #49 already measured the 7 × 7 × 3 and 9 × 9 × 4 wasm memory/time budget — see §8 |
 
 ## 8. Completion records
+
+### #218 — phase appearance across a producer-BHP bracket (2026-12-22)
+
+Slice C of the #212 sensitivity audit. **Question:** on a one-cell compositional depletion, does
+the second phase appear at the right pressure and time as the producer BHP is moved across the
+saturation pressure, natively and through the production worker?
+
+**Answer.** Yes at every BHP and timestep level tested, for the pressure. The time and the
+trajectory agree with `flowexp_comp` wherever that simulator finishes; it aborts on 7 of the 40
+runs, all close to the saturation pressure, and those comparisons are open. The component balance
+misses the proposed band at every BHP.
+
+**Revision and environment.** Engine unchanged from master `ec3004f`; harness, tests and every number
+below at `0183cbc`. Node v22.24.0 driving the shipped wasm bundle through
+`src/lib/workers/sim.worker.ts`; rustc 1.97.0; `flowexp_comp` and PTFlash from the pinned OPM
+2026.04 build. Commands: [`tools/compositional_phase_appearance`](../tools/compositional_phase_appearance/README.md).
+
+#### The study
+
+The case is `opm/compositional/depletion/bhp/DEPLETION.DATA`: a 10 000 m³ closed cell of liquid at
+150 bar and 150 °C, `z = [0.1, 0.3, 0.6]` of CO₂, methane and decane. Only the producer BHP (112, 109,
+100, 80 bar) and the timestep vary. The first day is 40 steps of 0.025 d and the next 19 are 1 d each;
+levels /1, /2, /4, /8 and /16 split every step that many ways.
+
+Each BHP runs on **two fluids**. `deck` is the deck's own. `pinned` is `pinned-ternary`, the only
+ternary the worker accepts, whose critical constants are rounder and match the ones hard-coded in
+OPM's `ThreeComponentFluidSystem`. Their saturation pressures differ by 0.23 bar, nearly five times
+the 0.05 bar band, so each fluid is judged against its own.
+
+- **Oracle 1, saturation pressure.** Until a second phase appears the cell's composition cannot
+  change, so it must appear at the initial mixture's saturation pressure whatever the BHP. OPM's
+  PTFlash stability test, bisected to 1e-8 bar, gives **109.5226037 bar** (`deck`) and
+  **109.2892306 bar** (`pinned`). ResSim's own stability test gives the same values to 1e-6 bar.
+  PTFlash calls a mixture unstable only once its trial sum exceeds 1 + 1e-5, so its *verdict* flips
+  0.0018 bar lower; the thermodynamic value is the one used.
+- **Oracle 2, trajectory.** `flowexp_comp` on the same deck at the same timesteps. Neither side is
+  converged in time, so they are compared level by level and never across levels.
+
+#### Verdicts
+
+Bands are #218's **proposed** ones; the owner has not approved them. The four questions are judged
+separately because they have different oracles.
+
+| Question | Band |
+|---|---|
+| Transition | Appears only below `p_sat`, within 0.05 bar or one step's pressure change; reconstructs to 1e-12; fugacity residual ≤ 1e-11 |
+| Time | Inside the reference's bracketing step |
+| Trajectory | p 0.02 bar, Sg 5e-4, z 1e-4, each component's cumulative and the surface liquid 1% |
+| Closure | Each component ≤ 1e-8 of its initial moles, at every step |
+
+| Fluid | BHP (bar) | Pressure before → at appearance, /16 (bar) | Appears at, ResSim / reference step (d) | Worst p (bar) | Worst Sg | Worst z | Worst cumulative | Closure, /1 → /16 | Transition | Time | Trajectory | Closure |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `deck` | 112 | never | never / never | 0.0002 | 0 | 2.0e-8 | 0.008% | 8.7e-8 → 1.8e-6 | supported | supported | supported | **contradicted** |
+| `deck` | 109 | 109.5262 → 109.5222 | 0.49531 / aborted | 0.0002 | 9.8e-8 | 5.8e-8 | 0.001% | 4.8e-8 → 9.0e-7 | supported | *inconclusive* | *inconclusive* | **contradicted** |
+| `deck` | 100 | 109.6434 → 109.5218 | 0.18438 / aborted | 0.0001 | 7.2e-7 | 1.3e-7 | 0.001% | 1.3e-8 → 1.2e-6 | supported | *inconclusive* | *inconclusive* | **contradicted** |
+| `deck` | 80 | 109.8811 → 109.5182 | 0.09531 / (0.09375, 0.09531] | 0.0002 | 6.6e-7 | 1.8e-7 | 0.001% | 6.5e-9 → 1.3e-6 | supported | supported | supported | **contradicted** |
+| `pinned` | 112 | never | never / never | 0.0002 | 0 | 2.0e-8 | 0.007% | 8.2e-8 → 1.7e-6 | supported | supported | supported | **contradicted** |
+| `pinned` | 109 | 109.2921 → 109.2891 | 0.56094 / aborted | 0.0070 | 2.1e-6 | 5.3e-8 | 0.021% | 2.8e-8 → 1.1e-6 | supported | *inconclusive* | *inconclusive* | **contradicted** |
+| `pinned` | 100 | 109.3051 → 109.2770 | 0.18750 / (0.18594, 0.18750] | 0.0074 | 8.1e-6 | 6.9e-7 | 0.021% | 1.3e-8 → 1.2e-6 | supported | supported | supported | **contradicted** |
+| `pinned` | 80 | 109.3478 → 109.2517 | 0.09688 / (0.09531, 0.09688] | 0.0002 | 6.7e-7 | 3.2e-7 | 0.001% | 6.2e-9 → 1.3e-6 | supported | supported | supported | **contradicted** |
+
+"Worst" covers every level and every shared report, up to the abort where there is one. The
+surface liquid, reported on `deck` only because `pinned-ternary` pins no surface conditions, is
+never worse than 0.008%. All 40 native runs reached the requested 20 d with no retries. All 20
+`pinned` runs completed through the worker **bit for bit equal** to native, so this study adds no
+native/WASM difference to [#156](https://github.com/sergeyfarin/ressim/issues/156). The worker does
+not accept the `deck` fluid. `p_sat` is Oracle 1's in every row: 109.5226 or 109.2892 bar.
+
+#### Refinement and sensitivity
+
+Transient quantities converge at first order: their contraction ratio is 0.45–0.51 at 1 d on every
+row that becomes two-phase. A change between neighbouring BHPs counts as resolved when it exceeds
+twice the larger Richardson error.
+
+| Fluid | BHP change (bar) | p at 1 d (bar) | Sg at 1 d | Moles by 1 d | Moles by 20 d |
+|---|---|---|---|---|---|
+| `deck` | 112 → 109 | −2.6837 | 0.00171 | 1.694e5 | 2.84e5, *not estimable* |
+| `deck` | 109 → 100 | −4.6762 | 0.0404 | 1.709e6 | 3.364e6, *not estimable* |
+| `deck` | 100 → 80 | −9.7101 | 0.0846 | 3.757e6 | 7.893e6 |
+| `pinned` | 112 → 109 | −2.8161 | 0.00085 | 1.427e5 | 2.10e5, *not estimable* |
+| `pinned` | 109 → 100 | −4.6666 | 0.0404 | 1.707e6 | 3.364e6, *not estimable* |
+| `pinned` | 100 → 80 | −9.7395 (reference −9.7395) | 0.0851 (0.0851) | 3.774e6 (3.774e6) | 7.909e6 (7.909e6) |
+
+Every change is resolved except those marked. They are at least 1500 times the closure drift, but
+that drift stops the 20 d totals at 112 and 109 bar from contracting, so no Richardson error exists
+for them. The time at which the pressure crosses `p_sat` is resolved everywhere: 0.494, 0.184 and
+0.095 d at 109, 100 and 80 bar on `deck`. `judge.py --markdown` prints every observable, the
+first-day average rate and the end-of-step rate as separate columns, and the solver work.
+
+#### Findings
+
+1. **The component balance drifts by up to Newton's tolerance on every step**
+   ([#254](https://github.com/sergeyfarin/ressim/issues/254)). A step is accepted once its residual is
+   below 1e-8 of each component's inventory. The well ledger books the whole production, and near
+   equilibrium the residual keeps one sign, so more steps mean more drift. Tested in a scratch
+   worktree: a tolerance of 1e-10 cuts the drift by 25 to 1300 times (worst 1.8e-6 → 2.4e-8) for 11–16%
+   more Newton iterations. No tolerance is changed here.
+2. **`flowexp_comp`'s default Newton tolerance is too loose for these bands**
+   ([#256](https://github.com/sergeyfarin/ressim/issues/256)). At its default 1e-7 it moves by up to
+   0.015 bar and 1.3e-4 in composition from its own answer at 1e-10. The first pass of this study used
+   the default and found an apparent composition failure of 1.3e-4 at 80 bar. At 1e-10 the same
+   comparison is below 1e-6. The reference therefore uses 1e-10, or the default on the two runs
+   where only that completes (`pinned` 109 bar /2 and 100 bar /8, the source of the two 0.007 bar rows).
+   The same error explains the composition drift in C12's committed BHP fixture.
+3. **The reference aborts near `p_sat`** on `deck` 109 bar /4, /8, /16 and 100 bar /16, and on
+   `pinned` 109 bar /4, /8, /16. Its Newton stops converging just above the saturation pressure and
+   gives up after ten step cuts. Loosening to 1e-6 lets most of these finish but moves the pressure
+   by up to 0.08 bar, so it cannot judge a 0.02 bar band. ResSim completes all of them.
+4. **One level is not refereed by a completing run either.** On `pinned` 109 bar /2 ResSim appears at
+   0.5875 d and the reference one step later. The reference's last single-phase state is at 109.28889 bar,
+   0.0003 bar *below* its own saturation pressure, inside PTFlash's 1e-5 margin. The judge calls
+   that level inconclusive. **This rule was added after seeing the result.** Without it, the row's
+   time verdict would be contradicted.
+
+**Missing measurement.** The *inconclusive* cells need a trajectory reference that crosses the
+saturation pressure at small timesteps: JutulDarcy (`tools/jutul`) on the seven aborted runs, which
+is the fallback #218 names.
+
+**What this does not cover:** rate control, water, more than one cell, other mixtures.
 
 ### C14 / #48 — rate-controlled wells at BHP-control cost (2026-10-30)
 
