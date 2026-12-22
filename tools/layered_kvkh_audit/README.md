@@ -41,3 +41,8 @@ test-binary hash and deck hash. If a partial rerun leaves records from different
 the native stage for the full ladder before judging. To replay archived records from before
 per-record stamping, pass `judge.py --legacy-ressim-revision <recorded build revision>`. The
 judge marks the reported revision as unverified and refuses to mix legacy and stamped records.
+
+The prerequisite check verifies both Flow decks and their run stamps against the native
+prerequisite build before comparing the numbers. For older unstamped prerequisite inputs, use
+`run_study.py --stage prereq` to regenerate the native records. The numerical tolerance flags
+differences for review, including the small Darcy constant offset tracked in #232.

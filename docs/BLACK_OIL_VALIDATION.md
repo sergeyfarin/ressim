@@ -1395,6 +1395,13 @@ neither changes engine code. OPM Flow 2026.10 (`/usr/bin/flow`). Node v24.22.1 d
 shipped wasm through `src/lib/workers/sim.worker.ts`. Linux 7.0, rustc 1.100.1, single-threaded Flow
 (`--threads-per-process=1`).
 
+**Replay after re-review.** The judge at `5fd2ec63` reproduced every row, finest-level sensitivity
+and same-grid verdict across the original, 5/10/20-layer and 5/10/20/40-layer studies. The
+tables retain their original measurement revisions. The replay used
+`judge.py --out <study-dir> --legacy-ressim-revision <build-revision>` with `b455c80d`,
+`1f1622d4` and `dc11b2ee`, respectively. The 5/10/20 replay used the ladder file from
+`1f1622d4`, and the 5/10/20/40 replay used the current layers-only ladder.
+
 ```bash
 python3 tools/layered_kvkh_audit/run_study.py --out "$OUT" --jobs 7   # decks, Flow, IMPES, FIM: 108 runs
 python3 tools/layered_kvkh_audit/prereq.py --out "$OUT"
@@ -1453,6 +1460,9 @@ their basis in `tools/layered_kvkh_audit/ladder.json`:
 `prereq.py` compares what ResSim builds with what Flow builds from the same deck: INIT `DEPTH`,
 `TRANX`, `TRANZ`, the summary `CTFAC` per connection, and Flow's own hydrostatic equilibrium (a
 separate deck with `EQUIL` at 300 bar, 0 m, written beside each study deck) at report step 0.
+The native prerequisite record carries its build revision, binary hash and both deck hashes.
+Missing or mismatched provenance fails the comparison. Numerical differences above
+`--tolerance` are flagged in the report for interpretation.
 
 | Point | Quantity | Values | Flow / ResSim (median) | Largest relative difference | Largest absolute difference |
 |---|---|---:|---:|---:|---:|
@@ -1471,8 +1481,9 @@ and too small to move any observable here, so the sweep went ahead; it is #232.
 
 Per run, from per-completion rates recorded at every accepted step (test-only reporting; the
 production build is unchanged): `rf` (oil recovery at 120 d), `wct` (producer water cut at
-120 d), `t_bt` (first report with water cut ≥ 0.01), `bhp_inj` (injector BHP at 120 d), and each
-layer's share of the producer's liquid and of the injector's water over 0–120 d (`prod_L0`–`L4`,
+120 d), `t_bt` (when water cut reaches 0.01, interpolated between reports), `bhp_inj` (injector
+BHP at 120 d), and each layer's share of the producer's liquid and of the injector's water
+over 0–120 d (`prod_L0`–`L4`,
 `inj_L0`–`L4`, from cumulative completion volumes; layer k sums its sublayers). Instantaneous
 allocations are recorded as a diagnostic only. Run checks: horizon reached, allocations summing
 to the well total, phase-inventory closure, injector below its limit.
@@ -1481,17 +1492,20 @@ The bands are #217's, **proposed** (not yet approved; #235):
 - ResSim's change between neighbouring kv/kh values has Flow's sign, and differs from it by at
   most max(10 % of Flow's change, 2 × the combined numerical error);
 - allocations sum to the well total within 1e-9 relative; closure within 1e-6 of pore volume;
-- a change smaller than 2 × its Richardson error is *unresolved*: inconclusive, not agreement.
+- a zero change or a change smaller than 2 × its Richardson error is *unresolved*.
 
 How `judge.py` applies them, as revised after the PR #236 review:
 - **Changes.** A change between neighbouring kv/kh values is judged as its own sequence: the
-  signed change on each grid level (at ts = 2) and on each timestep level (at r = 4). Its error is
+  signed change on each refinement grid level (at ts = 2) and on each timestep level at the
+  finest grid. Its error is
   the grid plus the timestep Richardson estimate of those sequences, by the referee's rule
   (`grid_refinement_referee.richardson`: monotone, the finer difference at most 0.8 of the
   coarser).
 - **Not estimable.** If any of the four sequences (ResSim's or Flow's, on either axis) fails that
-  rule, the change has no estimate and is inconclusive, as in #216's judge. The judge also marks
-  zero and unresolved changes inconclusive before comparing sign and magnitude.
+  rule, the change has no estimate and is inconclusive, as in #216's judge.
+- **Resolution.** A zero or unresolved Flow change is inconclusive. When Flow's change resolves,
+  a gap outside the combined band is contradicted. Inside the band, a zero or unresolved
+  ResSim change is inconclusive and a resolved change must have Flow's sign.
 - **Point values** carry the same estimate, or *n/e* when not estimable.
 - **Refinement verdicts.** A ResSim observable whose sequence does not contract where Flow's does
   makes the row contradicted; if Flow's does not contract either, the row is inconclusive.
@@ -1569,24 +1583,29 @@ Whether a noise floor should excuse them is decision 2 of #235.
 
 **Sensitivity, at the finest level.** Of the 42 neighbouring-pair changes per solver (3 pairs ×
 14 observables), 11 are supported on each solver, 31 inconclusive and none contradicted. Every
-grid-axis estimate here carries the moving-well caveat. Recovery, water cut and breakthrough are
-not among them: their changes do not contract on the grid, on Flow as much as on ResSim (recovery
-0.1 → 1, Flow's change on the three grids: 0.02695, 0.02301, 0.01850).
+grid-axis estimate here carries the moving-well caveat. Breakthrough is supported for
+0.1 → 1 on IMPES (5.01 d against 4.91 d in Flow). Recovery and water-cut changes fail the
+grid contraction test on this ladder. For recovery 0.1 → 1, Flow's change on the three grids
+is 0.02695, 0.02301 and 0.01850.
 
-| Change | Observable | Flow | FIM | IMPES | Band |
-|---|---|---:|---:|---:|---:|
-| 0.001 → 0.01 | `prod_L3` | 0.00381 | 0.00378 | 0.00377 | 0.0010 |
-| 0.001 → 0.01 | `inj_L0` | 0.00427 | 0.00418 | 0.00415 | 0.0049 |
-| 0.001 → 0.01 | `inj_L1` | 0.00420 | 0.00417 | 0.00416 | 0.0029 |
-| 0.001 → 0.01 | `inj_L2` | 0.00062 | 0.00065 | 0.00066 | 0.00031 |
-| 0.001 → 0.01 | `inj_L3` | −0.00350 | −0.00345 | −0.00344 | 0.0026 |
-| 0.001 → 0.01 | `inj_L4` | −0.00559 | −0.00555 | −0.00553 | 0.0053 |
-| 0.01 → 0.1 | `bhp_inj` | 1.458 bar | 1.463 bar | not estimable | 1.6 bar |
-| 0.01 → 0.1 | `inj_L0` | −0.00580 | −0.00588 | −0.00591 | 0.0078 |
-| 0.01 → 0.1 | `inj_L2` | 0.00237 | 0.00239 | 0.00240 | 0.0010 |
-| 0.01 → 0.1 | `inj_L3` | 0.00250 | 0.00254 | 0.00255 | 0.0043 |
-| 0.1 → 1 | `inj_L1` | −0.00258 | −0.00260 | −0.00261 | 0.0045 |
-| 0.1 → 1 | `t_bt` | 4.91 d | not estimable | 5.01 d | 5.6 d |
+| Change | Observable | Flow | FIM | IMPES | FIM gap / band (%) | IMPES gap / band (%) |
+|---|---|---:|---:|---:|---:|---:|
+| 0.001 → 0.01 | `prod_L3` | 0.00381 | 0.00378 | 0.00377 | 0.73 / 26.5 | 0.97 / 25.7 |
+| 0.001 → 0.01 | `inj_L0` | 0.00427 | 0.00418 | 0.00415 | 2.21 / 114.4 | 2.89 / 114.2 |
+| 0.001 → 0.01 | `inj_L1` | 0.00420 | 0.00417 | 0.00416 | 0.62 / 69.1 | 0.84 / 69.2 |
+| 0.001 → 0.01 | `inj_L2` | 0.00062 | 0.00065 | 0.00066 | 4.56 / 49.8 | 5.75 / 49.6 |
+| 0.001 → 0.01 | `inj_L3` | −0.00350 | −0.00345 | −0.00344 | 1.34 / 74.3 | 1.76 / 74.2 |
+| 0.001 → 0.01 | `inj_L4` | −0.00559 | −0.00555 | −0.00553 | 0.81 / 95.2 | 1.10 / 95.3 |
+| 0.01 → 0.1 | `bhp_inj` | 1.458 bar | 1.463 bar | not estimable | 0.37 / 107.6 | — |
+| 0.01 → 0.1 | `inj_L0` | −0.00580 | −0.00588 | −0.00591 | 1.31 / 134.8 | 1.77 / 132.2 |
+| 0.01 → 0.1 | `inj_L2` | 0.00237 | 0.00239 | 0.00240 | 1.08 / 43.8 | 1.49 / 42.2 |
+| 0.01 → 0.1 | `inj_L3` | 0.00250 | 0.00254 | 0.00255 | 1.53 / 172.6 | 2.05 / 169.9 |
+| 0.1 → 1 | `inj_L1` | −0.00258 | −0.00260 | −0.00261 | 0.71 / 174.3 | 0.98 / 174.1 |
+| 0.1 → 1 | `t_bt` | 4.91 d | not estimable | 5.01 d | — | 1.97 / 114.0 |
+
+Gap and band are percentages of the magnitude of Flow's change. Each solver has 5 of 11
+supported changes with a band wider than Flow's change. The measured gaps in these 22
+comparisons are at most 5.75 % of Flow's change.
 
 **Same grid level** (diagnostic, not a verdict): ResSim's change against Flow's on each grid level,
 judged by the same rule with the timestep sequence on that level alone. Counts of the 14 banded
@@ -1754,7 +1773,8 @@ production from layer 2 at kv/kh 1 is 0.181309, 0.178626 and 0.174370 against Fl
 | 0.1 → 1 | 2 / 12 / 0 | 2 / 12 / 0 | `prod_L3`, `inj_L2` |
 
 That is 13 supported changes per solver against 11 on #217's ladder, and recovery and water cut
-from 0.01 to 0.1 are among them. Of the 29 inconclusive changes per solver, three are
+from 0.01 to 0.1 are among them. For each solver, 2 of those 13 have a band wider than Flow's
+change. Of the 29 inconclusive changes per solver, three are
 inconclusive on ResSim's account alone, each a timestep sequence that does not contract:
 - FIM: `bhp_inj` from 0.01 to 0.1, and `t_bt` from 0.1 to 1;
 - IMPES: `t_bt` from 0.1 to 1.
@@ -1848,6 +1868,32 @@ That is 15 supported changes on FIM and 16 on IMPES, against 13 on 5/10/20 layer
 `prod_L1` once). The rest have a Flow sequence that does not contract either, or are unresolved
 on both.
 
+The table gives the gap and band for each supported change as percentages of the magnitude
+of Flow's change. One IMPES comparison and zero FIM comparisons have a band wider than
+Flow's change. For the one broad band (IMPES producer layer L1), the measured gap is 7.98 %
+and the band is 177.0 %.
+
+| Change | Observable | FIM gap / band (%) | IMPES gap / band (%) |
+|---|---|---:|---:|
+| 0.001 → 0.01 | `wct` | 0.30 / 10.0 | — |
+| 0.001 → 0.01 | `bhp_inj` | 0.06 / 88.4 | 1.73 / 87.1 |
+| 0.001 → 0.01 | `prod_L0` | — | 0.21 / 16.3 |
+| 0.001 → 0.01 | `prod_L1` | — | 7.98 / 177.0 |
+| 0.001 → 0.01 | `prod_L2` | 0.30 / 21.0 | 1.49 / 21.1 |
+| 0.001 → 0.01 | `prod_L3` | 0.73 / 10.0 | 1.41 / 10.0 |
+| 0.001 → 0.01 | `prod_L4` | 1.29 / 11.6 | 1.73 / 11.3 |
+| 0.001 → 0.01 | `inj_L1` | 0.16 / 10.0 | 0.51 / 10.0 |
+| 0.001 → 0.01 | `inj_L4` | 0.24 / 10.0 | 0.70 / 10.0 |
+| 0.01 → 0.1 | `wct` | 1.41 / 23.4 | — |
+| 0.01 → 0.1 | `t_bt` | 0.41 / 43.4 | 0.63 / 44.6 |
+| 0.01 → 0.1 | `inj_L0` | 1.02 / 37.1 | 2.64 / 36.8 |
+| 0.01 → 0.1 | `inj_L1` | 1.22 / 31.0 | 4.08 / 30.2 |
+| 0.01 → 0.1 | `inj_L2` | 0.63 / 28.2 | 1.44 / 28.0 |
+| 0.01 → 0.1 | `inj_L3` | 1.94 / 69.2 | 5.40 / 68.3 |
+| 0.1 → 1 | `rf` | 0.50 / 63.7 | 1.57 / 66.3 |
+| 0.1 → 1 | `prod_L0` | 1.57 / 27.0 | 6.19 / 27.2 |
+| 0.1 → 1 | `prod_L2` | — | 0.11 / 22.5 |
+
 **Same grid level** (supported / inconclusive / contradicted; the 5–20-layer columns are those of
 *Layers-only ladder*, unchanged):
 
@@ -1901,8 +1947,6 @@ and are not copied here.
 
 The verdicts use the proposed bands. The closure band and refinement noise floor await the
 owner's decisions in #235.
-
-`judge.py` then re-judges the same records (both ladders).
 
 **What this does not establish.** One 2D section, one well pair, one mobility ratio, no
 capillary pressure and no gas. Convergence under column refinement (the layers-only ladder keeps
