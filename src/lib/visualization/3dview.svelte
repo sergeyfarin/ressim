@@ -53,9 +53,6 @@
     type RgbTriplet = [number, number, number];
     type OklabTriplet = [number, number, number];
 
-    const TERNARY_WATER_COLOR = new Color("#38bdf8");
-    const TERNARY_OIL_COLOR = new Color("#4ade80");
-    const TERNARY_GAS_COLOR = new Color("#fb7185");
     const TERNARY_WATER_SRGB: RgbTriplet = [0.2196, 0.7412, 0.9725];
     const TERNARY_OIL_SRGB: RgbTriplet = [0.2902, 0.8706, 0.502];
     const TERNARY_GAS_SRGB: RgbTriplet = [0.9843, 0.4431, 0.5216];
