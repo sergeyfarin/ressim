@@ -126,7 +126,7 @@ run_thermo() {
     run_filter comp_well_        48   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern; #208 zero and small rate targets, multi-completion start
     run_filter comp_reference_   11   # C12 on 1D_COMP and #47's 2-D quarter five spot, against OPM
     run_filter comp_skin_         3   # C12's well-conditioned 1D variant: the cumulative target
-    run_filter comp_depletion_    9   # C12's second fixture: single-cell depletion, rate and BHP
+    run_filter comp_depletion_   14   # C12's second fixture: single-cell depletion, rate and BHP; #218 phase appearance across a BHP bracket
     run_filter comp_matched_      1   # C12 at the reference's own timestep - see the forensics doc
     run_filter comp_oracle_       3   # the oracle convergence census, and the band rule it enforces
     run_filter comp_injection_    1   # surface-rate control on a MIXTURE, against OPM's own flash

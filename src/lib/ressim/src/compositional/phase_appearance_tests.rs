@@ -15,12 +15,14 @@
 //! and verdicts: `docs/COMPOSITIONAL_VALIDATION.md` → #218.
 
 use super::api::{CaseConfig, CompositionalCase, Snapshot, WellControlConfig};
-use super::reference_tests::deck_fluid;
+use super::reference_tests::{deck_fluid, deck_relperm_columns};
 use crate::fluid::flash::{FlashState, PhaseState, flash};
 use crate::fluid::specification::FluidSpecification;
 use crate::fluid::units::bar_to_pa;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// The ladder. One file for the engine, the worker, the decks and the judge.
 #[derive(Debug, Deserialize)]
@@ -30,6 +32,17 @@ struct Study {
     /// Every batch's steps are divided by each of these.
     levels: Vec<usize>,
     variants: Vec<Variant>,
+}
+
+impl Study {
+    fn load() -> Self {
+        let study: Self = serde_json::from_str(include_str!(
+            "../../../../../opm/compositional/depletion/appearance/study.json"
+        ))
+        .expect("the study must parse");
+        assert_eq!(study.schema, "ressim-phase-appearance-study/1");
+        study
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -142,10 +155,8 @@ fn run(study: &Study, variant: &Variant, fluid: Fluid, split: usize) -> Run {
             while remaining > dt_days * 1e-9 {
                 let outcome = case.step(remaining);
                 if !outcome.succeeded() {
-                    out.failure = Some(format!(
-                        "at {} d: {:?}",
-                        outcome.time_days, outcome.failure
-                    ));
+                    out.failure =
+                        Some(format!("at {} d: {:?}", outcome.time_days, outcome.failure));
                     return out;
                 }
                 remaining = target - case.time_days();
@@ -197,15 +208,294 @@ fn row_json(row: &Row) -> Value {
     })
 }
 
+/// Oracle 1: OPM's saturation pressure of the initial mixture, per fluid.
+#[derive(Debug, Deserialize)]
+struct Saturation {
+    fluids: HashMap<String, SaturationPressure>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SaturationPressure {
+    saturation_bar: f64,
+}
+
+/// How closely the engine's own stability test must reproduce Oracle 1. Both bisect to 1e-7 bar or
+/// better, and agree to that.
+const SATURATION_AGREEMENT_BAR: f64 = 1e-6;
+
+fn saturation_bar(fluid: Fluid) -> f64 {
+    let s: Saturation = serde_json::from_str(include_str!(
+        "../../../../../opm/compositional/depletion/appearance/saturation_pressure.json"
+    ))
+    .expect("the saturation fixture must parse");
+    s.fluids[fluid.key()].saturation_bar
+}
+
+/// Oracle 2: `flowexp_comp` on the ladder.
+#[derive(Debug, Deserialize)]
+struct Reference {
+    columns: Vec<String>,
+    runs: Vec<ReferenceRun>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReferenceRun {
+    fluid: String,
+    variant: String,
+    split: usize,
+    steps_requested: usize,
+    steps_written: usize,
+    exit_code: i32,
+    rows: Vec<Vec<Option<f64>>>,
+}
+
+/// Every run of the ladder, once per test binary.
+fn ladder() -> &'static [(Fluid, String, usize, Run)] {
+    static RUNS: OnceLock<Vec<(Fluid, String, usize, Run)>> = OnceLock::new();
+    RUNS.get_or_init(|| {
+        let study = Study::load();
+        let mut runs = Vec::new();
+        for fluid in Fluid::ALL {
+            for variant in &study.variants {
+                for &split in &study.levels {
+                    let r = run(&study, variant, fluid, split);
+                    runs.push((fluid, variant.key.clone(), split, r));
+                }
+            }
+        }
+        runs
+    })
+}
+
+/// The payload is the committed deck's case: `bhp/DEPLETION.DATA` in the worker's words.
+#[test]
+fn comp_depletion_appearance_payload_is_the_deck() {
+    let study = Study::load();
+    let payload = &study.payload;
+    let column = |name: &str| -> Vec<f64> {
+        serde_json::from_value(payload["relperm"][name].clone()).expect("a numeric column")
+    };
+    let (liquid_saturation, kr_liquid, kr_vapour) = deck_relperm_columns();
+    assert_eq!(column("liquid_saturation"), liquid_saturation);
+    for (name, expected) in [("kr_liquid", kr_liquid), ("kr_vapour", kr_vapour)] {
+        for (a, b) in column(name).iter().zip(&expected) {
+            assert!((a - b).abs() < 1e-15, "{name}: {a} against {b}");
+        }
+    }
+    // COMPDAT with a defaulted factor and a 0.0151 m bore: Peaceman on a square, isotropic cell,
+    // at the OPM Darcy constant the fixtures share.
+    let grid = &payload["grid"];
+    let dx = grid["dx_m"].as_f64().unwrap();
+    assert_eq!(dx, grid["dy_m"].as_f64().unwrap());
+    let kh = grid["permeability_md"].as_f64().unwrap() * grid["dz_m"].as_f64().unwrap();
+    let peaceman_radius = 0.28 * (2.0f64 * dx * dx).sqrt() / 2.0;
+    let expected = std::f64::consts::TAU * 8.526_988_8e-3 * kh
+        / crate::math::ln(peaceman_radius / (0.0151 / 2.0));
+    let actual = payload["wells"][0]["completions"][0]["well_index"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        (actual / expected - 1.0).abs() < 1e-12,
+        "{actual} / {expected}"
+    );
+}
+
+/// The stability test changes its verdict at OPM's saturation pressure, on both fluids. No
+/// transport code: this is the point the trajectories below must appear at.
+#[test]
+fn comp_depletion_appearance_saturation_pressure_matches_opm() {
+    let study = Study::load();
+    let initial: [f64; 3] =
+        serde_json::from_value(study.payload["initial_composition"].clone()).unwrap();
+    for fluid in Fluid::ALL {
+        let case = case_for(&study, &study.variants[0], fluid);
+        let two_phase = |p: f64| {
+            flash_at(case.spec_for_test(), p, &initial).phase_state == PhaseState::TwoPhase
+        };
+        let (mut above, mut below) = (115.0, 105.0);
+        assert!(!two_phase(above) && two_phase(below));
+        while above - below > 1e-7 {
+            let mid = 0.5 * (above + below);
+            if two_phase(mid) {
+                below = mid;
+            } else {
+                above = mid;
+            }
+        }
+        let opm = saturation_bar(fluid);
+        println!("{}: {above:.7} bar, OPM {opm:.7}", fluid.key());
+        assert!(
+            (above - opm).abs() < SATURATION_AGREEMENT_BAR,
+            "{}: {above} / {opm}",
+            fluid.key()
+        );
+    }
+}
+
+/// The second phase appears at the saturation pressure at every BHP below it and at every
+/// timestep level, and never at the BHP above it.
+#[test]
+fn comp_depletion_appearance_happens_at_the_saturation_pressure() {
+    let study = Study::load();
+    let initial_bar = study.payload["initial_pressure_bar"].as_f64().unwrap();
+    let mut below = 0;
+    for (fluid, key, split, r) in ladder() {
+        let at = format!("{} {key} /{split}", fluid.key());
+        let p_sat = saturation_bar(*fluid);
+        let bhp = study
+            .variants
+            .iter()
+            .find(|v| v.key == *key)
+            .unwrap()
+            .bhp_bar;
+        assert_eq!(r.failure, None, "{at}");
+        assert!(
+            (r.rows.last().unwrap().snapshot.time_days - 20.0).abs() < 1e-6,
+            "{at}"
+        );
+        let Some(i) = r.appearance() else {
+            assert!(bhp > p_sat, "{at}: no second phase below {p_sat} bar");
+            assert!(
+                r.rows
+                    .iter()
+                    .all(|r| r.snapshot.vapour_saturation[0] == 0.0),
+                "{at}"
+            );
+            continue;
+        };
+        below += 1;
+        assert!(bhp < p_sat, "{at}: a second phase above {p_sat} bar");
+        let row = &r.rows[i];
+        let p = row.snapshot.pressure[0];
+        let before = if i == 0 {
+            initial_bar
+        } else {
+            r.rows[i - 1].snapshot.pressure[0]
+        };
+        // The crossing lies inside the accepted step that reports it. Exactly, up to the
+        // tolerance the static saturation pressures agree to.
+        assert!(
+            p < p_sat + SATURATION_AGREEMENT_BAR && p_sat - SATURATION_AGREEMENT_BAR < before,
+            "{at}: {before} -> {p} bar"
+        );
+        assert!(
+            p_sat - p <= (before - p).max(0.05),
+            "{at}: appeared at {p} bar"
+        );
+        assert!(row.snapshot.vapour_saturation[0] > 0.0, "{at}");
+        // Once two-phase, a falling pressure keeps it so.
+        assert!(
+            r.rows[i..]
+                .iter()
+                .all(|r| r.state.phase_state == PhaseState::TwoPhase),
+            "{at}"
+        );
+        let s = &row.state;
+        for c in 0..3 {
+            let z = s.beta * s.y[c] + (1.0 - s.beta) * s.x[c];
+            assert!(
+                (z - row.snapshot.composition[c][0]).abs() < 1e-12,
+                "{at}: component {c} does not reconstruct"
+            );
+        }
+        assert!(s.equilibrium_residual < 1e-11, "{at}");
+    }
+    assert_eq!(below, Fluid::ALL.len() * 3 * study.levels.len());
+}
+
+/// ResSim follows `flowexp_comp` at the same timestep on every level the reference completes, in
+/// C12's bands for this deck, and appears inside the same step.
+#[test]
+fn comp_depletion_appearance_trajectory_matches_opm_at_matched_timestep() {
+    let reference: Reference = serde_json::from_str(include_str!(
+        "../../../../../opm/compositional/depletion/appearance/reference.json"
+    ))
+    .expect("the reference must parse");
+    let column = |name: &str| reference.columns.iter().position(|c| c == name).unwrap();
+    let (t, p, sg) = (column("time_days"), column("pressure_bar"), column("sgas"));
+    let (z, made) = (column("z0"), column("produced0_mol"));
+    let (mut completed, mut same_step) = (0, 0);
+    for (fluid, key, split, r) in ladder() {
+        let at = format!("{} {key} /{split}", fluid.key());
+        let theirs = reference
+            .runs
+            .iter()
+            .find(|x| x.fluid == fluid.key() && x.variant == *key && x.split == *split)
+            .unwrap_or_else(|| panic!("{at}: no reference"));
+        if theirs.exit_code != 0 || theirs.steps_written != theirs.steps_requested {
+            continue; // The reference aborted: no evidence either way, and not a pass.
+        }
+        completed += 1;
+        for row in &theirs.rows {
+            let value = |i: usize| row[i].expect("only surface liquid may be missing");
+            let ours = r
+                .rows
+                .iter()
+                .find(|x| (x.snapshot.time_days - value(t)).abs() < 1e-7)
+                .unwrap_or_else(|| panic!("{at}: no state at {} d", value(t)));
+            let s = &ours.snapshot;
+            let here = format!("{at} at {} d", value(t));
+            assert!((s.pressure[0] - value(p)).abs() < 0.02, "{here}: pressure");
+            assert!(
+                (s.vapour_saturation[0] - value(sg)).abs() < 5e-4,
+                "{here}: saturation"
+            );
+            for c in 0..3 {
+                assert!(
+                    (s.composition[c][0] - value(z + c)).abs() < 1e-4,
+                    "{here}: component {c}"
+                );
+                let produced = -s.cumulative_well_moles[0][c];
+                assert!(
+                    (produced / value(made + c) - 1.0).abs() < 0.01,
+                    "{here}: component {c} produced {produced}"
+                );
+            }
+        }
+        let onset = theirs.rows.iter().find(|row| row[sg] > Some(0.0));
+        let ours = r.appearance().map(|i| r.rows[i].snapshot.time_days);
+        assert_eq!(onset.is_some(), ours.is_some(), "{at}");
+        if let (Some(row), Some(ours)) = (onset, ours) {
+            let late = row[t].unwrap() - ours;
+            if late.abs() < 1e-7 {
+                same_step += 1;
+            } else {
+                // `pinned` b109 /2: the reference's previous state is single-phase 3e-4 bar
+                // *below* its own saturation pressure, which PTFlash's 1e-5 margin allows.
+                assert_eq!(
+                    at, "pinned b109 /2",
+                    "appears {late} d before the reference"
+                );
+            }
+        }
+    }
+    // Fixture facts: 7 of 40 runs abort, 10 are the control, and one is the exception above.
+    assert_eq!((completed, same_step), (33, 22));
+}
+
+/// The component balance drifts by at most Newton's residual tolerance per accepted step.
+///
+/// This is **not** #218's 1e-8 band, which every BHP exceeds: see the finding in
+/// `docs/COMPOSITIONAL_VALIDATION.md` → #218. It bounds the drift by its cause.
+#[test]
+fn comp_depletion_appearance_balance_drift_is_bounded_by_the_newton_tolerance() {
+    for (fluid, key, split, r) in ladder() {
+        let bound = 1e-8 * r.rows.len() as f64;
+        let worst = r.worst_closure();
+        assert!(
+            worst < bound,
+            "{} {key} /{split}: {worst:.2e} over {bound:.2e}",
+            fluid.key()
+        );
+    }
+}
+
 /// Write every run as `native.json` for `tools/compositional_phase_appearance/judge.py`.
 #[test]
-#[ignore = "writes the #218 run records; set PHASE_APPEARANCE_STUDY and PHASE_APPEARANCE_OUT"]
+#[ignore = "writes the #218 run records; set PHASE_APPEARANCE_OUT"]
 fn comp_phase_appearance_write_records() {
-    let path = std::env::var("PHASE_APPEARANCE_STUDY").expect("set PHASE_APPEARANCE_STUDY");
     let out = std::env::var("PHASE_APPEARANCE_OUT").expect("set PHASE_APPEARANCE_OUT");
-    let raw = std::fs::read_to_string(path).expect("read the study");
-    let study: Study = serde_json::from_str(&raw).expect("the study must parse");
-    assert_eq!(study.schema, "ressim-phase-appearance-study/1");
+    let study = Study::load();
     let mut runs = Vec::new();
     for fluid in Fluid::ALL {
         for variant in &study.variants {
@@ -218,10 +508,8 @@ fn comp_phase_appearance_write_records() {
                     fluid.key(),
                     variant.key,
                     r.rows.len(),
-                    r.appearance().map(|i| (
-                        r.rows[i].snapshot.time_days,
-                        r.rows[i].snapshot.pressure[0]
-                    )),
+                    r.appearance()
+                        .map(|i| (r.rows[i].snapshot.time_days, r.rows[i].snapshot.pressure[0])),
                     r.worst_closure(),
                     r.failure
                 );
@@ -237,5 +525,9 @@ fn comp_phase_appearance_write_records() {
             }
         }
     }
-    std::fs::write(out, serde_json::to_string(&json!({ "runs": runs })).unwrap()).unwrap();
+    std::fs::write(
+        out,
+        serde_json::to_string(&json!({ "runs": runs })).unwrap(),
+    )
+    .unwrap();
 }

@@ -5,6 +5,17 @@ Reads the committed study, saturation pressures and reference, and the run recor
 `records/native.json` and `records/worker.json`. Compares ResSim with the reference at the same
 timestep level only, because neither is converged (docs/COMPOSITIONAL_C12_FORENSICS.md).
 
+Each row answers four questions separately, because they have different oracles and one failing
+says nothing about the others:
+
+- `transition`: a second phase appears if and only if the BHP is below Oracle 1's saturation
+  pressure, at that pressure, as a state that reconstructs and is in equilibrium;
+- `time`: it appears inside the reference's bracketing step;
+- `trajectory`: pressure, saturation, composition and cumulatives match the reference;
+- `closure`: ResSim's own component balance.
+
+A level the reference aborted on leaves `time` and `trajectory` inconclusive, never passed.
+
 Usage:  python3 tools/compositional_phase_appearance/judge.py [--markdown FILE]
 """
 
@@ -35,6 +46,7 @@ BANDS = {
     "equilibrium": 1e-11,
 }
 TIME_TOLERANCE = 1e-7
+QUESTIONS = ("transition", "time", "trajectory", "closure")
 
 
 class Run:
@@ -108,30 +120,34 @@ def compare_level(run: Run, ref: dict, columns: list[str], variant: dict, p_init
     """Every banded error of one level, with the worst value of each."""
     ours = [Run.fields(r) for r in run.rows]
     theirs = reference_points(ref, columns)
-    out: dict = {"closure": run.closure(), "failures": [], "missing": []}
+    out: dict = {"closure": run.closure(), "failures": {q: [] for q in QUESTIONS},
+                 "missing": {q: [] for q in QUESTIONS}}
+    failures, missing = out["failures"], out["missing"]
     if not run.complete:
-        out["failures"].append(f"stopped at {run.reached:g} d: {run.failure}")
+        for q in QUESTIONS:
+            failures[q].append(f"stopped at {run.reached:g} d: {run.failure}")
     out["reference_complete"] = (ref["exit_code"] == 0
                                  and ref["steps_written"] == ref["steps_requested"])
     if not out["reference_complete"]:
-        out["missing"].append(
-            f"reference aborted after {ref['steps_written']}/{ref['steps_requested']} steps")
+        for q in ("time", "trajectory"):
+            missing[q].append(
+                f"reference aborted after {ref['steps_written']}/{ref['steps_requested']} steps")
 
     below = variant["bhp_bar"] < sat["saturation_bar"]
     event = appearance(ours, p_initial)
     ref_event = appearance(theirs, p_initial)
     out["event"], out["ref_event"] = event, ref_event
     if (event is not None) != below:
-        out["failures"].append("no second phase appeared" if below else "a second phase appeared")
-    if out["reference_complete"] and (ref_event is not None) != below:
-        out["missing"].append("the reference disagrees with its own saturation pressure")
+        failures["transition"].append(
+            "no second phase appeared" if below else "a second phase appeared")
+    if out["reference_complete"] and (event is None) != (ref_event is None):
+        failures["time"].append("only one of the two runs has a second phase")
     if event and below:
         error = abs(event["p"] - sat["saturation_bar"])
         out["appearance_error"] = error
-        out["bracket_holds"] = event["p"] <= sat["saturation_bar"] <= event["p_before"]
         allowed = max(BANDS["appearance_pressure_bar"], event["p_before"] - event["p"])
         if error > allowed:
-            out["failures"].append(f"appearance pressure {event['p']:.4f} bar")
+            failures["transition"].append(f"appearance pressure {event['p']:.4f} bar")
         out["crossing"] = crossing_time(ours, event, variant["bhp_bar"], sat["saturation_bar"])
         state = run.rows[event["index"]]
         z = ours[event["index"]]["z"]
@@ -140,12 +156,19 @@ def compare_level(run: Run, ref: dict, columns: list[str], variant: dict, p_init
         out["equilibrium"] = state["equilibrium_residual"]
         for name in ("reconstruction", "equilibrium"):
             if out[name] > BANDS[name]:
-                out["failures"].append(f"{name} {out[name]:.1e}")
-        if ref_event:
-            if not (ref_event["t_before"] + TIME_TOLERANCE < event["t"]
-                    <= ref_event["t"] + TIME_TOLERANCE):
-                out["failures"].append(f"appearance time {event['t']:g} d, reference "
-                                       f"({ref_event['t_before']:g}, {ref_event['t']:g}]")
+                failures["transition"].append(f"{name} {out[name]:.1e}")
+        if ref_event and not (ref_event["t_before"] + TIME_TOLERANCE < event["t"]
+                              <= ref_event["t"] + TIME_TOLERANCE):
+            miss = (f"appears at {event['t']:g} d, reference "
+                    f"({ref_event['t_before']:g}, {ref_event['t']:g}]")
+            # PTFlash calls a mixture unstable only when its trial sum exceeds 1 + 1e-5, so the
+            # reference can stay single-phase just below its own saturation pressure. A bracket
+            # that opens on such a state does not hold the event, and cannot referee it.
+            if ref_event["p_before"] < sat["saturation_bar"]:
+                missing["time"].append(f"{miss}, whose single-phase side is supersaturated "
+                                       f"({ref_event['p_before']:.5f} bar)")
+            else:
+                failures["time"].append(miss)
 
     worst = dict.fromkeys(("pressure_bar", "sg", "composition", "cumulative"), 0.0)
     worst_surface, compared = 0.0, 0
@@ -153,7 +176,7 @@ def compare_level(run: Run, ref: dict, columns: list[str], variant: dict, p_init
         mine = at_time(ours, q["t"])
         if mine is None:
             if run.complete:
-                out["missing"].append(f"no ResSim state at {q['t']:g} d")
+                missing["trajectory"].append(f"no ResSim state at {q['t']:g} d")
             continue
         compared += 1
         worst["pressure_bar"] = max(worst["pressure_bar"], abs(mine["p"] - q["p"]))
@@ -166,9 +189,12 @@ def compare_level(run: Run, ref: dict, columns: list[str], variant: dict, p_init
             worst_surface = max(worst_surface, abs(mine["surface"] - q["surface"]) / q["surface"])
     out.update(worst, compared=compared)
     out["surface_liquid"] = worst_surface if ours and ours[-1]["surface"] is not None else None
+    if not compared:
+        missing["trajectory"].append("nothing to compare")
     for name in (*worst, "closure", "surface_liquid"):
         if out[name] is not None and not out[name] <= BANDS[name]:
-            out["failures"].append(f"{name} {out[name]:.2e}")
+            failures["closure" if name == "closure" else "trajectory"].append(
+                f"{name} {out[name]:.2e}")
     out["ours"], out["theirs"] = ours, theirs
     return out
 
@@ -244,12 +270,13 @@ def judge(study: dict, saturation: dict, reference: dict, native: dict, worker: 
         for variant in study["variants"]:
             horizon = sum(b["steps"] * b["dt_days"] for b in variant["batches"])
             row = {"fluid": fluid, "variant": variant, "sat": sat, "levels": {},
-                   "failures": {}, "missing": [], "parity": None, "terminal": "not accepted",
-                   "wall_ms": None}
+                   "parity": None, "terminal": None}
+            findings = {q: {"failures": [], "missing": []} for q in QUESTIONS}
             for split in study["levels"]:
                 key = (fluid, variant["key"], split)
                 if key not in ours or key not in refs:
-                    row["missing"].append(f"no record at /{split}")
+                    for q in QUESTIONS:
+                        findings[q]["missing"].append(f"/{split}: no record")
                     continue
                 level = compare_level(Run(ours[key], horizon), refs[key], reference["columns"],
                                       variant, p_initial, sat)
@@ -257,21 +284,17 @@ def judge(study: dict, saturation: dict, reference: dict, native: dict, worker: 
                 level["steps"] = len(ours[key]["rows"])
                 level["retries"] = sum(r["attempts"] - 1 for r in ours[key]["rows"])
                 row["levels"][split] = level
-                row["missing"] += [f"/{split}: {m}" for m in level["missing"]]
+                for q in QUESTIONS:
+                    for kind in ("failures", "missing"):
+                        findings[q][kind] += [f"/{split}: {m}" for m in level[kind][q]]
                 if fluid == "pinned":
                     difference, row["terminal"] = worker_parity(ours[key], theirs.get(key))
                     if difference:
                         row["parity"] = row["parity"] or f"/{split}: {difference}"
-                        level["failures"].append(f"worker: {difference}")
-                    elif key in theirs:
-                        row["wall_ms"] = theirs[key]["wallMs"]
-                if level["failures"]:
-                    row["failures"][split] = level["failures"]
-            row["verdict"] = ("contradicted" if row["failures"] else
-                              "inconclusive" if row["missing"] else "supported")
-            only_closure = row["failures"] and all(
-                f.startswith("closure") for fs in row["failures"].values() for f in fs)
-            row["only_closure"] = bool(only_closure)
+            row["findings"] = findings
+            row["verdicts"] = {q: ("contradicted" if f["failures"] else
+                                   "inconclusive" if f["missing"] else "supported")
+                               for q, f in findings.items()}
             row["series"] = {name: {side: series(row["levels"], side, pick)
                                     for side in ("ours", "theirs")}
                              for name, pick in OBSERVABLES.items()}
@@ -318,20 +341,21 @@ def markdown(rows: list[dict]) -> str:
         "| Fluid | BHP (bar) | Oracle 1 `p_sat` (bar) | First two-phase step at /16: "
         "pressure before → at (bar) | At (d), ResSim / reference interval | "
         "Worst over all levels: p (bar) | Sg | z | component cumulative | surface liquid | "
-        "closure, /1 → /16 | Reached / requested (d), native | Worker | Verdict (proposed bands) |",
-        "|" + "---|" * 14]
+        "closure, /1 → /16 | Reached / requested (d), native | Worker | Transition | Time | "
+        "Trajectory | Closure |",
+        "|" + "---|" * 17]
     for r in rows:
         levels = r["levels"]
         finest = levels[max(levels)]
         event, ref = finest["event"], finest["ref_event"]
         worst = lambda k: max((x[k] for x in levels.values() if x[k] is not None),  # noqa: E731
                               default=None)
-        verdict = r["verdict"] + (" on closure only" if r["only_closure"] else "")
         lines.append(" | ".join([
             f"| {r['fluid']}", f"{r['variant']['bhp_bar']:g}", f"{r['sat']['saturation_bar']:.4f}",
             f"{event['p_before']:.4f} → {event['p']:.4f}" if event else "none",
             (f"{event['t']:.7g} / ({ref['t_before']:.7g}, {ref['t']:.7g}]" if event and ref
-             else "none / none" if not event and not ref else "disagree"),
+             else "none / none" if not event and finest["reference_complete"]
+             else f"{number(event and event['t'], '.7g')} / aborted"),
             number(worst("pressure_bar"), ".4f"), number(worst("sg"), ".1e"),
             number(worst("composition"), ".1e"), f"{worst('cumulative'):.3%}",
             "—" if worst("surface_liquid") is None else f"{worst('surface_liquid'):.3%}",
@@ -339,7 +363,7 @@ def markdown(rows: list[dict]) -> str:
             f"{finest['ours'][-1]['t']:g} / 20",
             ("fluid not accepted" if r["fluid"] != "pinned" else
              "completed, bit-identical" if r["parity"] is None else r["parity"]),
-            f"{verdict} |"]))
+            f"{' | '.join(r['verdicts'].values())} |"]))
 
     lines += ["", "| Fluid | BHP | Observable | /4, /8, /16 | Contraction | Richardson error | "
               "Reference /16 | Reference's contraction |", "|" + "---|" * 8]
@@ -385,12 +409,13 @@ def main() -> None:
     rows = judge(load(STUDY), load(SATURATION), load(REFERENCE), load(RECORDS / "native.json"),
                  load(RECORDS / "worker.json"))
     for r in rows:
-        print(f"{r['fluid']:7}{r['variant']['bhp_bar']:>6g} bar  {r['verdict']}"
-              f"{' (closure only)' if r['only_closure'] else ''}")
-        for split, failures in r["failures"].items():
-            print(f"    /{split}: {'; '.join(failures)}")
-        for missing in r["missing"]:
-            print(f"    missing: {missing}")
+        print(f"{r['fluid']:7}{r['variant']['bhp_bar']:>6g} bar  "
+              + ", ".join(f"{q} {v}" for q, v in r["verdicts"].items())
+              + (f"; worker: {r['parity'] or r['terminal']}" if r["terminal"] else ""))
+        for q, f in r["findings"].items():
+            for kind, items in f.items():
+                if items:
+                    print(f"    {q} {kind}: {'; '.join(items)}")
     if args.markdown:
         args.markdown.write_text(markdown(rows))
         print(f"wrote {args.markdown}")

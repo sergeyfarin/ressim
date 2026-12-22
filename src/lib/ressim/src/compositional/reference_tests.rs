@@ -584,7 +584,7 @@ mod deck {
 /// the rows are reversed and `S_L = 1 - S_g`. The table is Corey-squared — `krg = Sg^2`,
 /// `kro = (1-Sg)^2` — but it is transcribed as a table rather than recognised as a Corey curve,
 /// because what the deck supplies is a table and the reference interpolated it.
-fn deck_relperm_columns() -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+pub(super) fn deck_relperm_columns() -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let mut liquid_saturation = Vec::new();
     let mut kr_liquid = Vec::new();
     let mut kr_vapour = Vec::new();

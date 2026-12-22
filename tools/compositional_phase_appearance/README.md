@@ -1,0 +1,45 @@
+# Compositional phase-appearance audit (#218, slice C of #212)
+
+One closed cell of undersaturated liquid, one producer on BHP control, swept over producer BHPs
+that bracket the saturation pressure, at five timestep levels, against two OPM oracles. Results
+and verdicts:
+[`docs/COMPOSITIONAL_VALIDATION.md` → #218](../../docs/COMPOSITIONAL_VALIDATION.md#218--phase-appearance-across-a-producer-bhp-bracket-2026-12-22).
+
+The committed inputs and fixtures are in `opm/compositional/depletion/appearance/`:
+
+| File | What it holds |
+| --- | --- |
+| `study.json` | The frozen ladder: the worker payload, both fluids, the BHPs and the timestep levels. The engine tests, the worker runner, the decks and the judge all read this one file. |
+| `saturation_pressure.json` | Oracle 1, from `saturation.py`. |
+| `reference.json` | Oracle 2, from `reference.py`: one run per fluid × BHP × level, with the outcome of every Newton tolerance tried. |
+
+Every variant runs on two fluids. `deck` is the committed deck's. `pinned` is `pinned-ternary`,
+which OPM's `ThreeComponentFluidSystem` hard-codes and which is the only ternary the worker
+accepts. Their saturation pressures differ by 0.23 bar, so each is judged against its own.
+
+| File here | What it does |
+| --- | --- |
+| `ptflash_states.cpp`, `ptflash.py` | OPM's PTFlash as a state oracle: a saturation pressure by bisection, or a flash per state, for any three-component table. |
+| `saturation.py` | Writes or `--check`s Oracle 1. |
+| `reference.py` | Derives each deck from `depletion/bhp/DEPLETION.DATA`, runs `flowexp_comp`, and writes or `--check`s Oracle 2 (about 2.5 minutes). `--keep DIR` leaves the decks and logs. |
+| `run_worker.mjs` | Runs the `pinned` ladder through the production `sim.worker.ts` and the shipped wasm bundle. |
+| `judge.py` | Applies #218's proposed bands and the refinement and sensitivity rules, compares the worker with the native engine bit for bit, and writes the evidence tables. |
+| `check_judge.py` | Tampers with copies of the records and fails unless the judge changes exactly the verdicts it should. |
+
+From the repository root. The two oracle scripts need the pinned OPM build
+(`tools/opm_compositional/build-flowexp-comp.sh`); the rest does not.
+
+```bash
+python3 tools/compositional_phase_appearance/saturation.py --check
+python3 tools/compositional_phase_appearance/reference.py --check
+bash scripts/build-wasm.sh
+node tools/compositional_phase_appearance/run_worker.mjs
+PHASE_APPEARANCE_OUT=$PWD/tools/compositional_phase_appearance/records/native.json \
+  cargo test --manifest-path src/lib/ressim/Cargo.toml comp_phase_appearance_write_records -- --ignored
+python3 tools/compositional_phase_appearance/judge.py \
+  --markdown tools/compositional_phase_appearance/records/table.md
+python3 tools/compositional_phase_appearance/check_judge.py
+```
+
+`records/` is not committed. The gated regressions are the `comp_depletion_appearance_*` tests in
+`src/lib/ressim/src/compositional/phase_appearance_tests.rs`.

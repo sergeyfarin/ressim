@@ -6,6 +6,12 @@ substitutions, run by the pinned `flowexp_comp`, and reduced to one compact fixt
 component inventories, and so the cumulative production, come from OPM's own PTFlash at the
 reference's own `(p, z)`: ResSim's EOS never touches this file.
 
+Every run is tried at each Newton tolerance in `NEWTON_TOLERANCES`, tightest first, and the
+tightest that completes is kept. The simulator's default is not converged enough to referee a
+1e-4 composition band, and close to the saturation pressure it often aborts. Every attempt's
+outcome is recorded, so an abort stays visible to the judge. Loosening to 1e-6 does complete most
+of the aborted runs, but moves the pressure by up to 0.08 bar, so it cannot referee 0.02 bar.
+
 Usage:  python3 tools/compositional_phase_appearance/reference.py [--check] [--keep DIR]
 """
 
@@ -13,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -31,6 +38,8 @@ SURFACE = (1.0, 288.15)  # STCOND 15.0 1.0
 # The restart is single precision, so one short late step's production is mostly rounding. The
 # surface liquid is accumulated over chunks that each produce at least this share of the cell.
 SURFACE_CHUNK = 1e-3
+DEFAULT_NEWTON_TOLERANCE = "1e-7"
+NEWTON_TOLERANCES = ("1e-10", DEFAULT_NEWTON_TOLERANCE)
 COLUMNS = ["time_days", "pressure_bar", "sgas", "x0", "x1", "x2", "y0", "y1", "y2",
            "z0", "z1", "z2", "produced0_mol", "produced1_mol", "produced2_mol",
            "surface_liquid_m3", "fopt_sm3", "end_rate_mol_per_day"]
@@ -78,10 +87,35 @@ def report_times(variant: dict, split: int) -> list[tuple[float, bool]]:
 
 def run(study: dict, variant: dict, fluid: str, split: int, work: Path, oracle: PtFlash,
         binary: str) -> dict:
-    run_dir = work / f"{fluid}-{variant['key']}-{split}"
+    """The tightest completing run, with the outcome of every tolerance."""
+    tried = {t: attempt(study, variant, fluid, split, t, work, oracle, binary)
+             for t in NEWTON_TOLERANCES}
+    complete = [t for t, r in tried.items()
+                if r["exit_code"] == 0 and r["steps_written"] == r["steps_requested"]]
+    used = complete[0] if complete else NEWTON_TOLERANCES[0]
+    return {**tried[used], "newton_tolerance": used,
+            "attempts": {t: {"steps_written": r["steps_written"], "exit_code": r["exit_code"],
+                             **spread(tried[used], r)} for t, r in tried.items()}}
+
+
+def spread(kept: dict, other: dict) -> dict:
+    """How far another tolerance's trajectory is from the kept one, over their shared times."""
+    p, z = COLUMNS.index("pressure_bar"), COLUMNS.index("z0")
+    at = {row[0]: row for row in other["rows"]}
+    pairs = [(row, at[row[0]]) for row in kept["rows"] if row[0] in at]
+    dp = max(abs(a[p] - b[p]) for a, b in pairs)
+    dz = max(abs(a[k] - b[k]) for a, b in pairs for k in range(z, z + 3))
+    return {"max_dp_bar": float(f"{dp:.3g}"), "max_dz": float(f"{dz:.3g}")}
+
+
+def attempt(study: dict, variant: dict, fluid: str, split: int, tolerance: str, work: Path,
+            oracle: PtFlash, binary: str) -> dict:
+    run_dir = work / f"{fluid}-{variant['key']}-{split}-{tolerance}"
     run_dir.mkdir()
     (run_dir / "RUN.DATA").write_text(deck(study, variant, fluid, split))
-    done = subprocess.run([binary, "RUN.DATA"], cwd=run_dir, capture_output=True, text=True)
+    done = subprocess.run([binary, "RUN.DATA", f"--newton-tolerance={tolerance}"], cwd=run_dir,
+                          capture_output=True, text=True,
+                          env={**os.environ, "OMP_NUM_THREADS": "1"})
     (run_dir / "run.log").write_text(done.stdout + done.stderr)
     subprocess.run([ex.opm_tool("OPM_CONVERTECL"), "RUN.UNRST"], cwd=run_dir, check=True,
                    capture_output=True)
@@ -164,8 +198,6 @@ def main() -> None:
         ["bash", "-c", f"source {ROOT}/tools/opm_compositional/opm-env.sh && opm_runtime_loads "
                        "&& env -0 | grep -zE '^(FLOWEXP_COMP|OPM_)'"],
         check=True, capture_output=True, text=True).stdout
-    import os  # noqa: PLC0415 - only to pass opm-env.sh's paths to extract_reference
-
     os.environ.update(line.split("=", 1) for line in env.split("\0") if line)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -178,11 +210,10 @@ def main() -> None:
             runs = list(pool.map(lambda j: run(study, *j, work, oracle,
                                                os.environ["FLOWEXP_COMP"]), jobs))
     for r in runs:
-        done = r["steps_written"] == r["steps_requested"] and r["exit_code"] == 0
         first = next((row for row in r["rows"] if row[2] > 0), None)
         print(f"{r['fluid']:7}{r['variant']} /{r['split']:<3}"
-              f"{r['steps_written']}/{r['steps_requested']} steps "
-              f"{'completed' if done else 'ABORTED'}; first two-phase "
+              f"kept {r['newton_tolerance']}; steps of {r['steps_requested']} "
+              f"{ {t: a['steps_written'] for t, a in r['attempts'].items()} }; first two-phase "
               f"{first[:3] if first else None}; final {r['rows'][-1][:3]}")
     header = json.dumps({
         "schema": "ressim-phase-appearance-reference/1",
