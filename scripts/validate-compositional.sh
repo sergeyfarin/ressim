@@ -116,7 +116,7 @@ run_thermo() {
     run_filter comp_state_      18   # C7 accepted/trial state, checkpoints; #159 dependent roundoff; #263 removed the unused flash cache and its three tests
     run_filter comp_accumulation_ 12  # C8 cell inventory, residual and Jacobian
     run_filter comp_scaling_      7   # C8 row and primary-variable scaling
-    run_filter comp_flux_        15   # C9 component face flux
+    run_filter comp_flux_        17   # C9 component face flux; #263 viscosity failure names its cell
     run_filter comp_assembly_    10   # C9 global residual and Jacobian assembly; #263 one flash per cell
     run_filter comp_gravity_      9   # C9 gravity subtask
     run_filter comp_relperm_      8   # relative permeability models

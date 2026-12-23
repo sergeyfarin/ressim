@@ -1,5 +1,6 @@
 //! C9 face-flux contract tests (`comp_flux_*`).
 
+use super::accumulation::evaluate_cell;
 use super::flux::{FluxError, Gravity, UpstreamSide};
 use super::relperm::RelativePermeabilityModel;
 use super::state::CompositionalCellState;
@@ -637,4 +638,28 @@ fn comp_flux_uses_the_supplied_relative_permeability_model() {
         "the flux is identical under two different relative permeability models, so it is not \
          using the one it was given"
     );
+}
+
+/// A viscosity failure names the grid cell it happened in, not its side of the face.
+#[test]
+fn comp_flux_a_viscosity_failure_names_the_upstream_cell() {
+    let spec = pinned::ternary().unwrap();
+    let evaluate = |index: usize, p: f64| {
+        let cell = CompositionalCellState::new(p, vec![0.2, 0.5]).unwrap();
+        let mut evaluation = evaluate_cell(&spec, index, &cell).unwrap();
+        for phase in [&mut evaluation.flash.liquid, &mut evaluation.flash.vapour] {
+            if let Some(phase) = phase {
+                phase.molar_density = f64::NAN;
+            }
+        }
+        evaluation
+    };
+    for (p_i, p_j, upstream) in [(200.0, 150.0, 7), (150.0, 200.0, 12)] {
+        let (i, j) = (evaluate(7, p_i), evaluate(12, p_j));
+        let result = super::flux::face_flux(&spec, &relperm(), GEOM_T, Gravity::OFF, &i, &j);
+        assert!(
+            matches!(result, Err(FluxError::Transport { cell, .. }) if cell == upstream),
+            "expected cell {upstream}, got {result:?}"
+        );
+    }
 }

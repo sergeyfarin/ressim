@@ -93,6 +93,8 @@ impl core::fmt::Display for AccumulationError {
 /// flash, so a consumer cannot pair a flash with primaries it was not computed from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellEvaluation {
+    /// The cell's index, for an error raised by a face or well that reads this.
+    pub cell: usize,
     pub flash: FlashState,
     pub derivatives: FlashDerivatives,
     pub pressure_bar: f64,
@@ -116,6 +118,7 @@ pub fn evaluate_cell(
     )
     .map_err(AccumulationError::Derivative)?;
     Ok(CellEvaluation {
+        cell: cell_index,
         flash,
         derivatives,
         pressure_bar: cell.pressure_bar,

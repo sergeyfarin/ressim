@@ -82,7 +82,7 @@ use super::water::WaterModel;
 /// Why a face flux could not be produced.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FluxError {
-    /// A viscosity could not be evaluated.
+    /// A viscosity could not be evaluated in the upstream cell.
     Transport { cell: usize, source: TransportError },
     /// No AD instantiation exists for this component count.
     UnsupportedComponentCount { count: usize },
@@ -328,7 +328,7 @@ fn face_flux_sized<const N: usize, const M: usize>(
 
         let Some(phase) = upstream_phase::<N, M>(spec, up, offset, liquid).map_err(|source| {
             FluxError::Transport {
-                cell: if upstream_is_first { 0 } else { 1 },
+                cell: up.cell,
                 source,
             }
         })?
