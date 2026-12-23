@@ -399,7 +399,7 @@ pub fn assemble_with_well_bhp(
     // (`reduce_well_unknowns`), and two completions need not share a face. Only a rate control
     // can contribute that elimination, so BHP-controlled and shut-in wells add nothing, and
     // neither does a single-completion well: those cases keep the face graph's pattern exactly.
-    // Cells outside the grid are left to the well evaluation, which reports them by well.
+    // The configuration boundary (`compositional::api`) refuses a completion outside the grid.
     let completion_pairs = wells
         .iter()
         .filter(|well| well.control.is_rate())

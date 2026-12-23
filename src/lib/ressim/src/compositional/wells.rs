@@ -831,6 +831,8 @@ struct CellPhase<const M: usize> {
     composition: Vec<Ad<M>>,
 }
 
+/// Build one phase's mobility, molar density and composition in the connected cell, or `None` when
+/// the phase is absent there. Derivatives land in the cell's primaries.
 fn cell_phase<const N: usize, const M: usize>(
     spec: &FluidSpecification,
     relperm: &RelativePermeabilityModel,
@@ -838,32 +840,7 @@ fn cell_phase<const N: usize, const M: usize>(
     liquid: bool,
     water_saturation: Option<Ad<M>>,
 ) -> Result<Option<CellPhase<M>>, TransportError> {
-    phase_common::<N, M>(
-        spec,
-        relperm,
-        &cell.flash,
-        &cell.derivatives,
-        liquid,
-        false,
-        water_saturation,
-    )
-}
-
-/// Build one phase's mobility, molar density and composition as AD quantities.
-///
-/// `into_bhp_slot` chooses where the derivatives land: the cell's primaries for the connected
-/// cell's fluid, or the BHP slot for a stream evaluated at `p_conn`. Only the cell path is used
-/// now that an injector takes its mobility from the perforation cell, but the choice stays
-/// explicit rather than implied by the call site.
-fn phase_common<const N: usize, const M: usize>(
-    spec: &FluidSpecification,
-    relperm: &RelativePermeabilityModel,
-    state: &FlashState,
-    d: &FlashDerivatives,
-    liquid: bool,
-    into_bhp_slot: bool,
-    water_saturation: Option<Ad<M>>,
-) -> Result<Option<CellPhase<M>>, TransportError> {
+    let (state, d) = (&cell.flash, &cell.derivatives);
     let present = match (state.phase_state, liquid) {
         (PhaseState::TwoPhase, _) => true,
         (PhaseState::SingleLiquid, true) => true,
@@ -873,14 +850,6 @@ fn phase_common<const N: usize, const M: usize>(
     if !present {
         return Ok(None);
     }
-
-    let place = |row: &[f64]| -> [f64; M] {
-        if into_bhp_slot {
-            seed_bhp::<N, M>(row)
-        } else {
-            seed_cell::<N, M>(row)
-        }
-    };
 
     let props = if liquid {
         state.liquid.as_ref().expect("liquid")
@@ -893,11 +862,11 @@ fn phase_common<const N: usize, const M: usize>(
         (&d.dvapour_molar_density, &d.dy)
     };
 
-    let molar_density = Ad::<M>::seeded(props.molar_density, place(dc));
+    let molar_density = Ad::<M>::seeded(props.molar_density, seed_cell::<N, M>(dc));
     let composition: Vec<Ad<M>> = (0..N)
         .map(|c| {
             let value = if liquid { state.x[c] } else { state.y[c] };
-            Ad::<M>::seeded(value, place(&dcomp[c]))
+            Ad::<M>::seeded(value, seed_cell::<N, M>(&dcomp[c]))
         })
         .collect();
 
@@ -908,13 +877,13 @@ fn phase_common<const N: usize, const M: usize>(
         PhaseState::TwoPhase => {
             let cl = Ad::<M>::seeded(
                 state.liquid.as_ref().expect("liquid").molar_density,
-                place(&d.dliquid_molar_density),
+                seed_cell::<N, M>(&d.dliquid_molar_density),
             );
             let cv = Ad::<M>::seeded(
                 state.vapour.as_ref().expect("vapour").molar_density,
-                place(&d.dvapour_molar_density),
+                seed_cell::<N, M>(&d.dvapour_molar_density),
             );
-            let beta = Ad::<M>::seeded(state.beta, place(&d.dbeta));
+            let beta = Ad::<M>::seeded(state.beta, seed_cell::<N, M>(&d.dbeta));
             let one = Ad::<M>::constant(1.0);
             let v_mix = (one - beta) / cl + beta / cv;
             let s_v = (beta / cv) / v_mix;
