@@ -278,7 +278,7 @@ export function describeCompositionalStop(stop: CompositionalRunStop): string {
     case 'Flash':
       return `The fluid description could not be resolved ${at}. The run reached conditions outside the range this fluid has been validated over.`;
     case 'Admissibility':
-      return `A cell reached a state that is not physical ${at} — a negative pressure or component amount. Try a smaller timestep.`;
+      return `A cell or well reached a state the model does not allow ${at}, for example a negative pressure or flow in the wrong direction. Try a smaller timestep.`;
     case 'Nonlinear':
       return `The solver could not converge ${at}. Try a smaller timestep.`;
     case 'Linear':

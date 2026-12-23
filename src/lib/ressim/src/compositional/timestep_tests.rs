@@ -399,24 +399,35 @@ fn comp_rollback_failures_are_classified() {
     }
 }
 
-/// Faces and wells read the accumulation pass's flash (#263), so neither can fail in one. The same
-/// viscosity failure gets the same kind from both.
+/// The kind picks the explanation the app shows, so a fluid-property failure must not come out as
+/// an unphysical state, whether a face or a well hit it.
 #[test]
-fn comp_rollback_a_face_viscosity_failure_is_not_a_flash_failure() {
-    let source = || TransportError::NonPhysicalViscosity { value: -1.0 };
-    let face = NewtonError::Assembly(AssemblyError::Flux {
+fn comp_rollback_fluid_property_failures_share_one_kind() {
+    let viscosity = || TransportError::NonPhysicalViscosity { value: -1.0 };
+    let well = |source| {
+        classify(&NewtonError::Assembly(AssemblyError::Well {
+            well: "P1".to_string(),
+            source,
+        }))
+        .0
+    };
+    let face = classify(&NewtonError::Assembly(AssemblyError::Flux {
         face: 0,
         source: FluxError::Transport {
             cell: 7,
-            source: source(),
+            source: viscosity(),
         },
-    });
-    let well = NewtonError::Assembly(AssemblyError::Well {
+    }));
+    assert_eq!(face.0, FailureKind::Flash);
+    assert_eq!(well(WellError::Transport(viscosity())), FailureKind::Flash);
+    // A well-control failure is not one.
+    let crossflow = WellError::Crossflow {
         well: "P1".to_string(),
-        source: WellError::Transport(source()),
-    });
-    assert_eq!(classify(&face).0, FailureKind::Admissibility);
-    assert_eq!(classify(&well).0, FailureKind::Admissibility);
+        completion: 0,
+        cell: 7,
+        potential_bar: -1.0,
+    };
+    assert_eq!(well(crossflow), FailureKind::Admissibility);
 }
 
 /// A budget exhaustion is reported as such, distinct from whatever the last attempt failed on —

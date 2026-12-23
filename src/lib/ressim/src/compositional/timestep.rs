@@ -29,12 +29,15 @@ use crate::fluid::specification::FluidSpecification;
 
 use super::accumulation::{AccumulationError, cell_inventory_from_flash, flash_cell};
 use super::assembly::AssemblyError;
+use super::flux::FluxError;
 use super::layout::CompositionalLayout;
 use super::newton::{NewtonError, NewtonOptions, NewtonProblem, NewtonReport, solve_newton};
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalState, RockView};
 use super::water::WaterProperties;
-use super::wells::{WellSurfaceRates, WellSurfaceVolumes, surface_rates_from_components};
+use super::wells::{
+    WellError, WellSurfaceRates, WellSurfaceVolumes, surface_rates_from_components,
+};
 
 /// What kind of failure a rejected attempt hit.
 ///
@@ -44,7 +47,8 @@ use super::wells::{WellSurfaceRates, WellSurfaceVolumes, surface_rates_from_comp
 /// information a caller needs to decide.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailureKind {
-    /// A cell's flash could not resolve, or could not be differentiated.
+    /// Fluid properties could not be evaluated: a flash that did not resolve or could not be
+    /// differentiated, or a viscosity, in a cell, on a face or in a well stream.
     Flash,
     /// The linear system was singular.
     Linear,
@@ -115,6 +119,18 @@ pub(super) fn classify(error: &NewtonError) -> (FailureKind, String) {
     let kind = match error {
         NewtonError::Assembly(AssemblyError::Accumulation {
             source: AccumulationError::Flash(_) | AccumulationError::Derivative(_),
+            ..
+        })
+        | NewtonError::Assembly(AssemblyError::Flux {
+            source: FluxError::Transport { .. },
+            ..
+        })
+        | NewtonError::Assembly(AssemblyError::Well {
+            source:
+                WellError::Transport(_)
+                | WellError::StreamDerivative(_)
+                | WellError::InjectionFlash(_)
+                | WellError::SurfaceFlash(_),
             ..
         }) => FailureKind::Flash,
         NewtonError::Assembly(_) => FailureKind::Admissibility,

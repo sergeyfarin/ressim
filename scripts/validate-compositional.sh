@@ -122,7 +122,7 @@ run_thermo() {
     run_filter comp_gravity_      9   # C9 gravity subtask
     run_filter comp_relperm_      8   # relative permeability models
     run_filter comp_newton_      39   # C10 Newton solve and update policy; #170 numerically zero direction on a zero coordinate; #172 step-bound site; #163/#175 rate-well BHP update; #179/#200 step-bound rounding; #174 dependent re-anchoring
-    run_filter comp_rollback_    12   # C10 timestep lifecycle, retry and commit; #263 accepted flashes, face failure kind
+    run_filter comp_rollback_    12   # C10 timestep lifecycle, retry and commit; #263 accepted flashes, fluid-property failure kind
     run_filter comp_linear_      11   # C10 block-sparse Jacobian, sparse LU and CPR (#49)
     run_filter comp_well_        48   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern; #208 zero and small rate targets, multi-completion start
     run_filter comp_reference_   11   # C12 on 1D_COMP and #47's 2-D quarter five spot, against OPM
