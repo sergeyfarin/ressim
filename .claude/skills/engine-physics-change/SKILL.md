@@ -21,7 +21,7 @@ Consistent metric-oilfield units everywhere (`docs/UNIT_SYSTEM.md`, `docs/UNIT_R
 | Viscosity | cP |
 | Compressibility | 1/bar |
 
-Transmissibility: `T = 8.5269888e-3 × k[mD] × A[m²] × λ[1/cP] / L[m]` in m³/day/bar — the constant is `DARCY_METRIC_FACTOR` in `step.rs`. Derivation: `docs/TRANSMISSIBILITY_FACTOR.md`. Any `0.001127`-style field-unit constant you see referenced in old text is stale — do not reintroduce it.
+Transmissibility: `T = 8.5269888e-3 × k[mD] × A[m²] × λ[1/cP] / L[m]` in m³/day/bar — the constant is `DARCY_METRIC_FACTOR`, repeated in each module that needs it. Where, and the derivation: `docs/TRANSMISSIBILITY_FACTOR.md`. Any `0.001127`-style field-unit constant you see referenced in old text is stale — do not reintroduce it.
 
 ## Module map
 

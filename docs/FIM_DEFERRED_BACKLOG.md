@@ -22,8 +22,8 @@ inject solver parameters or sensitivities.
 
 ## Later FIM Work
 
-Execution ownership is #35 for remaining bubble-point boundary partials, #22 for harness/seam
-follow-ups, and #23 for parked research. Use ROADMAP.md for priority; historical fragmentation
+Execution ownership is #23 for parked research. The bubble-point boundary partials (#35) and the
+harness/seam follow-ups (#22) closed in 2026-10. Use ROADMAP.md for priority; historical fragmentation
 plans do not reopen delivered fixes.
 
 - Nonlinear stabilization and acceptance policy aligned against OPM Flow traces.

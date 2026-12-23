@@ -5,7 +5,8 @@ This document tracks active architectural decisions that are still relevant. His
 ## Current Architecture Snapshot
 
 - `src/lib/catalog/scenarios.ts` is the primary scenario registry.
-- There are 19 scenario definitions under `src/lib/catalog/scenarios/`, all offered in the picker.
+- There are 21 scenario definitions under `src/lib/catalog/scenarios/`. The picker offers 19;
+  `comp_spe5_wag` and `comp_spe3_gas_cycling` are withheld (`WITHHELD_SCENARIOS`).
   `comp_co2_1d` runs on the compositional engine; its results carry a `CompositionalRunRecord`
   and the chart stack sources them through `charts/compositionalCurves.ts`, never through the
   black-oil `DerivedRunSeries`. Its per-cell state reaches the 3D view and spatial profile as a
@@ -37,9 +38,9 @@ here as the rationale. The outcome was:
 
 - One typed helper that resolves the active runtime or comparison payload for charts, 3D view, and analytical helpers.
 
-Why:
+Why it was needed:
 
-- `App.svelte` still owns too much branching and too many parallel derived values.
+- `App.svelte` owned too much branching and too many parallel derived values.
 - Runtime charts, comparison charts, and spatial output should not each infer active result state independently.
 
 ### 3. Finish the benchmark-to-scenario consolidation

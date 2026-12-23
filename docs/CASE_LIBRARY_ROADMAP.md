@@ -5,10 +5,10 @@ Date: 2026-07-02; Tier 5 + enabler-gap sections added 2026-07-07; **Tier 7 gap a
 ## Execution ownership (reconciled 2026-10-05)
 
 The tier tables are a sourcing/admission inventory. They include delivered cases and unadmitted
-ideas; an idea is not an instruction to add physics. Current order is in ROADMAP.md, with
-two-phase conservation investigation (#63) before expansion; #58's probe contracts are repaired. Analytical admission is #19, field/well enablers #16,
-schedule/physics admission #17, dataset/band work #18, and compositional integration/expansion
-#29/#52. The comparison roadmap maps G1–G8 to their owning issues. Open a case-specific issue when
+ideas; an idea is not an instruction to add physics. Current order is in ROADMAP.md. The
+two-phase conservation repair (#63) and #58's probe contracts are done. Analytical admission is #19, field/well enablers #16,
+schedule/physics admission #17, dataset/band work #18, and compositional expansion
+#52 (its product integration, #29, is done). The comparison roadmap maps G1–G8 to their owning issues. Open a case-specific issue when
 a proposal gains a consuming case, valid reference and measurable acceptance criteria.
 
 ## Selection criteria
@@ -16,13 +16,13 @@ a proposal gains a consuming case, valid reference and measurable acceptance cri
 A good ResSim case has, in priority order:
 
 1. **An independent reference** — analytical solution, published benchmark results, or an OPM Flow run (see `.claude/skills/opm-reference-pipeline/`). No reference → teaching-only, label it honestly.
-2. **Physics inside the engine's envelope** — 3D Cartesian grid, two-phase O/W (validated), three-phase O/W/G (validated — `docs/THREE_PHASE_VALIDATION.md`), black-oil PVT, Peaceman wells, gravity, Brooks-Corey capillary. **Outside this live black-oil case envelope:** radial grids/LGR, aquifer boundaries, scenario-declared schedule workflows (#17), thermal, polymer/chemical EOR, dual porosity and horizontal wells. A separate compositional engine is native-validated; its browser scenario awaits #29, with broader SPE capabilities tracked by #45–#52.
+2. **Physics inside the engine's envelope** — 3D Cartesian grid, two-phase O/W (validated), three-phase O/W/G (validated — `docs/THREE_PHASE_VALIDATION.md`), black-oil PVT, Peaceman wells, gravity, Brooks-Corey capillary. **Outside this live black-oil case envelope:** radial grids/LGR, aquifer boundaries, scenario-declared schedule workflows (#17), thermal, polymer/chemical EOR, dual porosity and horizontal wells. A separate compositional engine is native-validated; its browser scenario `comp_co2_1d` has shipped (#29), and running SPE5 and SPE3 on it is #52.
 3. **Browser-scale grid** — comfortably ≤ ~30k cells for interactive IMPES runs.
 4. **One clear teaching point** per sensitivity dimension.
 
 ## Tier 1 — Analytical-backed, near-term (cheapest, highest correctness value)
 
-None of these had shipped as of the 2026-07-24 audit; each now carries its Tier 7 ID, which is what `TODO.md` and `ROADMAP.md` reference.
+None of these had shipped as of the 2026-07-24 audit; each now carries its Tier 7 ID. Execution is tracked in GitHub issues.
 
 | Case | ID | Reference | Engine gap | Notes |
 |---|---|---|---|---|
@@ -130,7 +130,7 @@ provisional and must be re-measured on the shipped case before it is quoted anyw
 - **p/z needs no new PVT work.** B_g = (p_sc/T_sc)(zT/p), so p/z is proportional to 1/B_g and can be
   read straight off the scenario's own `pvtTable` — the analytical curve and the simulation then
   share one gas law by construction instead of agreeing by luck.
-- **The chart axis already exists.** `cumGas` is a shipped `RateChartXAxisMode`, so a p/z-versus-
+- **The chart axis already exists.** `cumGas` is a shipped `ChartXAxisMode`, so a p/z-versus-
   cumulative-production plot needs no axis work. What it does need is the full new-analytical-method
   path (union member, output contract, adapters, overlay builder, `AnalyticalMethodDescriptor`,
   chart layout) — the E10/`dep_welltest` pattern, and per the `add-scenario` skill its own commit.
@@ -159,10 +159,10 @@ Source: SPE papers (OnePetro), decks in OPM's `opm-tests`/`opm-data` GitHub repo
 
 | Case | Fit | Why / why not |
 |---|---|---|
-| SPE1 (Odeh 1981, black-oil gas injection, 300 cells) | in progress | Scenario exists; remaining: tabular SCAL, surface-rate control, quantitative acceptance criteria |
+| SPE1 (Odeh 1981, black-oil gas injection, 300 cells) | **shipped** | `spe1_gas_injection`, with tabular SCAL, surface-rate control and quantitative acceptance criteria (`docs/BLACK_OIL_VALIDATION.md` §1) |
 | SPE2 (Weinstein 1986, coning) | poor | Radial grid — not supported |
-| SPE3 (Kenyon 1987, gas cycling) | poor | Compositional — not supported |
-| SPE9 (Killough 1995, 9000 cells, heterogeneous black-oil, 25 wells) | medium | Grid size OK; needs well schedules (dev gap); good stress test once SPE1 closes |
+| SPE3 (Kenyon 1987, gas cycling) | in progress | Runs on the compositional engine; authored as `comp_spe3_gas_cycling` and withheld until its reference lands (#52, `docs/SPE3_VALIDATION.md`) |
+| SPE9 (Killough 1995, 9000 cells, heterogeneous black-oil, 25 wells) | medium | Grid size OK; needs well schedules (dev gap); good stress test |
 | SPE10 Model 1 (Christie & Blunt 2001, 2D 2000 cells, gas-oil) | good | Small, two-phase, published fine-grid reference; upscaling teaching content |
 | SPE10 Model 2 (1.1M cells) | poor as-is | Use published single-layer subsets (e.g. layer 36/59) as heterogeneity stress cases instead |
 
@@ -254,7 +254,7 @@ The original framing (5–7 pseudo-component EOS matched to a full compositional
 
 ## Tier 6 — Pre-run exhibits (OPM-only or published-data-only, no live sim) (2026-07-07)
 
-**Product concept.** A scenario class that ships entirely precomputed: variants map to bundled artifact keys, charts replay artifact curves, the parameter panel is read-only (documents the deck), and the 3D view is off (or later fed by optional precomputed field snapshots). No live tweaking — and that's acceptable for cases whose teaching point is comparison between pre-defined runs. This removes the engine envelope as a constraint: anything OPM Flow can run offline — or anything with published result datasets — becomes eligible. The `opm-flow-precomputed` artifact plumbing (`src/lib/catalog/opmFlowArtifacts.ts`, `opmFlowReferenceArtifactKeys`, sourceType badges) already exists; the missing piece is a `runPolicy: 'prerun-artifacts'` that skips the worker (gap E7). Prerequisite for all OPM-generated entries: the summary parser stub (TODO.md).
+**Product concept.** A scenario class that ships entirely precomputed: variants map to bundled artifact keys, charts replay artifact curves, the parameter panel is read-only (documents the deck), and the 3D view is off (or later fed by optional precomputed field snapshots). No live tweaking — and that's acceptable for cases whose teaching point is comparison between pre-defined runs. This removes the engine envelope as a constraint: anything OPM Flow can run offline — or anything with published result datasets — becomes eligible. The `opm-flow-precomputed` artifact plumbing (`src/lib/catalog/opmFlowArtifacts.ts`, `opmFlowReferenceArtifactKeys`, sourceType badges) already exists; the missing piece is a `runPolicy: 'prerun-artifacts'` that skips the worker (gap E7). Prerequisite for all OPM-generated entries: the summary parser (done; see the status below).
 
 **Status (updated 2026-07-28): E7 plumbing remains available and the OPM summary parser is done.**
 `capabilities.runMode: 'prerun-artifacts'` remains validated, but its plumbing-only
@@ -280,7 +280,7 @@ Suggested order: 6.5 first (zero simulation work, highest wow), then 6.1, then t
 
 ## Tier 7 — Gap audit of the shipped library (2026-07-24)
 
-Tiers 1–6 were written as *sourcing* lists. This tier is the complement: an audit of what the **14 shipped scenarios** and the **four shipped analytical modules** (`fractionalFlow`, `materialBalance`, `depletionAnalytical`, `sweepEfficiency`) do *not* cover. Items carry stable IDs `T7.n`; `TODO.md` and `ROADMAP.md` reference these IDs rather than restating them.
+Tiers 1–6 were written as *sourcing* lists. This tier is the complement: an audit of what the **14 shipped scenarios** and the **four shipped analytical modules** (`fractionalFlow`, `materialBalance`, `depletionAnalytical`, `sweepEfficiency`) do *not* cover. Items carry stable IDs `T7.n`, so issues can cite them rather than restate them. The counts are those of the audit date.
 
 Two structural findings frame the whole tier:
 
@@ -438,7 +438,7 @@ for drho = 0 / 100 / 200 / 400. The k_z x gravity 2x2 shows the gravity penalty 
 pair is bypassed for a reason that is not gravity. The producer-completion 2x2 reverses the sign:
 producing from the top of the section with gravity on recovers 0.742, above every gravity-free run.
 
-**Engine limitation this exposed (tracked in GitHub issue #10, not worked around silently).** Well
+**Engine limitation this exposed (GitHub issue #10, since fixed — see below).** Well
 completions shared one BHP with no wellbore hydrostatic correction, so a fully perforated well under
 gravity biased its allocation towards the top of the section by ~rho.g.H — negligible against a
 300 bar drawdown, dominant at the 1-2 bar drawdowns of the gravity-dominated regime. Every well in
@@ -515,7 +515,7 @@ Load-bearing measurement (2026-07-24, this tree, 96 cells, 500 days, replay `pnp
 
 Both claims are guarded by tests: monotonic front spreading with P_e, earlier first water (imbibition ahead of the viscous front), and capillary smearing surviving grid refinement where numerical smearing does not.
 
-**Still open in T7.4:** the gravity-capillary *transition zone* — the hydrostatic P_c = drho.g.h profile and Leverett J-function scaling. That is a saturation-versus-depth comparison and the chart stack is time-series only (`SwProfileChart.svelte` is dormant and unwired). Needs a profile-chart primitive, related to but separate from E8.
+**Still open in T7.4:** the gravity-capillary *transition zone* — the hydrostatic P_c = drho.g.h profile and Leverett J-function scaling. That is a saturation-versus-depth comparison and the run-results charts are time-series only. `src/lib/visualization/SpatialProfileChart.svelte` has since added a simulated-property profile beside the 3D view, but no scenario overlays an analytical transition zone on it.
 
 **T7.1 — SHIPPED COMPLETE (E10 closed).** Delivered in two stages.
 
@@ -558,7 +558,7 @@ Diagnosis: with a single injector-producer pair on a Cartesian grid, moving the 
 
 ### Suggested order
 
-T7.4 and T7.1 are done (days of work, zero engine risk, and T7.4 closes the shipped-but-unused capillary gap), then T7.1 (the missing classical pillar), then E8/T7.19 — because §7.C and §7.D cannot be told properly without it. T7.3 (aquifer) is the one large physics item worth committing to, since it unlocks T7.2's water-drive variant, T7.17 and live PUNQ-S3.
+T7.4 and T7.1 are done. E8/T7.19 is next — because §7.C and §7.D cannot be told properly without it. T7.3 (aquifer) is the one large physics item worth committing to, since it unlocks T7.2's water-drive variant, T7.17 and live PUNQ-S3.
 
 ## Enabler gaps surfaced by Tiers 5–7 (backlog)
 
@@ -577,14 +577,14 @@ T7.4 and T7.1 are done (days of work, zero engine risk, and T7.4 closes the ship
 | E11 | **Multi-well patterns** — more than one injector/producer per run driven from scenario params. The worker already honors a `payload.wells` array; no scenario populates it | T7.11 done properly (Yanosik-McCracken five-spot pair), SPE9, pattern-density studies (T7.15) | moderate |
 
 E1's sweep path is wired but the **single-run** path is not (`parameterStore.fieldPermX/Y/Z` default
-`[]`, `applyResolvedParams` does not map them). Delivery is tracked in
+`[]`, and scenario params do not map to them). Delivery is tracked in
 [#16](https://github.com/sergeyfarin/ressim/issues/16) and should close with the first consuming
 scenario (T7.9 / T7.6 / Egg).
 
 The OPM summary parser (`tools/opm_flow/.../artifacts.py`) is **done** and all committed artifacts
-are `status: "parsed"`. Remaining deck/provenance work for `dep_pvt` and `gas_injection` is tracked
-in [#20](https://github.com/sergeyfarin/ressim/issues/20); `gas_drive` already has a parsed artifact
-and graded acceptance test.
+are `status: "parsed"`. The deck/provenance work for `dep_pvt` and `gas_injection` closed
+with [#20](https://github.com/sergeyfarin/ressim/issues/20), and `gas_drive` has a parsed artifact
+and a graded acceptance test.
 
 ## Where to search for more
 

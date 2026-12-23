@@ -109,7 +109,7 @@ pub enum ConfigError {
         value: f64,
         reason: String,
     },
-    /// A geometry this build does not support. 1D only for now, and said so rather than flattened.
+    /// A geometry this build does not support, said so rather than flattened.
     UnsupportedGeometry { reason: String },
     /// A well control this build does not support.
     UnsupportedControl { well: String, control: String },

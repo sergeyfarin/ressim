@@ -27,8 +27,8 @@ Some behavior is not scenario-specific and remains shared:
   method in its capabilities; chart consumers ask the registry what that method produces.
 - `chartLayouts.ts`, `panelDefs.ts`, and chart-panel builders provide reusable presentation
   primitives. A scenario selects a preset and owns any case-specific patch.
-- the warning policy contains parameter-validity and runtime rules that apply equally to Custom
-  Mode and predefined cases. A warning relevant only to one scenario belongs in its definition.
+- the warning policy contains parameter-validity and runtime rules that apply equally to edited
+  and predefined cases. A warning relevant only to one scenario belongs in its definition.
 - catalog assembly registers scenario definitions without adding case content. Sensitivity
   dimensions and variants are complete in the owning scenario module; shared run code only
   interprets declarative properties such as `variesSolver`.
@@ -71,7 +71,7 @@ because a reserves estimate is a tank answer, not a flow regime.
 Removed 2026-07-31: an **Other** group holding only the FIM-vs-IMPES comparison. That case was a
 variation of two parameters on an existing scenario rather than a distinct question, and as a
 standalone case it declared no analytical method, so it could show that the formulations differ but
-never which was closer to truth. It is now `wf_bl1d`'s `solver_formulation` dimension, judged
+never which was closer to truth. It is now `wf_numerics`'s `solver_formulation` dimension, judged
 against the Buckley-Leverett reference. Reinstate a holding group only for a case that genuinely
 has no family, not for one that has no reference.
 

@@ -786,8 +786,8 @@ const WITHHELD_SCENARIOS: Scenario[] = [
     // #52: the payloads are authored and tested. SPE5 runs to its published shut-in at a
     // sub-monthly interval against a matched JutulDarcy reference (#154), with acceptance bands and
     // a scorecard row (#183), but no published curves, browser budget (#155) or native/WASM parity
-    // (#156) yet. SPE3's fixed-recycle replay completes its 15 years (#157, #164), but it still
-    // needs #96, #97 and a 3-D reference. Shipping either now would offer a benchmark whose
+    // (#156) yet. SPE3 completes its 15 years with the published separator switch and produced-gas
+    // recycle (#157, #96, #97), but it still needs a 3-D reference, #155 and #156. Shipping either now would offer a benchmark whose
     // comparison does not exist yet.
     comp_spe5_wag,
     comp_spe3_gas_cycling,

@@ -7,7 +7,7 @@ GitHub Issues owns delivery. Admit a named case and oracle before implementing a
 FIM is shipped, solver identity is present in `RunSpec`, and `wf_numerics` already offers
 IMPES/FIM variants. The July Wave-4 OPM panel-filter defect is fixed and contract-tested
 (see the review's current disposition); it is not a prerequisite to restart. The compositional
-engine is native-validated, while its public scenario still awaits #29 chart integration.
+engine is native-validated, and its public scenario `comp_co2_1d` shipped with #29.
 
 | Enabler | Current execution owner |
 |---|---|
@@ -17,7 +17,7 @@ engine is native-validated, while its public scenario still awaits #29 chart int
 | G4 — fan/band rendering | [#18](https://github.com/sergeyfarin/ressim/issues/18) |
 | G5 — seeded sampled run sets | [#67](https://github.com/sergeyfarin/ressim/issues/67) |
 | G6 — baseline-relative curves | [#68](https://github.com/sergeyfarin/ressim/issues/68) |
-| G7 — well schedules | [#17](https://github.com/sergeyfarin/ressim/issues/17), with compositional #50 |
+| G7 — well schedules | [#17](https://github.com/sergeyfarin/ressim/issues/17); compositional schedules are delivered (#50) |
 | G8 — observation pressure histories | [#69](https://github.com/sergeyfarin/ressim/issues/69) |
 
 Per-cell/per-layer porosity is still an admission question for H9: check current exposure and
@@ -134,11 +134,12 @@ settings, fanned. Zero new data sourcing, directly previews the SPE11 message.
   digitized curves; per-cell perm fields (SPE10/Egg) and lab datasets need a documented
   bundling/attribution convention (+ the review-finding-6 store wiring for field perms).
 - **Historical Wave-4 prerequisite cleared:** the panel filter retains published/artifact
-  sources. Remaining browser/visual verification belongs to #24, and current chart defects to #15.
+  sources. Remaining browser/visual verification belongs to #24; the chart defects in #15 are
+  closed.
 
 ## 4. Suggested order
 
-1. Follow the validation/chart priorities in [ROADMAP.md](../ROADMAP.md), including #63.
+1. Follow the validation/chart priorities in [ROADMAP.md](../ROADMAP.md).
    #58 now gates constant-rate Dietz productivity; it does not validate a fixed-BHP exponential
    history or admit a new Dietz exhibit without its own matched assumptions.
 2. Reuse existing paired solver variants, then add comparable work metrics (#70) with an
