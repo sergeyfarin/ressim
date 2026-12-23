@@ -161,14 +161,15 @@ See [deployment and cutover](docs/DEPLOYMENT.md) for commands and archive format
 
 Run these locally after any change that can move an answer. The cross-solver gate needs OPM
 Flow, which CI does not have. `--grid-refine` and `records` need no Flow; PR CI runs `records`
-inside `benchmarks.sh check --tier fast`. `spe5` is a ~20 min release replay, run only on request:
+inside `benchmarks.sh check --tier fast`. `spe5` is a ~3 min release replay, run on
+request and by the nightly run:
 
 ```bash
 bash scripts/validate-cross-solver.sh     # FIM and IMPES vs OPM Flow on the small-direct decks
 bash scripts/validate-cross-solver.sh --grid-refine   # Richardson grid self-convergence, no Flow
 bash scripts/validate-compositional.sh records     # compositional records vs fixtures + scorecard
 bash scripts/validate-compositional.sh reference   # also re-derive the fixtures locally
-bash scripts/validate-compositional.sh spe5        # SPE5 Case 1 vs JutulDarcy: bands + scorecard row, ~20 min
+bash scripts/validate-compositional.sh spe5        # SPE5 Case 1 vs JutulDarcy: bands + scorecard row, ~3 min
 ```
 
 Full `cargo test` is not used as a gate, because FIM diagnostic tests can dominate its runtime

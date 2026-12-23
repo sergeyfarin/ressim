@@ -296,6 +296,8 @@ pub(crate) fn flash_for_cell(
     k_seed: Option<&[f64]>,
 ) -> Result<FlashState, FlashError> {
     #[cfg(test)]
+    CELL_FLASHES.set(CELL_FLASHES.get() + 1);
+    #[cfg(test)]
     if seed_recovery_enabled() {
         let hint = carried_k(cell);
         let used_hint = hint.is_some();
@@ -1422,6 +1424,32 @@ pub(crate) fn seeded_two_phase_for_test(
     }
 }
 
+/// Test-only: how many flashes ran, split by what asked for them.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FlashCounts {
+    /// Flashes of a grid cell, through [`flash_for_cell`].
+    pub cell: usize,
+    /// Every other flash: an injected or surface stream.
+    pub stream: usize,
+}
+
+#[cfg(test)]
+thread_local! {
+    static CELL_FLASHES: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+    static ALL_FLASHES: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
+/// Test-only: run `f` and count the flashes it makes on this thread (#263).
+#[cfg(test)]
+pub(crate) fn count_flashes_for_test<T>(f: impl FnOnce() -> T) -> (T, FlashCounts) {
+    let start = (CELL_FLASHES.get(), ALL_FLASHES.get());
+    let out = f();
+    let cell = CELL_FLASHES.get() - start.0;
+    let stream = ALL_FLASHES.get() - start.1 - cell;
+    (out, FlashCounts { cell, stream })
+}
+
 /// Flash at `(p, T, z)`.
 ///
 /// `k_seed` warm-starts both the stability test and the substitution loop. It is a hint: the
@@ -1433,6 +1461,8 @@ pub fn flash(
     z: &[f64],
     k_seed: Option<&[f64]>,
 ) -> Result<FlashState, FlashError> {
+    #[cfg(test)]
+    ALL_FLASHES.set(ALL_FLASHES.get() + 1);
     #[cfg(test)]
     if let Some(state) = forced_state(pressure_pa, temperature_k, z) {
         return Ok(state);

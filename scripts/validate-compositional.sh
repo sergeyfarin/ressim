@@ -24,10 +24,11 @@ set -euo pipefail
 #   update-scorecard
 #            As `reference`, but deliberately re-baselines the compositional cases in
 #            `opm/reference-decks/small-direct/scorecard.json`. Run it on a committed tree.
-#   spe5     SPE5 Case 1 to its published shut-in (#154), in RELEASE, ~20 min: checks the absolute
+#   spe5     SPE5 Case 1 to its published shut-in (#154), in RELEASE, ~3 min: checks the absolute
 #            acceptance bands declared in opm/compositional/trajectory_cases.json and the
 #            `spe5_shut_in` entry of the shared scorecard (#183). Not part of `records`, `all` or
-#            CI. Run it after any change that can move the compositional answer.
+#            CI; `benchmarks-nightly.sh` runs it on master (#263). Run it after any change that
+#            can move the compositional answer.
 #   update-scorecard-spe5
 #            As `spe5`, but re-baselines the `spe5_shut_in` scorecard entry. Committed tree only.
 #            SPE5_GATE_OUT=<dir> keeps the replay, record and comparison for either mode.
@@ -111,17 +112,17 @@ run_thermo() {
     run_filter comp_transport_  11   # C5 LBC and saturations
     run_filter comp_surface_    10   # C5 surface separation
     run_filter comp_domain_      5   # C6 domain sweep, and #75's SPE5 dew-point sweep
-    run_filter comp_api_        11   # C13 engine boundary: payload, snapshot, checkpoint
+    run_filter comp_api_        30   # C13 engine boundary: payload, snapshot, checkpoint; #263 no second flash
     run_filter comp_layout_     12   # C7 component layout
-    run_filter comp_state_      21   # C7 accepted/trial state, cache, checkpoints; #159 dependent roundoff
+    run_filter comp_state_      18   # C7 accepted/trial state, checkpoints; #159 dependent roundoff; #263 removed the unused flash cache and its three tests
     run_filter comp_accumulation_ 12  # C8 cell inventory, residual and Jacobian
     run_filter comp_scaling_      7   # C8 row and primary-variable scaling
-    run_filter comp_flux_        15   # C9 component face flux
-    run_filter comp_assembly_     9   # C9 global residual and Jacobian assembly
+    run_filter comp_flux_        17   # C9 component face flux; #263 viscosity failure names its cell
+    run_filter comp_assembly_    10   # C9 global residual and Jacobian assembly; #263 one flash per cell
     run_filter comp_gravity_      9   # C9 gravity subtask
     run_filter comp_relperm_      8   # relative permeability models
     run_filter comp_newton_      39   # C10 Newton solve and update policy; #170 numerically zero direction on a zero coordinate; #172 step-bound site; #163/#175 rate-well BHP update; #179/#200 step-bound rounding; #174 dependent re-anchoring
-    run_filter comp_rollback_    10   # C10 timestep lifecycle, retry and commit
+    run_filter comp_rollback_    12   # C10 timestep lifecycle, retry and commit; #263 accepted flashes, fluid-property failure kind
     run_filter comp_linear_      11   # C10 block-sparse Jacobian, sparse LU and CPR (#49)
     run_filter comp_well_        48   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern; #208 zero and small rate targets, multi-completion start
     run_filter comp_reference_   11   # C12 on 1D_COMP and #47's 2-D quarter five spot, against OPM
@@ -258,7 +259,7 @@ run_reference() {
 # SPE5 Case 1 to its published shut-in against the matched-interval JutulDarcy fixture (#154,
 # #183): the replay, its export to the shared record format, the absolute acceptance bands in
 # opm/compositional/trajectory_cases.json and the `spe5_shut_in` entry of the shared scorecard.
-# ~20 min in release, which is why `records` (and so CI) does not run it.
+# ~3 min in release, which is why `records` (and so CI) does not run it.
 run_spe5() {
     local mode="${1:---check}"
     local provenance="bash scripts/validate-compositional.sh spe5"
@@ -275,7 +276,7 @@ run_spe5() {
     fi
     rm -f "$work/interval.json" "$work/spe5_shut_in.comp.json"
 
-    echo "== spe5: Case 1 to its shut-in (release, ~20 min) against the JutulDarcy fixture =="
+    echo "== spe5: Case 1 to its shut-in (release, ~3 min) against the JutulDarcy fixture =="
     local python
     python="$(compare_python)"
     local status=0

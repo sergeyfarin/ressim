@@ -361,10 +361,11 @@ the earlier stop. It then checks two things:
   The `spe5` check fails when this entry, or the baseline of any metric the run measures, is
   missing.
 
-The replay takes ~14 min (~20 with other work running), so the scorecard entry is a *scored
-diagnostic*. A complete `records` run, which is what CI makes, keeps the entry but does not require
-it. Run `spe5` after any change that can move a compositional answer, and re-baseline with
-`update-scorecard-spe5` on a committed tree.
+The replay took ~14 min when this was decided (#183), and ~3 min with its build since #263, so the
+scorecard entry is a *scored diagnostic*. A complete `records` run, which is what CI makes, keeps
+the entry but does not require it. The nightly run checks it on `master`. Run `spe5` after any
+change that can move a compositional answer, and re-baseline with `update-scorecard-spe5` on a
+committed tree.
 
 | Quantity, worst through the earlier stop | Band | Measured, `5be5522e` |
 |---|---|---|
@@ -1679,7 +1680,7 @@ below runs the replay, the export and the comparison, then checks the #183 accep
 the scorecard row:
 
 ```bash
-bash scripts/validate-compositional.sh spe5                    # ~15-20 min, release
+bash scripts/validate-compositional.sh spe5                    # ~3 min, release
 bash scripts/validate-compositional.sh update-scorecard-spe5   # re-baseline, committed tree only
 ```
 
@@ -1696,7 +1697,7 @@ uv run --no-project --with numpy python tools/opm_flow/compare_small_direct.py \
   --ressim-dir "$spe5_work" --comp-reference-dir opm/compositional --case spe5_shut_in \
   --json "$spe5_work/comparison.json"
 
-# The same stop through the WASM worker path (opt-in, tens of minutes).
+# The same stop through the WASM worker path (opt-in, a few minutes).
 bash scripts/build-wasm.sh
 SPE5_WASM_REPLAY=1 SPE5_NATIVE_SHUT_IN="$spe5_work/interval.json" \
   pnpm exec vitest run src/lib/workers/compositionalSession.spe5.test.ts

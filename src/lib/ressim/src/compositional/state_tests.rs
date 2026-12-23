@@ -2,8 +2,8 @@
 
 use super::layout::CompositionalLayout;
 use super::state::{
-    CHECKPOINT_SCHEMA, Checkpoint, CompositionalCellState, CompositionalState, FlashCache,
-    FlashCacheKey, RockView, StateError, StateVersion,
+    CHECKPOINT_SCHEMA, Checkpoint, CompositionalCellState, CompositionalState, RockView,
+    StateError, StateVersion,
 };
 use crate::fluid::flash::flash;
 use crate::fluid::pinned;
@@ -309,131 +309,6 @@ fn comp_state_checkpoint_rejects_a_component_count_mismatch() {
             ..
         })
     ));
-}
-
-// ---------------------------------------------------------------------------------------------
-// The flash cache
-// ---------------------------------------------------------------------------------------------
-
-/// A hit requires the **exact** primaries. A state that differs in the last bit is a different
-/// state, and returning a cached equilibrium for it would be returning an equilibrium for a state
-/// nobody is at.
-#[test]
-fn comp_state_flash_cache_requires_bit_identical_primaries() {
-    let (_, accepted) = ternary_state(1);
-    let spec = pinned::ternary().unwrap();
-    let c = accepted.cell(0);
-    let key = FlashCacheKey::new(accepted.version(), c);
-
-    let state = flash(
-        &spec,
-        c.pressure_bar * 1.0e5,
-        spec.reservoir_temperature_k(),
-        &c.overall_composition(),
-        None,
-    )
-    .unwrap();
-
-    let mut cache = FlashCache::with_cells(1);
-    cache.insert(0, key.clone(), state);
-    assert!(cache.get(0, &key).is_some());
-
-    // One ulp of pressure is a different state.
-    let nudged = CompositionalCellState::new(
-        f64::from_bits(c.pressure_bar.to_bits() + 1),
-        c.independent_z().to_vec(),
-    )
-    .unwrap();
-    let nudged_key = FlashCacheKey::new(accepted.version(), &nudged);
-    assert_ne!(nudged_key, key);
-    assert!(cache.get(0, &nudged_key).is_none());
-}
-
-/// A committed step invalidates every cached entry, because the version is part of the key. No
-/// walk over the cache is needed, and nothing can be missed.
-#[test]
-fn comp_state_flash_cache_is_invalidated_by_a_commit() {
-    let (_, accepted) = ternary_state(2);
-    let spec = pinned::ternary().unwrap();
-    let mut cache = FlashCache::with_cells(2);
-
-    for i in 0..2 {
-        let c = accepted.cell(i);
-        let state = flash(
-            &spec,
-            c.pressure_bar * 1.0e5,
-            spec.reservoir_temperature_k(),
-            &c.overall_composition(),
-            None,
-        )
-        .unwrap();
-        cache.insert(i, FlashCacheKey::new(accepted.version(), c), state);
-    }
-
-    // Commit without changing anything: the primaries are identical, the version is not.
-    let committed = accepted.begin_trial().commit().unwrap();
-    for i in 0..2 {
-        let key = FlashCacheKey::new(committed.version(), committed.cell(i));
-        assert!(
-            cache.get(i, &key).is_none(),
-            "cell {i} still hits after a commit, so the version is not in the key"
-        );
-    }
-}
-
-/// The cache changes no result. Dropping it entirely must give bit-identical answers, which is
-/// what "a performance hint, not physical truth" means operationally.
-#[test]
-fn comp_state_flash_cache_changes_no_result() {
-    let (_, accepted) = ternary_state(5);
-    let spec = pinned::ternary().unwrap();
-    let t = spec.reservoir_temperature_k();
-    let mut cache = FlashCache::with_cells(5);
-
-    let mut with_cache = Vec::new();
-    for pass in 0..2 {
-        for i in 0..5 {
-            let c = accepted.cell(i);
-            let key = FlashCacheKey::new(accepted.version(), c);
-            let state = match cache.get(i, &key) {
-                Some(hit) => hit.clone(),
-                None => {
-                    let computed = flash(
-                        &spec,
-                        c.pressure_bar * 1.0e5,
-                        t,
-                        &c.overall_composition(),
-                        None,
-                    )
-                    .unwrap();
-                    cache.insert(i, key, computed.clone());
-                    computed
-                }
-            };
-            if pass == 1 {
-                with_cache.push(state);
-            }
-        }
-    }
-    assert_eq!(
-        cache.hits(),
-        5,
-        "the second pass should have hit every cell"
-    );
-
-    cache.clear();
-    for (i, cached) in with_cache.iter().enumerate() {
-        let c = accepted.cell(i);
-        let fresh = flash(
-            &spec,
-            c.pressure_bar * 1.0e5,
-            t,
-            &c.overall_composition(),
-            None,
-        )
-        .unwrap();
-        assert_eq!(&fresh, cached, "cell {i}: the cache changed the answer");
-    }
 }
 
 // ---------------------------------------------------------------------------------------------

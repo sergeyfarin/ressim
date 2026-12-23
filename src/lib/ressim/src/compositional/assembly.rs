@@ -36,7 +36,7 @@
 use crate::fluid::specification::FluidSpecification;
 
 use super::accumulation::{
-    AccumulationError, CellInventory, EquationScaling, cell_accumulation_with_water,
+    AccumulationError, CellEvaluation, CellInventory, EquationScaling, cell_accumulation_with_water,
 };
 use super::block_matrix::BlockSparseMatrix;
 use super::flux::{FluxError, Gravity, face_flux};
@@ -157,6 +157,9 @@ pub struct AssemblyResult {
     pub accumulation_blocks: Vec<Vec<f64>>,
     /// Per-cell inventories at the current primaries.
     pub inventories: Vec<CellInventory>,
+    /// Per-cell flash and derivatives at the current primaries: the one evaluation accumulation,
+    /// faces and wells all read (#263).
+    pub evaluations: Vec<CellEvaluation>,
     /// Per-cell scaling, built from the previous inventory.
     pub scaling: Vec<EquationScaling>,
     /// Net component moles that crossed every face, summed with sign. Zero for a closed grid, by
@@ -396,7 +399,7 @@ pub fn assemble_with_well_bhp(
     // (`reduce_well_unknowns`), and two completions need not share a face. Only a rate control
     // can contribute that elimination, so BHP-controlled and shut-in wells add nothing, and
     // neither does a single-completion well: those cases keep the face graph's pattern exactly.
-    // Cells outside the grid are left to the well evaluation, which reports them by well.
+    // The configuration boundary (`compositional::api`) refuses a completion outside the grid.
     let completion_pairs = wells
         .iter()
         .filter(|well| well.control.is_rate())
@@ -431,9 +434,11 @@ pub fn assemble_with_well_bhp(
     })?;
     let mut accumulation_blocks = Vec::with_capacity(cells);
     let mut inventories = Vec::with_capacity(cells);
+    let mut evaluations = Vec::with_capacity(cells);
     let mut scaling = Vec::with_capacity(cells);
 
-    // Accumulation and sources, cell by cell.
+    // Accumulation and sources, cell by cell. This is the only place a cell is flashed: the faces
+    // and wells below read `evaluations`.
     for cell in 0..cells {
         let acc = cell_accumulation_with_water(
             spec,
@@ -460,6 +465,7 @@ pub fn assemble_with_well_bhp(
             state.cell(cell).pressure_bar,
         ));
         inventories.push(acc.inventory);
+        evaluations.push(acc.evaluation);
     }
 
     // Faces: one flux, inserted with two signs. The per-cell contributions are tallied separately
@@ -472,8 +478,8 @@ pub fn assemble_with_well_bhp(
             relperm,
             face.geom_t,
             face.gravity,
-            (face.cell_i, state.cell(face.cell_i)),
-            (face.cell_j, state.cell(face.cell_j)),
+            &evaluations[face.cell_i],
+            &evaluations[face.cell_j],
         )
         .map_err(|source| AssemblyError::Flux {
             face: index,
@@ -531,7 +537,7 @@ pub fn assemble_with_well_bhp(
     let mut well_eliminations = Vec::new();
     for (well_index, well) in wells.iter().enumerate() {
         let evaluation =
-            evaluate_well_control(spec, relperm, well, state.cells(), well_bhp[well_index])
+            evaluate_well_control(spec, relperm, well, &evaluations, well_bhp[well_index])
                 .map_err(|source| AssemblyError::Well {
                     well: well.id.clone(),
                     source,
@@ -578,6 +584,7 @@ pub fn assemble_with_well_bhp(
         jacobian,
         accumulation_blocks,
         inventories,
+        evaluations,
         scaling,
         net_internal_face_moles,
         well_rates,

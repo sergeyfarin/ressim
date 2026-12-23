@@ -3,7 +3,7 @@
  *
  * The same loop the worker runs — `CompositionalSession` over the built `pkg/`, with the scenario's
  * interval, step count, snapshot cadence and termination policy — from scratch to the stop. It
- * takes tens of minutes, so it is opt-in and never part of the default suite:
+ * takes a few minutes, so it is opt-in and never part of the default suite:
  *
  *     bash scripts/build-wasm.sh
  *     SPE5_WASM_REPLAY=1 [SPE5_WASM_REPLAY_OUT=wasm.json] [SPE5_NATIVE_SHUT_IN=native.json] \

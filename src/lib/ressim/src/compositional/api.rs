@@ -40,7 +40,7 @@ use super::wells::{
     Completion, CompositionalWell, InjectedFluid, SurfacePhase, WellControl, WellSurfaceRates,
     WellSurfaceVolumes,
 };
-use crate::fluid::flash::{PhaseState, flash};
+use crate::fluid::flash::PhaseState;
 use crate::fluid::pinned;
 use crate::fluid::specification::{FluidSpecification, SurfaceConditions};
 use crate::fluid::transport::surface_separation;
@@ -1911,19 +1911,13 @@ impl CompositionalCase {
         let mut phase_state = Vec::with_capacity(cells.len());
         let mut vapour_saturation = Vec::with_capacity(cells.len());
 
-        for cell in cells {
+        for (index, cell) in cells.iter().enumerate() {
             pressure.push(cell.pressure_bar);
             let z = cell.overall_composition();
             for (i, column) in composition.iter_mut().enumerate() {
                 column.push(z[i]);
             }
-            match flash(
-                &self.spec,
-                bar_to_pa(cell.pressure_bar),
-                self.spec.reservoir_temperature_k(),
-                &z,
-                None,
-            ) {
+            match self.run.accepted_flash(&self.spec, index) {
                 Ok(state) => {
                     phase_state.push(
                         match state.phase_state {

@@ -18,7 +18,7 @@
 //!     cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib \
 //!     comp_spe5_m1_cutoff_jump -- --ignored --nocapture
 //! ```
-use super::accumulation::EquationScaling;
+use super::accumulation::{EquationScaling, evaluate_cell};
 use super::assembly::AssemblyResult;
 use super::flux::face_flux;
 use super::newton::assemble_for_test;
@@ -286,14 +286,20 @@ fn comp_spe5_m1_cutoff_jump() {
                     .filter(|face| face.cell_i == cell || face.cell_j == cell)
                 {
                     let eval = |forced: &[(f64, f64, Vec<f64>, FlashState)]| {
+                        // A forced state near the collapse can have a singular equilibrium
+                        // Jacobian. That face is skipped, not a failure of the test.
                         with_forced_states_for_test(forced, || {
+                            let evaluate =
+                                |cell: usize| evaluate_cell(problem.spec, cell, trial.cell(cell));
+                            let i = evaluate(face.cell_i).ok()?;
+                            let j = evaluate(face.cell_j).ok()?;
                             face_flux(
                                 problem.spec,
                                 problem.relperm,
                                 face.geom_t,
                                 face.gravity,
-                                (face.cell_i, trial.cell(face.cell_i)),
-                                (face.cell_j, trial.cell(face.cell_j)),
+                                &i,
+                                &j,
                             )
                             .ok()
                         })

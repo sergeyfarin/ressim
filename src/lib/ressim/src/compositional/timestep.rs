@@ -2,16 +2,16 @@
 //!
 //! # What "nothing is committed before acceptance" means here
 //!
-//! Time, inventory, the accepted state and the flash cache all advance in exactly one place —
+//! Time, inventory, the accepted state and its flashes all advance in exactly one place —
 //! [`CompositionalRun::step`]'s success path. A rejected attempt returns a report and changes
 //! nothing, and that is structural rather than careful: the attempt works on a clone, and the only
 //! route from a candidate to the accepted state is [`super::state::TrialState::commit`], which
 //! [`super::newton::solve_newton`] performs on its own copy.
 //!
-//! The flash cache is cleared on **commit**, not on rejection. It is keyed on the state version
-//! (see [`super::state::FlashCacheKey`]), so entries from a rejected attempt cannot be read by
-//! anything — they are keyed to a version that never became accepted. Clearing them is a memory
-//! question, not a correctness one, which is exactly the property the plan asks for.
+//! The accepted state's flashes are kept from the assembly that accepted it, so the next step's
+//! previous inventory and a snapshot do not flash the same cells again (#263). They are replaced
+//! together with the state and nowhere else. A new or restored run has none and flashes on demand;
+//! a flash depends only on the cell's primaries, so the result is the same to the last bit.
 //!
 //! # The retry ladder
 //!
@@ -22,16 +22,22 @@
 //! Every failure is classified — flash, linear, nonlinear, admissibility, or budget — because
 //! "the step failed" is not actionable and the five have entirely different responses.
 
+use std::borrow::Cow;
+
+use crate::fluid::flash::{FlashError, FlashState};
 use crate::fluid::specification::FluidSpecification;
 
-use super::accumulation::{AccumulationError, cell_inventory_with_water};
+use super::accumulation::{AccumulationError, cell_inventory_from_flash, flash_cell};
 use super::assembly::AssemblyError;
+use super::flux::FluxError;
 use super::layout::CompositionalLayout;
 use super::newton::{NewtonError, NewtonOptions, NewtonProblem, NewtonReport, solve_newton};
 use super::relperm::RelativePermeabilityModel;
-use super::state::{CompositionalState, FlashCache, RockView};
+use super::state::{CompositionalState, RockView};
 use super::water::WaterProperties;
-use super::wells::{WellSurfaceRates, WellSurfaceVolumes, surface_rates_from_components};
+use super::wells::{
+    WellError, WellSurfaceRates, WellSurfaceVolumes, surface_rates_from_components,
+};
 
 /// What kind of failure a rejected attempt hit.
 ///
@@ -41,7 +47,8 @@ use super::wells::{WellSurfaceRates, WellSurfaceVolumes, surface_rates_from_comp
 /// information a caller needs to decide.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailureKind {
-    /// A cell's flash could not resolve, or could not be differentiated.
+    /// Fluid properties could not be evaluated: a flash that did not resolve or could not be
+    /// differentiated, or a viscosity, in a cell, on a face or in a well stream.
     Flash,
     /// The linear system was singular.
     Linear,
@@ -107,14 +114,25 @@ impl Default for TimestepOptions {
     }
 }
 
-fn classify(error: &NewtonError) -> (FailureKind, String) {
+pub(super) fn classify(error: &NewtonError) -> (FailureKind, String) {
     let message = error.to_string();
     let kind = match error {
         NewtonError::Assembly(AssemblyError::Accumulation {
             source: AccumulationError::Flash(_) | AccumulationError::Derivative(_),
             ..
+        })
+        | NewtonError::Assembly(AssemblyError::Flux {
+            source: FluxError::Transport { .. },
+            ..
+        })
+        | NewtonError::Assembly(AssemblyError::Well {
+            source:
+                WellError::Transport(_)
+                | WellError::StreamDerivative(_)
+                | WellError::InjectionFlash(_)
+                | WellError::SurfaceFlash(_),
+            ..
         }) => FailureKind::Flash,
-        NewtonError::Assembly(AssemblyError::Flux { .. }) => FailureKind::Flash,
         NewtonError::Assembly(_) => FailureKind::Admissibility,
         NewtonError::Linear(_) => FailureKind::Linear,
         NewtonError::NotConverged { .. } => FailureKind::Nonlinear,
@@ -126,13 +144,15 @@ fn classify(error: &NewtonError) -> (FailureKind, String) {
     (kind, message)
 }
 
-/// A compositional run: the accepted state, the simulated time, and the cache.
+/// A compositional run: the accepted state, its flashes, and the simulated time.
 ///
 /// Owns the only mutable simulation state there is, and advances it in exactly one place.
 pub struct CompositionalRun {
     state: CompositionalState,
     time_days: f64,
-    cache: FlashCache,
+    /// The flash of every cell at [`Self::state`], from the assembly that accepted it. `None`
+    /// before the first accepted step. Only ever replaced together with the state.
+    accepted_flashes: Option<Vec<FlashState>>,
     /// Cumulative moles produced (negative) or injected (positive) per component through imposed
     /// **sources**, over accepted steps only. Water-enabled configured cases start with `N+1`
     /// entries, water last. Low-level runs grow to that width on their first accepted
@@ -182,11 +202,10 @@ pub struct AcceptedWellControl {
 impl CompositionalRun {
     pub fn new(state: CompositionalState) -> Self {
         let n = state.component_count();
-        let cells = state.cells().len();
         Self {
             state,
             time_days: 0.0,
-            cache: FlashCache::with_cells(cells),
+            accepted_flashes: None,
             cumulative_source_moles: vec![0.0; n],
             cumulative_well_moles: Vec::new(),
             well_surface_rates: None,
@@ -325,8 +344,17 @@ impl CompositionalRun {
         self.well_bhp_bar = well_bhp_bar;
     }
 
-    pub fn cache_mut(&mut self) -> &mut FlashCache {
-        &mut self.cache
+    /// The flash of one cell at the accepted state: the one the accepting solve made, or a new one
+    /// when no step has been accepted yet.
+    pub fn accepted_flash(
+        &self,
+        spec: &FluidSpecification,
+        cell: usize,
+    ) -> Result<Cow<'_, FlashState>, FlashError> {
+        match &self.accepted_flashes {
+            Some(flashes) => Ok(Cow::Borrowed(&flashes[cell])),
+            None => flash_cell(spec, cell, self.state.cell(cell)).map(Cow::Owned),
+        }
     }
 
     /// Inventory of the current accepted state, one row per cell.
@@ -348,16 +376,19 @@ impl CompositionalRun {
     ) -> Result<Vec<Vec<f64>>, AccumulationError> {
         (0..self.state.cells().len())
             .map(|c| {
-                cell_inventory_with_water(spec, rock, water, c, self.state.cell(c))
-                    .map(|(inv, _)| inv.component_moles)
+                let flash = self
+                    .accepted_flash(spec, c)
+                    .map_err(AccumulationError::Flash)?;
+                let cell = self.state.cell(c);
+                Ok(cell_inventory_from_flash(rock, water, c, cell, &flash).component_moles)
             })
             .collect()
     }
 
     /// Attempt one timestep, cutting `dt` and retrying on failure.
     ///
-    /// On success the accepted state, the clock, the cumulative source totals and the cache all
-    /// advance together. On failure **none of them move**, and the report says why.
+    /// On success the accepted state, the clock, the cumulative source totals and the accepted
+    /// flashes all advance together. On failure **none of them move**, and the report says why.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -410,10 +441,11 @@ impl CompositionalRun {
                 dt_days: dt,
                 accepted_well_bhp: Some(&self.well_bhp_bar),
             };
-            let (outcome, newton) = solve_newton(&problem, &self.state, options.newton);
+            let (outcome, mut newton) = solve_newton(&problem, &self.state, options.newton);
 
             match outcome {
                 Ok(accepted) => {
+                    let accepted_flashes = std::mem::take(&mut newton.accepted_flashes);
                     let accepted_well_rates = newton.accepted_well_rates.clone();
                     let accepted_well_bhp = newton.accepted_well_bhp.clone();
                     let accepted_well_controls: Vec<AcceptedWellControl> = newton
@@ -432,6 +464,13 @@ impl CompositionalRun {
                     });
                     // The single commit point. Everything advances here, together.
                     self.state = accepted;
+                    self.accepted_flashes = Some(accepted_flashes);
+                    // Test-only (#116): a carried-K flash depends on the seed history, so the
+                    // accepted state is flashed cold again.
+                    #[cfg(test)]
+                    if crate::fluid::flash::seed_recovery_enabled_for_test() {
+                        self.accepted_flashes = None;
+                    }
                     self.time_days += dt;
                     self.well_bhp_bar = accepted_well_bhp;
                     self.accepted_well_controls = accepted_well_controls;
@@ -523,9 +562,6 @@ impl CompositionalRun {
                         }
                     }
                     self.accepted_well_rates = accepted_well_rates;
-                    // Keyed on the state version, so the old entries are already unreachable;
-                    // dropping them is housekeeping, not correctness.
-                    self.cache.clear();
                     report.accepted_dt_days = Some(dt);
                     return report;
                 }

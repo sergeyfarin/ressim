@@ -9,11 +9,13 @@ use super::layout::CompositionalLayout;
 use super::linear::solve_dense;
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalCellState, CompositionalState, RockView};
+use super::test_support::{
+    evaluate_well_control, rate_constraint_at_bhp, well_source, well_source_at_bhp,
+};
 use super::timestep::{CompositionalRun, TimestepOptions};
 use super::wells::{
     Completion, CompositionalWell, InjectedFluid, RateMeasure, SurfacePhase, WellControl,
-    WellError, WellResult, WellSource, evaluate_well_control, rate_constraint_at_bhp,
-    rate_limit_binds, take_well_source_evaluations, well_source, well_source_at_bhp,
+    WellError, WellResult, WellSource, rate_limit_binds, take_well_source_evaluations,
 };
 use crate::fluid::flash::{PhaseState, flash};
 use crate::fluid::specification::{FluidSpecification, SurfaceConditions};

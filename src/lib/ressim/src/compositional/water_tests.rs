@@ -23,11 +23,10 @@ use super::flux::Gravity;
 use super::layout::{CellEquation, CellPrimary, CompositionalLayout, LayoutError};
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalCellState, CompositionalState, RockView, StateError};
+use super::test_support::well_source_at_bhp;
 use super::timestep::{CompositionalRun, TimestepOptions};
 use super::water::{StoneTwoRelPerm, WaterError, WaterModel, WaterProperties};
-use super::wells::{
-    CompositionalWell, InjectedFluid, SurfacePhase, WellControl, well_source_at_bhp,
-};
+use super::wells::{CompositionalWell, InjectedFluid, SurfacePhase, WellControl};
 use crate::fluid::pinned;
 use crate::fluid::specification::FluidSpecification;
 use crate::relperm::{RockFluidPropsThreePhase, SgofRow, SwofRow, ThreePhaseScalTables};

@@ -1,4 +1,4 @@
-//! Compositional state, the flash cache and checkpoints (compositional plan, C7).
+//! Compositional state and checkpoints (compositional plan, C7).
 //!
 //! # Accepted versus trial
 //!
@@ -7,8 +7,7 @@
 //! separate types, and the only way from one to the other is [`TrialState::commit`].
 //!
 //! That is deliberate. The plan requires that a rejected step mutate nothing — not time, not
-//! inventory, not well cumulatives, not the flash cache — and the reliable way to guarantee that
-//! is to make the accepted state unreachable from a trial without an explicit commit. A single
+//! inventory, not well cumulatives — and the reliable way to guarantee that is to make the accepted state unreachable from a trial without an explicit commit. A single
 //! mutable state that a solver edits in place and rolls back on failure is the design where
 //! "rolled back everything" is a claim rather than a property.
 //!
@@ -18,16 +17,7 @@
 //! `sum z = 1` cannot be broken by an update — there is no second copy to drift. A Newton step
 //! that moves the independent coordinates moves the dependent one exactly as the derivative
 //! contract in C4 says it does.
-//!
-//! # The flash cache is a hint
-//!
-//! [`FlashCache`] keys on the **exact bit pattern** of the primaries it was computed from. A hit
-//! means "these are the same numbers", not "these are close enough", because a cached equilibrium
-//! for nearly-the-same state is a wrong equilibrium, and the plan is explicit that caches are
-//! performance hints that cannot determine physical truth. Everything the cache holds is
-//! recomputable from the primaries; nothing depends on it being present.
 
-use crate::fluid::flash::FlashState;
 use crate::math;
 use serde::{Deserialize, Serialize};
 
@@ -35,7 +25,7 @@ use super::layout::CompositionalLayout;
 
 /// Monotonic version stamp for an accepted state.
 ///
-/// Bumped on every commit. A cache or checkpoint carrying a different version describes a
+/// Bumped on every commit. A checkpoint carrying a different version describes a
 /// different state, whatever its contents look like.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct StateVersion(pub u64);
@@ -462,81 +452,6 @@ pub struct Checkpoint {
     pub component_count: usize,
     pub version: StateVersion,
     cells: Vec<CompositionalCellState>,
-}
-
-/// The exact primaries a cached flash was computed from.
-///
-/// Bit patterns, not values. Two states that differ in the last bit are different states, and a
-/// cache that treated them as the same would return an equilibrium for a state nobody is at. The
-/// state version is part of the key too, so a committed step invalidates every entry without
-/// anything having to walk the cache.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct FlashCacheKey {
-    version: StateVersion,
-    pressure_bits: u64,
-    z_bits: Vec<u64>,
-}
-
-impl FlashCacheKey {
-    pub fn new(version: StateVersion, cell: &CompositionalCellState) -> Self {
-        Self {
-            version,
-            pressure_bits: cell.pressure_bar.to_bits(),
-            z_bits: cell.independent_z().iter().map(|v| v.to_bits()).collect(),
-        }
-    }
-}
-
-/// Per-cell cached flash results.
-///
-/// Purely a performance hint. Every entry is recomputable from the primaries it is keyed on, and
-/// dropping the whole cache changes no result — only the time taken. A test asserts exactly that.
-#[derive(Clone, Debug, Default)]
-pub struct FlashCache {
-    entries: Vec<Option<(FlashCacheKey, FlashState)>>,
-    hits: usize,
-    misses: usize,
-}
-
-impl FlashCache {
-    pub fn with_cells(cell_count: usize) -> Self {
-        Self {
-            entries: vec![None; cell_count],
-            hits: 0,
-            misses: 0,
-        }
-    }
-
-    /// Look up a cell's flash, if one was stored for exactly these primaries.
-    pub fn get(&mut self, cell: usize, key: &FlashCacheKey) -> Option<&FlashState> {
-        let hit = matches!(&self.entries[cell], Some((stored, _)) if stored == key);
-        if hit {
-            self.hits += 1;
-            self.entries[cell].as_ref().map(|(_, state)| state)
-        } else {
-            self.misses += 1;
-            None
-        }
-    }
-
-    pub fn insert(&mut self, cell: usize, key: FlashCacheKey, state: FlashState) {
-        self.entries[cell] = Some((key, state));
-    }
-
-    /// Drop everything. Safe at any point, by construction.
-    pub fn clear(&mut self) {
-        for entry in &mut self.entries {
-            *entry = None;
-        }
-    }
-
-    pub fn hits(&self) -> usize {
-        self.hits
-    }
-
-    pub fn misses(&self) -> usize {
-        self.misses
-    }
 }
 
 /// A read-only view of the rock properties the compositional accumulation needs.
