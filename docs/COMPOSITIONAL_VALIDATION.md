@@ -718,7 +718,8 @@ the 0.05 bar band, so each fluid is judged against its own.
   PTFlash calls a mixture unstable only once its trial sum exceeds 1 + 1e-5, so its *verdict* flips
   0.0018 bar lower; the thermodynamic value is the one used.
 - **Oracle 2, trajectory.** `flowexp_comp` on the same deck at the same timesteps. Neither side is
-  converged in time, so they are compared level by level and never across levels.
+  converged in time, so they are compared level by level and never across levels. A run counts only if
+  its log shows one accepted timestep per step asked for; all that complete do.
 - **Oracle 2's fallback.** JutulDarcy, which shares no code with OPM or ResSim, on the same ladder.
   It completes all 40 runs without cutting a step. Where `flowexp_comp` ran at its tight tolerance
   the two agree within 0.00023 bar, 8e-7 in saturation and 4e-7 in composition, with the onset in

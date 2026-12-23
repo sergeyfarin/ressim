@@ -246,6 +246,8 @@ struct ReferenceRun {
     split: usize,
     steps_requested: usize,
     steps_written: usize,
+    /// Accepted timesteps, substeps included: more than the reports means a cut step.
+    steps_accepted: usize,
     exit_code: i32,
     rows: Vec<Vec<Option<f64>>>,
 }
@@ -435,6 +437,10 @@ fn comp_depletion_appearance_trajectory_matches_the_reference_at_matched_timeste
         };
         assert_eq!(theirs.exit_code, 0, "{at}: the reference aborted");
         assert_eq!(theirs.steps_written, theirs.steps_requested, "{at}");
+        assert_eq!(
+            theirs.steps_accepted, theirs.steps_requested,
+            "{at}: a cut step"
+        );
         compared += 1;
         for row in &theirs.rows {
             let value = |i: usize| row[i].expect("a compared column");

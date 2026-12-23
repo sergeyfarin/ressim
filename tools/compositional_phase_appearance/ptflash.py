@@ -17,6 +17,16 @@ FALLBACK = CASE_DIR / "jutul_reference.json"
 RECORDS = HERE / "records"
 
 
+def matched(run: dict) -> bool:
+    """Whether a reference run finished with one accepted timestep per requested step.
+
+    `flowexp_comp` writes one report however many substeps it took, so the report count and exit
+    code alone would pass a run that cut a step and recovered.
+    """
+    return (run["exit_code"] == 0
+            and run["steps_accepted"] == run["steps_written"] == run["steps_requested"])
+
+
 def load(path: Path):
     return json.loads(path.read_text())
 

@@ -144,6 +144,10 @@ def reference_exit_code(row: Row) -> None:
     row.theirs()["exit_code"] = 1
 
 
+def reference_cut_a_step(row: Row) -> None:
+    row.theirs()["steps_accepted"] += 1
+
+
 def no_fallback(row: Row) -> None:
     row.fallback["runs"] = []
 
@@ -200,6 +204,7 @@ CASES = (
     ("deck", "b080", production_moved, {"trajectory": C, "refinement": I}),
     ("deck", "b080", stopped_short, {"transition": C, "time": C, "trajectory": C, "refinement": I}),
     ("deck", "b080", reference_aborted, {"time": I, "trajectory": I}),
+    ("deck", "b080", reference_cut_a_step, {"time": I, "trajectory": I}),
     ("deck", "b080", reference_exit_code, {"time": I, "trajectory": I}),
     ("deck", "b109", untouched, DRIFTS),
     ("pinned", "b109", untouched, DRIFTS),

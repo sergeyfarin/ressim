@@ -27,7 +27,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ptflash import REFERENCE, ROOT, STUDY, PtFlash, load
+from ptflash import REFERENCE, ROOT, STUDY, PtFlash, load, matched
 
 sys.path.insert(0, str(ROOT / "tools" / "opm_compositional"))
 import extract_reference as ex  # noqa: E402
@@ -91,10 +91,11 @@ def run(study: dict, variant: dict, fluid: str, split: int, work: Path, oracle: 
     tried = {t: attempt(study, variant, fluid, split, t, work, oracle, binary)
              for t in NEWTON_TOLERANCES}
     complete = [t for t, r in tried.items()
-                if r["exit_code"] == 0 and r["steps_written"] == r["steps_requested"]]
+                if matched(r)]
     used = complete[0] if complete else NEWTON_TOLERANCES[0]
     return {**tried[used], "newton_tolerance": used,
-            "attempts": {t: {"steps_written": r["steps_written"], "exit_code": r["exit_code"],
+            "attempts": {t: {"steps_written": r["steps_written"],
+                             "steps_accepted": r["steps_accepted"], "exit_code": r["exit_code"],
                              **spread(tried[used], r)} for t, r in tried.items()}}
 
 
@@ -187,6 +188,8 @@ def attempt(study: dict, variant: dict, fluid: str, split: int, tolerance: str, 
     return {
         "fluid": fluid, "variant": variant["key"], "split": split,
         "steps_requested": len(times), "steps_written": len(steps),
+        # Counts substeps too, so a cut step shows as more than one per report.
+        "steps_accepted": len(re.findall(r"Time step \d+ done\.", done.stdout)),
         "exit_code": done.returncode,
         "worst_bhp_error_bar": max(abs(v - variant["bhp_bar"]) for v in summary["WBHP:PROD"]),
         "rows": rows,

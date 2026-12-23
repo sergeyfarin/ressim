@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from ptflash import FALLBACK, HERE, REFERENCE, ROOT, SATURATION, STUDY, PtFlash, load
+from ptflash import FALLBACK, HERE, REFERENCE, ROOT, SATURATION, STUDY, PtFlash, load, matched
 from reference import COLUMNS, report_times, surface_liquid
 
 AT = {c: i for i, c in enumerate(COLUMNS)}
@@ -59,7 +59,8 @@ def reduce(run: dict, variant: dict, components: list[dict], oracle: PtFlash) ->
             rows.append([row[c] for c in COLUMNS])
         held = left
     return {"fluid": run["fluid"], "variant": run["variant"], "split": run["split"],
-            "steps_requested": len(times), "steps_written": len(states), "exit_code": 0,
+            "steps_requested": len(times), "steps_written": len(states),
+            "steps_accepted": len(states), "exit_code": 0,  # The `.jl` stops on a cut step.
             "rows": rows}
 
 
@@ -70,8 +71,8 @@ def onset(run: dict) -> tuple | None:
 
 
 def cannot_referee(flow: dict, saturation_bar: float) -> str | None:
-    if flow["exit_code"] != 0 or flow["steps_written"] != flow["steps_requested"]:
-        return "flowexp_comp aborts"
+    if not matched(flow):
+        return "flowexp_comp aborts" if flow["exit_code"] else "flowexp_comp cuts a step"
     event = onset(flow)
     if event and event[0] < saturation_bar:
         return "flowexp_comp is single-phase below its own saturation pressure"
@@ -113,7 +114,7 @@ def main() -> None:
         why = cannot_referee(flow[key], saturation["fluids"][key[0]]["saturation_bar"])
         if why:
             kept.append({"why": why, **ours})
-        if why != "flowexp_comp aborts":
+        if matched(flow[key]):
             agreement.append({"run": f"{key[0]} {key[1]} /{key[2]}", **difference(ours, flow[key])})
     header = json.dumps({
         "schema": "ressim-phase-appearance-reference/1",

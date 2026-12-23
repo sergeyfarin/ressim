@@ -30,7 +30,7 @@ import math
 import sys
 from pathlib import Path
 
-from ptflash import FALLBACK, RECORDS, REFERENCE, ROOT, SATURATION, STUDY, load
+from ptflash import FALLBACK, RECORDS, REFERENCE, ROOT, SATURATION, STUDY, load, matched
 
 sys.path.insert(0, str(ROOT / "tools" / "opm_flow"))
 from grid_refinement_referee import richardson  # noqa: E402
@@ -134,12 +134,12 @@ def compare_level(run: Run, ref: dict, columns: list[str], variant: dict, p_init
         missing["refinement"].append(f"stopped at {run.reached:g} d")
         for q in ("transition", "time", "trajectory", "closure"):
             failures[q].append(f"stopped at {run.reached:g} d: {run.failure}")
-    out["reference_complete"] = (ref["exit_code"] == 0
-                                 and ref["steps_written"] == ref["steps_requested"])
+    out["reference_complete"] = matched(ref)
     if not out["reference_complete"]:
         for q in ("time", "trajectory"):
             missing[q].append(
-                f"reference aborted after {ref['steps_written']}/{ref['steps_requested']} steps")
+                f"reference unusable: exit code {ref['exit_code']}, {ref['steps_written']} reports and "
+                f"{ref['steps_accepted']} timesteps for {ref['steps_requested']} steps")
 
     below = variant["bhp_bar"] < sat["saturation_bar"]
     event = appearance(ours, p_initial)
