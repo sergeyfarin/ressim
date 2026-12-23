@@ -1679,7 +1679,7 @@ below runs the replay, the export and the comparison, then checks the #183 accep
 the scorecard row:
 
 ```bash
-bash scripts/validate-compositional.sh spe5                    # ~15-20 min, release
+bash scripts/validate-compositional.sh spe5                    # ~3 min, release
 bash scripts/validate-compositional.sh update-scorecard-spe5   # re-baseline, committed tree only
 ```
 

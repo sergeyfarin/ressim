@@ -98,7 +98,7 @@ It also holds the six compositional trajectory cases from
 keeps the rest; `--prune-scorecard` replaces the file instead. For those cases the reference is the
 committed `flowexp_comp` fixture and the fields are pressure, gas saturation and overall composition
 `z`, not Sw. It also holds `spe5_shut_in`, SPE5 Case 1 against the matched-interval JutulDarcy
-fixture through the earlier shut-in (#183). That is a `scored` diagnostic: its replay takes ~20 min,
+fixture through the earlier shut-in (#183). That is a `scored` diagnostic: its replay takes ~3 min,
 so only `bash scripts/validate-compositional.sh spe5` checks it and `update-scorecard-spe5` writes
 it, and a complete `records` run keeps it without requiring it. Its metrics are cell-33 fields, the
 worst producer oil-rate, GOR, pore-volume-weighted pressure and water-cut differences

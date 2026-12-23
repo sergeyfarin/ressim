@@ -24,7 +24,7 @@ set -euo pipefail
 #   update-scorecard
 #            As `reference`, but deliberately re-baselines the compositional cases in
 #            `opm/reference-decks/small-direct/scorecard.json`. Run it on a committed tree.
-#   spe5     SPE5 Case 1 to its published shut-in (#154), in RELEASE, ~20 min: checks the absolute
+#   spe5     SPE5 Case 1 to its published shut-in (#154), in RELEASE, ~3 min: checks the absolute
 #            acceptance bands declared in opm/compositional/trajectory_cases.json and the
 #            `spe5_shut_in` entry of the shared scorecard (#183). Not part of `records`, `all` or
 #            CI. Run it after any change that can move the compositional answer.
@@ -258,7 +258,7 @@ run_reference() {
 # SPE5 Case 1 to its published shut-in against the matched-interval JutulDarcy fixture (#154,
 # #183): the replay, its export to the shared record format, the absolute acceptance bands in
 # opm/compositional/trajectory_cases.json and the `spe5_shut_in` entry of the shared scorecard.
-# ~20 min in release, which is why `records` (and so CI) does not run it.
+# ~3 min in release, which is why `records` (and so CI) does not run it.
 run_spe5() {
     local mode="${1:---check}"
     local provenance="bash scripts/validate-compositional.sh spe5"
@@ -275,7 +275,7 @@ run_spe5() {
     fi
     rm -f "$work/interval.json" "$work/spe5_shut_in.comp.json"
 
-    echo "== spe5: Case 1 to its shut-in (release, ~20 min) against the JutulDarcy fixture =="
+    echo "== spe5: Case 1 to its shut-in (release, ~3 min) against the JutulDarcy fixture =="
     local python
     python="$(compare_python)"
     local status=0
