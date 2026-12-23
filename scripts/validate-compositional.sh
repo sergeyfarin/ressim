@@ -27,7 +27,8 @@ set -euo pipefail
 #   spe5     SPE5 Case 1 to its published shut-in (#154), in RELEASE, ~3 min: checks the absolute
 #            acceptance bands declared in opm/compositional/trajectory_cases.json and the
 #            `spe5_shut_in` entry of the shared scorecard (#183). Not part of `records`, `all` or
-#            CI. Run it after any change that can move the compositional answer.
+#            CI; `benchmarks-nightly.sh` runs it on master (#263). Run it after any change that
+#            can move the compositional answer.
 #   update-scorecard-spe5
 #            As `spe5`, but re-baselines the `spe5_shut_in` scorecard entry. Committed tree only.
 #            SPE5_GATE_OUT=<dir> keeps the replay, record and comparison for either mode.

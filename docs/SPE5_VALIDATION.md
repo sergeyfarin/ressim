@@ -363,8 +363,9 @@ the earlier stop. It then checks two things:
 
 The replay took ~14 min when this was decided (#183), and ~3 min with its build since #263, so the
 scorecard entry is a *scored diagnostic*. A complete `records` run, which is what CI makes, keeps
-the entry but does not require it. Run `spe5` after any change that can move a compositional
-answer, and re-baseline with `update-scorecard-spe5` on a committed tree.
+the entry but does not require it. The nightly run checks it on `master`. Run `spe5` after any
+change that can move a compositional answer, and re-baseline with `update-scorecard-spe5` on a
+committed tree.
 
 | Quantity, worst through the earlier stop | Band | Measured, `5be5522e` |
 |---|---|---|

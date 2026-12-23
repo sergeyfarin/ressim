@@ -2,10 +2,11 @@
 set -uo pipefail
 
 # Nightly benchmark signals (#54 phase 3). Runs the full benchmark tier on canonical master in its own
-# worktree, then rewrites one pinned GitHub issue, "Benchmark signals (nightly)", with the result:
-# drift against the committed records, same-model gaps, near-band criteria and stale sections.
-# It comments on the issue only when the state changes (check result or attention count), so a
-# notification means something moved.
+# worktree, then the SPE5 Case 1 gate (`validate-compositional.sh spe5`), then rewrites one pinned
+# GitHub issue, "Benchmark signals (nightly)", with the result: drift against the committed records,
+# same-model gaps, near-band criteria, stale sections and SPE5 against its bands and scorecard.
+# It comments on the issue only when the state changes (check result, SPE5 result or attention
+# count), so a notification means something moved.
 #
 #   bash scripts/benchmarks-nightly.sh              # what cron runs
 #   NIGHTLY_DRY_RUN=1 bash scripts/benchmarks-nightly.sh   # print the issue body without posting it
@@ -55,7 +56,6 @@ if ! CI=true pnpm install --frozen-lockfile > "$log" 2>&1; then
 fi
 BENCH_OUT="$home_dir/run" bash "$worktree/scripts/benchmarks.sh" check >> "$log" 2>&1
 check_rc=$?
-minutes=$(( ($(date +%s) - started) / 60 ))
 signals="$(python3 "$worktree/tools/benchmarks/benchmarks.py" signals 2>&1)"
 attention="$(printf '%s\n' "$signals" | sed -n 's/^benchmark signals: \([0-9]*\) needing attention$/\1/p')"
 check_lines="$(grep -E '^  (DRIFT|note):|^benchmark (check|page)|FAILED|panicked|^jutul .*FAILED' "$log" | grep -v 'not checked, needs' | head -60)"
@@ -65,17 +65,36 @@ if [ -z "$check_lines" ]; then
 $(tail -15 "$log")"
 fi
 check_state=$([ "$check_rc" -eq 0 ] && echo OK || echo FAILED)
-state="check=$check_state attention=${attention:-?}"
+
+# SPE5 has its own state: a check that already fails must not hide a compositional regression.
+# Its output joins the log only here, after the check's lines were read from it.
+spe5_state=OK
+spe5_output="$(SPE5_GATE_OUT="$home_dir/spe5" bash "$worktree/scripts/validate-compositional.sh" spe5 2>&1)" \
+    || spe5_state=FAILED
+printf '%s\n' "$spe5_output" >> "$log"
+if [ "$spe5_state" = OK ]; then
+    spe5_lines="$(printf '%s\n' "$spe5_output" | grep -E '^  spe5_shut_in |^gate ok' | head -30)"
+else
+    spe5_lines="$(printf '%s\n' "$spe5_output" | tail -30)"
+fi
+minutes=$(( ($(date +%s) - started) / 60 ))
+state="check=$check_state spe5=$spe5_state attention=${attention:-?}"
 
 body="$(cat <<EOF
 <!-- nightly-state: $state -->
-Rewritten every night by \`scripts/benchmarks-nightly.sh\` (#54): the full benchmark tier on \`$git_remote/master\`, compared with the committed records in \`docs/benchmarks/benchmarks.json\`. It comments below only when the state changes.
+Rewritten every night by \`scripts/benchmarks-nightly.sh\` (#54): the full benchmark tier on \`$git_remote/master\`, compared with the committed records in \`docs/benchmarks/benchmarks.json\`, and the SPE5 Case 1 gate. It comments below only when the state changes.
 
-**Last run:** $stamp on \`$commit\`, $minutes min. **Check:** $check_state. **Needing attention:** ${attention:-unknown}.
+**Last run:** $stamp on \`$commit\`, $minutes min. **Check:** $check_state. **SPE5:** $spe5_state. **Needing attention:** ${attention:-unknown}.
 
 ### Check against the committed records
 \`\`\`
 ${check_lines:-no output}
+\`\`\`
+
+### SPE5 Case 1 to its shut-in
+\`bash scripts/validate-compositional.sh spe5\`: the full run against the JutulDarcy fixture (#183).
+\`\`\`
+${spe5_lines:-no output}
 \`\`\`
 
 ### Signals
@@ -84,7 +103,7 @@ Unexplained gaps, near-band criteria and stale sections need attention (\`GAP\`,
 $signals
 \`\`\`
 
-To act: a DRIFT or a new GAP needs an issue or a fix; a change that is right gets recorded with \`bash scripts/benchmarks.sh update\` on a committed tree. Log on the host: \`$log\`.
+To act: a DRIFT, a failed SPE5 gate or a new GAP needs an issue or a fix; a change that is right gets recorded with \`bash scripts/benchmarks.sh update\` on a committed tree (SPE5: \`bash scripts/validate-compositional.sh update-scorecard-spe5\`). Log on the host: \`$log\`.
 EOF
 )"
 
