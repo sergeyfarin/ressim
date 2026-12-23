@@ -15,9 +15,9 @@ use crate::timing::PerfTimer;
 // BiCGStab+ILU0. The value dates from when the exact route was an explicit dense inverse:
 // `FIM-LINEAR-011` lowered it from 512 to 300 and `FIM-G4C5` to 299, after captured systems of
 // 300-529 rows showed the iterative route >100x cheaper than that inverse with no coarse
-// failures. `FIM-LINEAR-012` replaced the inverse with sparse LU below the threshold, which is
-// faster there than either (#264). The crossover between sparse LU and BiCGStab is not measured
-// above 299 rows (#266).
+// failures. `FIM-LINEAR-016` replaced the inverse with sparse LU below the threshold (#264).
+// The LU is the faster route on thin sections and about equal on areal grids, but on compact 3D
+// grids of 250-300 cells BiCGStab is up to about 20 % faster overall; #266 measures the crossover.
 const PRESSURE_DIRECT_SOLVE_ROW_THRESHOLD: usize = 299;
 const PRESSURE_DEFECT_CORRECTION_MAX_ITERS: usize = 50;
 const PRESSURE_DEFECT_CORRECTION_REL_TOL: f64 = 1e-6;
@@ -2626,7 +2626,7 @@ pub(super) fn build_preconditioner_for_lab(
     CprLabPreconditionerHandle(preconditioner)
 }
 
-/// Lab-only (coarse-factorization cost lever, `FIM-LINEAR-011`/`FIM-LINEAR-012`): on the SAME
+/// Lab-only (coarse-factorization cost lever, `FIM-LINEAR-011`/`FIM-LINEAR-016`): on the SAME
 /// coarse pressure operator `build_block_jacobi_preconditioner` already assembled for a captured
 /// system, times an explicit dense inverse (`try_inverse()`, the production route below the
 /// threshold until #264) against `CoarsePressureLu` (the production route since), verifies that

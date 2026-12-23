@@ -3440,7 +3440,7 @@ fn solver_lab_cpr_build_cost_breakdown() {
     }
 }
 
-/// Coarse-factorization cost lever (`FIM-LINEAR-011`, extended by `FIM-LINEAR-012`). Offline
+/// Coarse-factorization cost lever (`FIM-LINEAR-011`, extended by `FIM-LINEAR-016`). Offline
 /// 3-way comparison on a captured corpus: an explicit dense inverse (production at or below the
 /// threshold until #264) vs. sparse LU of the same coarse operator (production there since) vs.
 /// BiCGStab+ILU0 (production over the threshold, forced here on smaller systems too).
