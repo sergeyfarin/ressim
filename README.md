@@ -342,14 +342,17 @@ page" is demonstrated rather than asserted; see `docs/ARCHITECTURE_SPLIT_PLAN_20
 The limited public release is deployed. See `ROADMAP.md` for current ordering. The next
 priorities are:
 
-1. Extend the compositional engine, whose `comp_co2_1d` product path is complete
+1. Finish the numerical-robustness audit of the sensitivity studies
+   ([#212](https://github.com/sergeyfarin/ressim/issues/212)), a prerequisite for the next
+   public release.
+2. Extend the compositional engine, whose `comp_co2_1d` product path is complete
    ([#29](https://github.com/sergeyfarin/ressim/issues/29)), to SPE5 and then SPE3
    ([#52](https://github.com/sergeyfarin/ressim/issues/52)).
-2. Keep the benchmark signals clean after the re-baseline
+3. Keep the benchmark signals clean after the re-baseline
    ([#56](https://github.com/sergeyfarin/ressim/issues/56)), and add the second SPE-style
    black-oil case ([#12](https://github.com/sergeyfarin/ressim/issues/12), blocked on #16/#17).
-3. Add scenario enablers only with consuming cases and independent references.
-4. Keep the FIM OPM-parity frontier parked behind product validation unless a user-visible defect
+4. Add scenario enablers only with consuming cases and independent references.
+5. Keep the FIM OPM-parity frontier parked behind product validation unless a user-visible defect
    requires it.
 
 ## License

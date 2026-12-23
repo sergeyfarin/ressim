@@ -22,12 +22,18 @@ The [milestone](https://github.com/sergeyfarin/ressim/milestone/1) has no open i
 
 Current execution order (reconciled 2026-12-23):
 
-1. [#52 — Run SPE5, then SPE3](https://github.com/sergeyfarin/ressim/issues/52), in the order of
+1. [#212 — Audit the numerical robustness of the sensitivity studies](https://github.com/sergeyfarin/ressim/issues/212)
+   (P0), a prerequisite for the next public release. Slices A
+   ([#216](https://github.com/sergeyfarin/ressim/issues/216), rate-to-BHP switch) and B
+   ([#217](https://github.com/sergeyfarin/ressim/issues/217), layered kv/kh) are done; slice C
+   ([#218](https://github.com/sergeyfarin/ressim/issues/218), compositional phase appearance)
+   is open. The parent then needs its closing table and a release recommendation per workflow.
+2. [#52 — Run SPE5, then SPE3](https://github.com/sergeyfarin/ressim/issues/52), in the order of
    §4a. The engine enablers, SPE5's published-stop run and its JutulDarcy bands are done; what
    remains is SPE5's published curves, SPE3's 3-D reference, a browser budget and native/WASM
    parity. C13 ([#29](https://github.com/sergeyfarin/ressim/issues/29))
    is complete: chart sourcing shipped in `1490f34`, per-cell composition views after it.
-2. [#56 — Benchmark signals](https://github.com/sergeyfarin/ressim/issues/56): act on what the
+3. [#56 — Benchmark signals](https://github.com/sergeyfarin/ressim/issues/56): act on what the
    nightly run flags against the re-baselined records in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
    Its tracked same-model gaps are [#104](https://github.com/sergeyfarin/ressim/issues/104)
    (`gas-rate` FGIT above Flow after report-step refinement),
