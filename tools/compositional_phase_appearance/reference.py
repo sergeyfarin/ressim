@@ -6,11 +6,11 @@ substitutions, run by the pinned `flowexp_comp`, and reduced to one compact fixt
 component inventories, and so the cumulative production, come from OPM's own PTFlash at the
 reference's own `(p, z)`: ResSim's EOS never touches this file.
 
-Every run is tried at each Newton tolerance in `NEWTON_TOLERANCES`, tightest first, and the
-tightest that completes is kept. The simulator's default is not converged enough to referee a
-1e-4 composition band, and close to the saturation pressure it often aborts. Every attempt's
-outcome is recorded, so an abort stays visible to the judge. Loosening to 1e-6 does complete most
-of the aborted runs, but moves the pressure by up to 0.08 bar, so it cannot referee 0.02 bar.
+Every run is made at `NEWTON_TOLERANCE`, and only a run that completes there referees; the judge
+sends the rest to JutulDarcy. Close to the saturation pressure many abort. Each is also tried at the
+simulator's default, which is not converged enough to referee a 1e-4 composition band; that
+outcome is recorded and never judges. Nothing between the two completes any of the aborted runs,
+and 1e-6 completes most of them but moves the pressure by up to 0.08 bar.
 
 Usage:  python3 tools/compositional_phase_appearance/reference.py [--check] [--keep DIR]
 """
@@ -39,7 +39,7 @@ SURFACE = (1.0, 288.15)  # STCOND 15.0 1.0
 # surface liquid is accumulated over chunks that each produce at least this share of the cell.
 SURFACE_CHUNK = 1e-3
 DEFAULT_NEWTON_TOLERANCE = "1e-7"
-NEWTON_TOLERANCES = ("1e-10", DEFAULT_NEWTON_TOLERANCE)
+NEWTON_TOLERANCE = "1e-10"
 COLUMNS = ["time_days", "pressure_bar", "sgas", "x0", "x1", "x2", "y0", "y1", "y2",
            "z0", "z1", "z2", "produced0_mol", "produced1_mol", "produced2_mol",
            "surface_liquid_m3", "fopt_sm3", "end_rate_mol_per_day"]
@@ -87,16 +87,16 @@ def report_times(variant: dict, split: int) -> list[tuple[float, bool]]:
 
 def run(study: dict, variant: dict, fluid: str, split: int, work: Path, oracle: PtFlash,
         binary: str) -> dict:
-    """The tightest completing run, with the outcome of every tolerance."""
+    """The run at `NEWTON_TOLERANCE`, with the outcome of both tolerances."""
     tried = {t: attempt(study, variant, fluid, split, t, work, oracle, binary)
-             for t in NEWTON_TOLERANCES}
-    complete = [t for t, r in tried.items()
-                if matched(r)]
-    used = complete[0] if complete else NEWTON_TOLERANCES[0]
-    return {**tried[used], "newton_tolerance": used,
+             for t in (NEWTON_TOLERANCE, DEFAULT_NEWTON_TOLERANCE)}
+    kept = tried[NEWTON_TOLERANCE]
+    return {**kept, "newton_tolerance": NEWTON_TOLERANCE,
             "attempts": {t: {"steps_written": r["steps_written"],
                              "steps_accepted": r["steps_accepted"], "exit_code": r["exit_code"],
-                             **spread(tried[used], r)} for t, r in tried.items()}}
+                             "first_two_phase_days": next(
+                                 (row[0] for row in r["rows"] if row[2] > 0), None),
+                             **spread(kept, r)} for t, r in tried.items()}}
 
 
 def spread(kept: dict, other: dict) -> dict:
@@ -221,7 +221,7 @@ def main() -> None:
     for r in runs:
         first = next((row for row in r["rows"] if row[2] > 0), None)
         print(f"{r['fluid']:7}{r['variant']} /{r['split']:<3}"
-              f"kept {r['newton_tolerance']}; steps of {r['steps_requested']} "
+              f"steps of {r['steps_requested']} "
               f"{ {t: a['steps_written'] for t, a in r['attempts'].items()} }; first two-phase "
               f"{first[:3] if first else None}; final {r['rows'][-1][:3]}")
     header = json.dumps({

@@ -2,7 +2,7 @@
 """#218's fallback trajectory reference: JutulDarcy where `flowexp_comp` cannot referee.
 
 Runs `jutul_reference.jl` on the whole ladder and keeps, in `reference.json`'s row format, the runs
-`flowexp_comp` aborts on or does not bracket the onset of. Every other run only calibrates the two
+`flowexp_comp` does not complete at the study's Newton tolerance. Every other run only calibrates the two
 references against each other, and is reduced to its worst differences.
 
 The surface liquid is OPM's PTFlash at STCOND of what Jutul's cell lost, as in `reference.py`.
@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from ptflash import FALLBACK, HERE, REFERENCE, ROOT, SATURATION, STUDY, PtFlash, load, matched
+from ptflash import FALLBACK, HERE, REFERENCE, ROOT, STUDY, PtFlash, load, matched
 from reference import COLUMNS, report_times, surface_liquid
 
 AT = {c: i for i, c in enumerate(COLUMNS)}
@@ -70,15 +70,6 @@ def onset(run: dict) -> tuple | None:
     return None if i is None else (rows[i - 1][AT["pressure_bar"]], rows[i][AT["time_days"]])
 
 
-def cannot_referee(flow: dict, saturation_bar: float) -> str | None:
-    if not matched(flow):
-        return "flowexp_comp aborts" if flow["exit_code"] else "flowexp_comp cuts a step"
-    event = onset(flow)
-    if event and event[0] < saturation_bar:
-        return "flowexp_comp is single-phase below its own saturation pressure"
-    return None
-
-
 def difference(a: dict, b: dict) -> dict:
     at = {r[0]: r for r in b["rows"]}
     pairs = [(r, at[r[0]]) for r in a["rows"] if r[0] in at]
@@ -95,7 +86,7 @@ def main() -> None:
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--raw", type=Path, help="reuse this output of jutul_reference.jl")
     args = parser.parse_args()
-    study, saturation = load(STUDY), load(SATURATION)
+    study = load(STUDY)
     with tempfile.TemporaryDirectory() as tmp:
         raw = args.raw or Path(tmp) / "raw.json"
         if not args.raw:
@@ -111,10 +102,9 @@ def main() -> None:
     kept, agreement = [], []
     for ours in reduced:
         key = (ours["fluid"], ours["variant"], ours["split"])
-        why = cannot_referee(flow[key], saturation["fluids"][key[0]]["saturation_bar"])
-        if why:
-            kept.append({"why": why, **ours})
-        if matched(flow[key]):
+        if not matched(flow[key]):
+            kept.append(ours)
+        else:
             agreement.append({"run": f"{key[0]} {key[1]} /{key[2]}", **difference(ours, flow[key])})
     header = json.dumps({
         "schema": "ressim-phase-appearance-reference/1",

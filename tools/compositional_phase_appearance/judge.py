@@ -16,7 +16,7 @@ says nothing about the others:
 - `refinement`: every ResSim observable contracts over the three finest levels. One that does not
   has no error estimate, which #217's approved rule makes inconclusive, never contradicted.
 
-A level `flowexp_comp` aborts on, or whose onset it does not bracket, is judged against the
+A level `flowexp_comp` does not complete at a Newton tolerance of 1e-10 is judged against the
 JutulDarcy fallback (`jutul_reference.json`). Without one its `time` and `trajectory` stay
 inconclusive, never passed.
 
@@ -170,16 +170,8 @@ def compare_level(run: Run, ref: dict, columns: list[str], variant: dict, p_init
                 failures["transition"].append(f"{name} {out[name]:.1e}")
         if ref_event and not (ref_event["t_before"] + TIME_TOLERANCE < event["t"]
                               <= ref_event["t"] + TIME_TOLERANCE):
-            miss = (f"appears at {event['t']:g} d, reference "
-                    f"({ref_event['t_before']:g}, {ref_event['t']:g}]")
-            # PTFlash calls a mixture unstable only when its trial sum exceeds 1 + 1e-5, so the
-            # reference can stay single-phase just below its own saturation pressure. A bracket
-            # that opens on such a state does not hold the event, and cannot referee it.
-            if ref_event["p_before"] < sat["saturation_bar"]:
-                missing["time"].append(f"{miss}, whose single-phase side is supersaturated "
-                                       f"({ref_event['p_before']:.5f} bar)")
-            else:
-                failures["time"].append(miss)
+            failures["time"].append(f"appears at {event['t']:g} d, reference "
+                                    f"({ref_event['t_before']:g}, {ref_event['t']:g}]")
 
     worst = dict.fromkeys(("pressure_bar", "sg", "composition", "cumulative"), 0.0)
     worst_surface, compared, surfaces = 0.0, 0, 0

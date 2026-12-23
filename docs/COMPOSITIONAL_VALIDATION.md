@@ -689,8 +689,8 @@ the second phase appear at the right pressure and time as the producer BHP is mo
 saturation pressure, natively and through the production worker?
 
 **Answer.** Yes. On all 40 runs the pressure, the time and the trajectory agree with an independent
-reference. `flowexp_comp` aborts on 7 runs and misplaces the onset on an eighth, all close to the
-saturation pressure; JutulDarcy referees those. The component balance misses the proposed band at
+reference. `flowexp_comp` referees the 31 runs it completes at a Newton tolerance of 1e-10. It aborts
+on the other 9 just above the saturation pressure, and JutulDarcy referees those. The component balance misses the proposed band at
 every BHP, and at 112 and 109 bar that drift stops the late production totals from refining, so those
 rows are *inconclusive* on refinement.
 
@@ -718,12 +718,12 @@ the 0.05 bar band, so each fluid is judged against its own.
   PTFlash calls a mixture unstable only once its trial sum exceeds 1 + 1e-5, so its *verdict* flips
   0.0018 bar lower; the thermodynamic value is the one used.
 - **Oracle 2, trajectory.** `flowexp_comp` on the same deck at the same timesteps. Neither side is
-  converged in time, so they are compared level by level and never across levels. A run counts only if
-  its log shows one accepted timestep per step asked for; all that complete do.
+  converged in time, so they are compared level by level and never across levels. A run referees only
+  if it completes at a Newton tolerance of 1e-10 with one accepted timestep per step asked for.
 - **Oracle 2's fallback.** JutulDarcy, which shares no code with OPM or ResSim, on the same ladder.
-  It completes all 40 runs without cutting a step. Where `flowexp_comp` ran at its tight tolerance
+  It completes all 40 runs without cutting a step. On the 31 runs `flowexp_comp` completes
   the two agree within 0.00023 bar, 8e-7 in saturation and 4e-7 in composition, with the onset in
-  the same step. It judges only the runs `flowexp_comp` cannot. Its surface liquid is PTFlash at
+  the same step. It judges the other 9. Its surface liquid is PTFlash at
   `STCOND` of what its cell lost, the step `flowexp_comp`'s own production goes through.
 
 #### Verdicts
@@ -747,10 +747,11 @@ separately because they have different oracles.
 | `deck` | 80 | 109.8811 → 109.5182 | 0.09531 / (0.09375, 0.09531] | 0.0002 | 6.6e-7 | 1.8e-7 | 0.001% | 6.5e-9 → 1.3e-6 | supported | supported | supported | **contradicted** | supported |
 | `pinned` | 112 | never | never / never | 0.0002 | 0 | 2.0e-8 | 0.007% | 8.2e-8 → 1.7e-6 | supported | supported | supported | **contradicted** | *inconclusive* |
 | `pinned` | 109 | 109.2921 → 109.2891 | 0.56094 / (0.55938, 0.56094]† | 0.0003 | 2.2e-7 | 3.6e-8 | 0.003% | 2.8e-8 → 1.1e-6 | supported | supported | supported | **contradicted** | *inconclusive* |
-| `pinned` | 100 | 109.3051 → 109.2770 | 0.18750 / (0.18594, 0.18750] | 0.0074 | 8.1e-6 | 6.9e-7 | 0.021% | 1.3e-8 → 1.2e-6 | supported | supported | supported | **contradicted** | supported |
+| `pinned` | 100 | 109.3051 → 109.2770 | 0.18750 / (0.18594, 0.18750] | 0.0001 | 1.0e-6 | 9.6e-8 | 0.001% | 1.3e-8 → 1.2e-6 | supported | supported | supported | **contradicted** | supported |
 | `pinned` | 80 | 109.3478 → 109.2517 | 0.09688 / (0.09531, 0.09688] | 0.0002 | 6.7e-7 | 3.2e-7 | 0.001% | 6.2e-9 → 1.3e-6 | supported | supported | supported | **contradicted** | supported |
 
-† JutulDarcy. "Worst" covers every level and every shared report. The surface liquid,
+† JutulDarcy at /16. It also referees `deck` 109 bar /4 and /8, and `pinned` 109 bar /2, /4, /8 and
+100 bar /8. "Worst" covers every level and every shared report. The surface liquid,
 reported on `deck` only because `pinned-ternary` pins no surface conditions, is compared on all 20
 `deck` runs and is never worse than 0.008%. All 40 native runs reached the requested 20 d with no retries. All 20
 `pinned` runs completed through the worker **bit for bit equal** to native, so this study adds no
@@ -807,21 +808,25 @@ average rate and the end-of-step rate as separate columns, and the solver work.
    ([#256](https://github.com/sergeyfarin/ressim/issues/256)). At its default 1e-7 it moves by up to
    0.015 bar and 1.3e-4 in composition from its own answer at 1e-10. The first pass of this study used
    the default and found an apparent composition failure of 1.3e-4 at 80 bar. At 1e-10 the same
-   comparison is below 1e-6. The reference therefore uses 1e-10, or the default on the two runs
-   where only that completes. On `pinned` 100 bar /8 that costs 0.007 bar, the largest pressure
-   difference in the table. The error is the reference's: against JutulDarcy, ResSim is within
-   0.00012 bar and 3e-8 in composition on that run.
+   comparison is below 1e-6. A run at the
+   default therefore never referees. Two runs complete only there, `pinned` 109 bar /2 and 100 bar /8.
+   On the second, ResSim is 0.0074 bar from `flowexp_comp` at the default and 0.00012 bar from JutulDarcy.
    The same error explains the composition drift in C12's committed BHP fixture.
 3. **The reference aborts near `p_sat`** on `deck` 109 bar /4, /8, /16 and 100 bar /16, and on
-   `pinned` 109 bar /4, /8, /16. Its Newton stops converging just above the saturation pressure and
-   gives up after ten step cuts. Loosening to 1e-6 lets most of these finish but moves the pressure
-   by up to 0.08 bar, so it cannot judge a 0.02 bar band. ResSim and JutulDarcy complete all of
-   them, and agree within 0.0003 bar.
-4. **`flowexp_comp` places one onset a step late.** On `pinned` 109 bar /2 ResSim appears at 0.5875 d
-   and `flowexp_comp` one step later, from a single-phase state at 109.28889 bar: 0.0003 bar *below*
-   its own saturation pressure, inside PTFlash's 1e-5 margin. JutulDarcy appears at 0.5875 d too.
-   The judge therefore sends such a level to the fallback. **That rule was added after seeing the
-   result**; against `flowexp_comp` alone the row's time verdict would be contradicted.
+   `pinned` 109 bar /2, /4, /8, /16 and 100 bar /8. Its Newton stops converging just above the
+   saturation pressure and gives up after ten step cuts. No tolerance between 1e-10 and the default
+   helps: 1e-9 and 1e-8 abort on all nine at the same report as 1e-10, and so do 3e-10, 3e-9, 3e-8 and
+   5e-8 on `pinned` 100 bar /8, the only run they were tried on. Loosening to 1e-6 lets most finish but moves the
+   pressure by up to 0.08 bar, so it cannot judge a 0.02 bar band. ResSim and JutulDarcy complete all
+   of them, and agree within 0.0003 bar.
+4. **At its default tolerance `flowexp_comp` places one onset a step late.** On `pinned` 109 bar /2
+   ResSim and JutulDarcy appear at 0.5875 d and `flowexp_comp` at 0.6 d, from a single-phase state at
+   109.28889 bar: 0.0003 bar *below* its own saturation pressure, inside PTFlash's 1e-5 margin. The
+   run aborts at 1e-10, so it does not referee.
+
+**The 1e-10 rule was set after seeing results**, with the owner's agreement (2026-12-23). It replaces a
+rule for the late onset alone and a fallback to the default tolerance. It changes no verdict except
+that, against `flowexp_comp` at its default, `pinned` 109 bar's *time* would be contradicted.
 
 **What this does not cover:** rate control, water, more than one cell, other mixtures.
 

@@ -152,8 +152,8 @@ def no_fallback(row: Row) -> None:
     row.fallback["runs"] = []
 
 
-def fallback_only_at_the_wrong_onset(row: Row) -> None:
-    """`flowexp_comp` alone cannot place this level's onset, and here the fallback is gone too."""
+def no_fallback_for_one_aborted_level(row: Row) -> None:
+    """`flowexp_comp` completes /2 only at its default tolerance, which may not referee it."""
     row.fallback["runs"] = [r for r in row.fallback["runs"] if r["split"] != 2]
 
 
@@ -212,7 +212,7 @@ CASES = (
     ("deck", "b109", fallback_aborted, {**DRIFTS, "time": I, "trajectory": I}),
     ("deck", "b109", pressure_moved, {**DRIFTS, "trajectory": C}),
     ("deck", "b109", one_step_late, {**DRIFTS, "time": C}),
-    ("pinned", "b109", fallback_only_at_the_wrong_onset, {**DRIFTS, "time": I}),
+    ("pinned", "b109", no_fallback_for_one_aborted_level, {**DRIFTS, "time": I, "trajectory": I}),
     ("deck", "b080", onset_above_saturation, {"transition": C}),
     ("deck", "b080", surface_liquid_doubled, {"trajectory": C, "refinement": I}),
     ("deck", "b109", surface_liquid_doubled, {**DRIFTS, "trajectory": C}),

@@ -12,8 +12,8 @@ The committed inputs and fixtures are in `opm/compositional/depletion/appearance
 | --- | --- |
 | `study.json` | The frozen ladder: the worker payload, both fluids, the BHPs and the timestep levels. The engine tests, the worker runner, the decks and the judge all read this one file. |
 | `saturation_pressure.json` | Oracle 1, from `saturation.py`. |
-| `reference.json` | Oracle 2, from `reference.py`: one run per fluid × BHP × level, with the outcome of every Newton tolerance tried. |
-| `jutul_reference.json` | Oracle 2's fallback, from `jutul_reference.py`: the eight runs `flowexp_comp` aborts on or misplaces the onset of, and how closely the two simulators agree on the other runs. |
+| `reference.json` | Oracle 2, from `reference.py`: one run per fluid × BHP × level, at a Newton tolerance of 1e-10, with the outcome at the simulator's default beside it. |
+| `jutul_reference.json` | Oracle 2's fallback, from `jutul_reference.py`: the nine runs `flowexp_comp` does not complete at a Newton tolerance of 1e-10, and how closely the two simulators agree on the other runs. |
 
 Every variant runs on two fluids. `deck` is the committed deck's. `pinned` is `pinned-ternary`,
 which OPM's `ThreeComponentFluidSystem` hard-codes and which is the only ternary the worker

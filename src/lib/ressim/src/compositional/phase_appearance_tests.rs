@@ -8,7 +8,7 @@
 //!
 //! 1. `saturation_pressure.json`: the bisected PTFlash stability test. Static; no transport code.
 //! 2. `reference.json`: `flowexp_comp` on the same ladder at the same timesteps, with
-//!    `jutul_reference.json`, JutulDarcy, on the runs where it aborts or misplaces the onset.
+//!    `jutul_reference.json`, JutulDarcy, on the runs it does not complete at 1e-10.
 //!
 //! Every variant runs on two fluids. `deck` is the committed deck's, which #218 studies. `pinned`
 //! is `pinned-ternary`, whose critical constants are rounder; it is the only ternary the worker
@@ -495,7 +495,7 @@ fn comp_depletion_appearance_trajectory_matches_the_reference_at_matched_timeste
     }
     // Every run is compared, and the ten above the saturation pressure have no onset.
     assert_eq!((compared, onsets, surfaces), (40, 30, 20));
-    assert_eq!(fallback.runs.len(), 8);
+    assert_eq!(fallback.runs.len(), 9);
 }
 
 /// The component balance drifts by at most Newton's residual tolerance per accepted step.
