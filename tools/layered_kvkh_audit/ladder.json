@@ -15,12 +15,15 @@
   "report_dt_days": 0.5,
   "breakthrough_water_cut": 0.01,
   "prerequisite_points": [[0.001, 1], [1.0, 1]],
-  "bands_status": "proposed",
+  "bands_status": "approved",
+  "bands_basis": "Approved by the owner on 2026-12-22 (#235), after the results were seen. relative_of_flow_change, numerical_error_multiple, allocation_sum_relative, unresolved_richardson_multiple and contraction_limit are #217's text, unchanged. closure_of_pore_volume: 1e-6 is #217's text and stays for IMPES; 2e-5 for FIM is an exception for this study only, a round value just above the worst closure on these runs of FIM (1.3e-5) and of Flow itself (1.5e-5): it asks no more of FIM than the reference delivers. It is no statement that FIM conserves mass well enough and no bound on the error in an observable; revisit it when #233 is resolved. refinement_noise_floor: a ResSim sequence that does not contract is inconclusive (owner, 2026-12-22, on the PR #253 review: a missing error estimate is not a contradiction). With a full spread over the three levels below the floor it is labelled noise; above it, where Flow's sequence contracts, it is listed as ResSim not converged where Flow is. max_band_of_flow_change: a band at or above this multiple of Flow's change supports nothing.",
   "bands": {
-    "relative_of_flow_change": 0.10,
+    "relative_of_flow_change": 0.1,
     "numerical_error_multiple": 2.0,
+    "max_band_of_flow_change": 1.0,
     "allocation_sum_relative": 1e-9,
-    "closure_of_pore_volume": 1e-6,
+    "closure_of_pore_volume": { "fim": 2e-5, "impes": 1e-6 },
+    "refinement_noise_floor": { "fraction": 2e-5, "d": 0.05, "bar": 0.05 },
     "unresolved_richardson_multiple": 2.0,
     "contraction_limit": 0.8
   }

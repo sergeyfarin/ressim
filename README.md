@@ -182,8 +182,8 @@ Full `cargo test` is not used as a gate, because FIM diagnostic tests can domina
   (`comp_co2_1d`) on the compositional engine.
 - Every scenario declares its solver and says why. Gas, black-oil and capillary cases run FIM by
   default (`gas_injection`, `gas_drive`, `spe1_gas_injection`, `dep_gas_pz`, `dep_pvt`,
-  `wf_capillary`). The
-  other oil/water cases run IMPES. `wf_numerics` runs the two side by side.
+  `wf_capillary`), and so does `sweep_combined`, for interactive runtime. The other oil/water
+  cases run IMPES. `wf_numerics` runs the two side by side.
 - OPM Flow references are precomputed offline and bundled as nineteen parsed artifacts. Every
   simulation in the browser runs in local WebAssembly.
 - The engine also builds as a native Python module (`crates/ressim-py`, PyO3), with its browser
@@ -207,9 +207,10 @@ Full `cargo test` is not used as a gate, because FIM diagnostic tests can domina
 - A separate isothermal compositional engine (Peng–Robinson EOS, two to ten components with
   binary interactions, phase appearance and disappearance, compositional wells, and an optional
   immiscible water phase with Stone II three-phase relative permeability). Pinned fluids:
-  a C1/C10 binary, a CO₂/C1/C10 ternary, and the six-component SPE5 fluid from OPM's
-  `Spe5FluidSystem`. It is validated natively against OPM's
-  compositional simulator and not yet offered in the app.
+  a C1/C10 binary, a CO₂/C1/C10 ternary, the six-component SPE5 fluid from OPM's
+  `Spe5FluidSystem`, and the nine-component SPE3 fluid. It is validated natively against OPM's
+  compositional simulator. The app offers it through `comp_co2_1d`; the SPE5 and SPE3 cases are
+  authored but not yet offered.
 
 ### Analytical and Diagnostic Surfaces
 
@@ -225,7 +226,8 @@ Full `cargo test` is not used as a gate, because FIM diagnostic tests can domina
 - Scenario-first case selection through `ScenarioPicker.svelte`, with scenario-owned parameters,
   sensitivity dimensions, per-variant run sweeps and references.
 - Worker-based execution to keep the UI responsive.
-- 3D scalar visualization for pressure, water saturation, gas saturation, permeability, and porosity.
+- 3D scalar visualization for pressure, water saturation, gas saturation, permeability, and porosity,
+  plus overall mole fractions for compositional runs.
 - Shared chart layout system for runtime and comparison views.
 
 ## Benchmarks
@@ -340,14 +342,17 @@ page" is demonstrated rather than asserted; see `docs/ARCHITECTURE_SPLIT_PLAN_20
 The limited public release is deployed. See `ROADMAP.md` for current ordering. The next
 priorities are:
 
-1. Extend the compositional engine, whose `comp_co2_1d` product path is complete
+1. Finish the numerical-robustness audit of the sensitivity studies
+   ([#212](https://github.com/sergeyfarin/ressim/issues/212)), a prerequisite for the next
+   public release.
+2. Extend the compositional engine, whose `comp_co2_1d` product path is complete
    ([#29](https://github.com/sergeyfarin/ressim/issues/29)), to SPE5 and then SPE3
    ([#52](https://github.com/sergeyfarin/ressim/issues/52)).
-2. Keep the benchmark signals clean after the re-baseline
+3. Keep the benchmark signals clean after the re-baseline
    ([#56](https://github.com/sergeyfarin/ressim/issues/56)), and add the second SPE-style
    black-oil case ([#12](https://github.com/sergeyfarin/ressim/issues/12), blocked on #16/#17).
-3. Add scenario enablers only with consuming cases and independent references.
-4. Keep the FIM OPM-parity frontier parked behind product validation unless a user-visible defect
+4. Add scenario enablers only with consuming cases and independent references.
+5. Keep the FIM OPM-parity frontier parked behind product validation unless a user-visible defect
    requires it.
 
 ## License

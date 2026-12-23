@@ -158,7 +158,7 @@ LBC also reads the compressibility factor off the fluid state; it is not derived
 | Reservoir temperature | 423.15 K (150 °C) for the binary and ternary; 344.261 K (160 °F) for SPE5 |
 | Second fixture isotherm | 333.15 K (60 °C) — proves temperature reaches the EOS |
 | Pressure envelope | 10–500 bar (1e6–5e7 Pa) |
-| Surface conditions | **not yet pinned** — owed by C5, see §6 |
+| Surface conditions | 1 atm (101 325 Pa) and 288.71 K, a single equilibrium stage — pinned by C5, see §6 |
 
 ## 2. Symbol and unit conventions
 
@@ -663,7 +663,7 @@ No existing black-oil benchmark tolerance is changed by any of this.
 | C3 | Stability and scalar PT flash | **COMPLETE** | `fluid/{stability,flash}.rs`; 7 `comp_stability_*`, 12 `comp_flash_*`, 4 `comp_rr_*`; 47/47 states match OPM |
 | C4 | Equilibrium and property derivatives | **COMPLETE** | `fluid/derivatives.rs`; 11 `comp_derivatives_*` tests |
 | C5 | Transport properties and surface flash | **COMPLETE** | `fluid/transport.rs`; 17 `comp_transport_*` / `comp_surface_*` tests |
-| C6 | **THERMO-READY** | **DECLARED** | `scripts/validate-compositional.sh`; 110 tests; 7 620-sample domain sweep. External flash parity met (§3a); **trajectory parity remains blocked** (§3b) |
+| C6 | **THERMO-READY** | **DECLARED** | `scripts/validate-compositional.sh`; 110 tests; 7 620-sample domain sweep. External flash parity met (§3a). Trajectory parity was blocked when C6 closed; the oracle has been available since 2026-09-16 (§3b) and C12 reports against it |
 | C7 | Component layout and state | **COMPLETE** | `compositional/{layout,state}.rs`; 30 `comp_layout_*` / `comp_state_*` tests |
 | C8 | Cell inventory, accumulation and scaling | **COMPLETE** | `compositional/accumulation.rs`; 19 `comp_accumulation_*` / `comp_scaling_*` tests |
 | C9 | Component face flux, gravity and global assembly | **COMPLETE** | `compositional/{flux,assembly}.rs`; 33 `comp_flux_*` / `comp_assembly_*` / `comp_gravity_*` tests |

@@ -49,7 +49,8 @@ oil, free gas, dissolved gas) as surface volumes. It then recovers the cell stat
 at the new pressure on `Vp(p)` (`impes/closure.rs`). A Newton loop drives `V(p, N(p)) = Vp(p)`, so
 the pressure equation's `c_t` below only supplies the first guess. The original design, kept here
 for context, moved water and gas by volume and set S_o = 1 − S_w − S_g. That booked storage errors
-as oil. Two-phase IMPES still works that way. See `docs/BLACK_OIL_VALIDATION.md` §2 (#37).
+as oil. See `docs/BLACK_OIL_VALIDATION.md` §2 (#37). Two-phase IMPES moved to the same
+conservative closure with #63 (§4b there).
 
 ### CFL Check
 
@@ -135,8 +136,8 @@ its own diagnostic. That was wrong, and the correction matters:
   production versus actual stock-tank oil inventory depletion. It is not backed out as a
   residual.
 
-FIM and three-phase IMPES both conserve oil mass, so on them the oil diagnostic is a genuine
-conservation check. See `docs/THREE_PHASE_VALIDATION.md` section 4.
+FIM and both IMPES modes conserve oil mass, so the oil diagnostic is a genuine conservation
+check. See `docs/THREE_PHASE_VALIDATION.md` section 4.
 
 ## Remaining Gaps
 
@@ -148,5 +149,3 @@ These are envelope limits, not validation debt:
   gas-condensate behavior is outside the envelope. The OPM decks use dry-gas `PVDG` to match.
 - **`gas_injection`'s OPM reference is a 1D twin** of its base case. It is graded against Flow and
   drawn on the charts, but there is no three-phase analytical reference to compare with.
-- **A +4 % cumulative-oil bias** against OPM on `gas_drive` is inside the acceptance band but
-  unexplained.

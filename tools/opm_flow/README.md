@@ -10,11 +10,11 @@ uv run --directory tools/opm_flow python -m opm_flow_tool.cli run-flow wf_bl1d
 uv run --directory tools/opm_flow python -m opm_flow_tool.cli build-artifacts all
 ```
 
-Current scope is deliberately narrow while FIM is postponed: `wf_bl1d` and `spe1_gas_injection`. Generated artifacts include provenance and unit metadata even when no parsed OPM summary is available yet.
+The cases are the `OpmCase` entries in `opm_flow_tool/cases.py`, nineteen as of 2026-12-23. Generated artifacts include provenance and unit metadata even when no parsed OPM summary is available yet.
 
 ## Summary parsing (RUNSUM/SEPARATE → `.RSM`)
 
-Both decks request `RUNSUM` + `SEPARATE` in their `SUMMARY` section, so a real `flow` run writes a text `.RSM` summary alongside the binary output. `build_artifact()` looks for `<run-root>/<case-key>/*.RSM`; if found, `opm_flow_tool/summary.py` parses it and the artifact status becomes `parsed` with real series data. If the run directory exists but no `.RSM` is found, status is `flow-run`; if the `.RSM` exists but fails to parse (or is missing an expected curve), status is `error` with the reason in `notes`. Never crashes `build-artifacts all` for one bad case.
+The decks request `RUNSUM` + `SEPARATE` in their `SUMMARY` section, so a real `flow` run writes a text `.RSM` summary alongside the binary output. `build_artifact()` looks for `<run-root>/<case-key>/*.RSM`; if found, `opm_flow_tool/summary.py` parses it and the artifact status becomes `parsed` with real series data. If the run directory exists but no `.RSM` is found, status is `flow-run`; if the `.RSM` exists but fails to parse (or is missing an expected curve), status is `error` with the reason in `notes`. Never crashes `build-artifacts all` for one bad case.
 
 The parser's column-layout assumptions (fixed-width fields, uniform gap between columns, header/data separator found by scanning forward from the `TIME` row rather than taking the first dashed line in the page) were reverse-engineered from and validated against **real** `flow 2026.04` output — see `tests/fixtures/*.RSM`, which are trimmed excerpts of actual runs, not hand-authored samples. `flow 2026.10` writes the same layout: every catalog artifact rebuilt from 2026.10 runs on 2026-11-30 came out identical (#166). A different Flow version could format differently; if a future run disagrees, fix `summary.py` and its fixtures together against a fresh real run.
 
@@ -26,6 +26,9 @@ The small-direct inventory tests need Flow's system numpy/opm.io environment; fr
 They verify irregular accepted-step integration, surface water/gas injection, and missing or
 nonfinite inventory evidence. The artifact-only uv environment skips these optional tests.
 
-## Known deck-physics caveat (2026-07-16)
+## Deck pitfalls
 
-The `wf_bl1d` OPM reference deck runs successfully and parses cleanly, but its oil-rate behavior is suspect: FOPR is negligible (~1e-4 sm3/day) and essentially flat for the entire 50-day run, while FWPR tracks FWIR almost exactly from the very first 0.25-day timestep — i.e. the deck shows near-instant water breakthrough rather than a Buckley-Leverett-style front arriving after significant PVI. This was **not** debugged further (out of scope for the pipeline work that surfaced it); treat the current `wf_bl1d.json` artifact's oil-rate/water-rate series as parsed-and-plumbed but **not yet validated as a meaningful reference** until this is investigated. See `TODO.md`.
+The `wf_bl1d` oil-rate defect recorded here on 2026-07-16 (FOPR near zero from the first step) was a
+`COMPDAT` item shift. It was fixed on 2026-07-24, and the committed artifact comes from the corrected
+deck. That entry and the other deck defects this repository has shipped are in
+[`deck-pitfalls.md`](../../.claude/skills/opm-reference-pipeline/deck-pitfalls.md).

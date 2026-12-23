@@ -93,7 +93,10 @@ claim.
 
 The manifest also lists the opt-in [`spe5` JutulDarcy diagnostic](../../docs/SPE5_VALIDATION.md#reproducer-and-gates).
 Run it with `--case spe5` to compare through the first shut-in. Its report includes producer water
-cut and the cutoff coverage. The six cases above are the scorecard inventory.
+cut and the cutoff coverage. `spe5_shut_in` (#183) runs Case 1 to its published shut-in, has
+acceptance bands and a scorecard row, and is checked by
+`bash scripts/validate-compositional.sh spe5`. The six cases above are the rest of the scorecard's
+compositional inventory.
 
 The compositional half needs neither `flowexp_comp` nor the OPM Python bindings: the fixture is
 committed and `opm.io` is imported only for live Flow output. Re-baseline deliberately, on a
@@ -170,5 +173,5 @@ byte. `water_injection/` is a JutulDarcy reference and was not affected.
 
 Not re-run: the black-oil `flow` references under `../reference-decks/`. `libopm-simulators-bin`
 (which ships `/usr/bin/flow`) was not reinstalled by the upgrade, so their manifests still name
-`flow 2026.04 (Ubuntu 2026.04-1~noble)`, which is what produced them. Their move to the packaged
-2026.10 is #166's Part A.
+`flow 2026.04 (Ubuntu 2026.04-1~noble)`, which is what produced them. They moved to the
+packaged 2026.10 on 2026-11-30 (#166).

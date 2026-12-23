@@ -58,10 +58,13 @@ cumulatives 0.01%. SPE1 unchanged.
 That cost belongs to B's OPM-faithful in-Newton switching, and the registry already recorded it
 for Y2b3. Evidence: worklog "FIM-BUBBLE-001".
 
-## 1b. Bubble-point PVT boundary conventions (FIM-KINK-001 J1) — **open, coupled**
+## 1b. Bubble-point PVT boundary conventions (FIM-KINK-001 J1) — **resolved 2026-10-08**
 
-Owned by [#35](https://github.com/sergeyfarin/ressim/issues/35). The remaining issue is the
-saturated derivative path selected when an undersaturated Rs primary sits exactly at Rs_sat(p).
+Closed with [#35](https://github.com/sergeyfarin/ressim/issues/35) by FIM-KINK-003 (`d26c6c1`):
+the boundary now takes the undersaturated partials, as OPM does, and the top Rs knot takes the
+segment to its left. The rest of this section is the record from before the fix.
+
+The remaining issue was the saturated derivative path selected when an undersaturated Rs primary sits exactly at Rs_sat(p).
 The former flat-Rs convention above the last table row is fixed (`1867ec0` / `fb662a8`,
 FIM-KINK-002), including the redissolving SPE1 Case 2 physics discrepancy. The generated-deck
 dep-pvt gas gap was separately fixed through #55's SGOF sampling; it is not evidence for J1.
@@ -191,10 +194,12 @@ The harness still deliberately leaves these outside it:
   (its summary integrates end-of-step rates over report intervals), and compositional cases on
   that common scorecard. #51 separately adds a JutulDarcy compositional dew-point admission
   fixture; see [SPE3 validation](SPE3_VALIDATION.md).
-- **SPE3 / SPE5.** Full-case execution remains #52, after the remaining engine enablers
-  (#45–#51). Component capacity and SPE5's fluid (#45), sparse linear routes (#49), and SPE3's
+- **SPE3 / SPE5.** The engine enablers (#45–#51) are closed. SPE5 Case 1 runs to its published stop
+  and is graded against JutulDarcy on the scorecard (#154, #183); its published curves and SPE3's
+  3-D reference remain on #52. Component capacity and SPE5's fluid (#45), sparse linear routes (#49), and SPE3's
   characterization, staged separation and dew-point admission (#51) are implemented. The latter
-  validates a small 1D depletion case, not the full SPE3 reservoir.
+  validates a small 1D depletion case, not the full SPE3 reservoir, which has a full-horizon
+  native replay (#157) but no independent reference yet.
 - **CI.** CI has no Flow. A committed Flow-output cache would let CI run the check, but it would
   cost several MB of reference fields in the repository. Not worth it while the gate takes 20 s
   locally.

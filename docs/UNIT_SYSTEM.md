@@ -1,7 +1,7 @@
 # Unit System Documentation
 
 ## Overview
-The ReServoir SIMulator (ressim) uses **consistent oil-field units throughout** all calculations.
+The ReServoir SIMulator (ressim) uses **one consistent metric unit set (bar, m, day, mD, cP) throughout** all calculations.
 
 ## Base Units
 
@@ -24,7 +24,7 @@ The ReServoir SIMulator (ressim) uses **consistent oil-field units throughout** 
 - **Formula:** T = 8.5269888e-3 × k[mD] × A[m²] × λ[1/cP] / L[m]
 - **Meaning:** Flow rate per unit pressure drop across a block interface
 
-The current Rust implementation defines this as `DARCY_METRIC_FACTOR` in `src/lib/ressim/src/step.rs`. Older `0.001127` references in this repository described a different oilfield-unit convention and were stale.
+The current Rust implementation defines this as `DARCY_METRIC_FACTOR` in each module that needs it (`docs/TRANSMISSIBILITY_FACTOR.md` lists them). Older `0.001127` references in this repository described a different oilfield-unit convention and were stale.
 
 ### Well Productivity Index (PI)
 - **Symbol:** PI
@@ -56,7 +56,7 @@ FluidProperties {
     mu_o: 1.0,      // Oil viscosity [cP]
     mu_w: 0.5,      // Water viscosity [cP]
     c_o: 1e-5,      // Oil compressibility [1/bar]
-    c_w: 3e-6,      // Water storage-term compressibility [1/bar]
+    c_w: 3e-6,      // Water compressibility [1/bar]
 }
 ```
 
@@ -69,7 +69,7 @@ FluidProperties {
 Current PVT note:
 - Constant-PVT input remains the default for many teaching scenarios.
 - Black-oil PVT mode is also available: pressure-dependent `B_o`, `B_g`, `R_s`, `mu_o`, and `mu_g` can be generated from correlations or supplied through tabular input.
-- `c_w` currently acts only as a water storage-term approximation in the pressure/accumulation model. It should not be interpreted as a full pressure-dependent `B_w(p)` implementation; the runtime still uses a constant `B_w` denominator in transport, wells, and reporting.
+- Water is pressure-dependent: `1/B_w(p) = (1 + X(1 + X/2))/B_w,ref` with `X = c_w (p − p_ref)`, the constant-compressibility form OPM uses for `PVTW` (`water_inverse_fvf_generic` in `src/lib/ressim/src/pvt.rs`).
 
 ## Rock and Fluid Properties (Default Values)
 
@@ -105,7 +105,7 @@ Interpretation note:
 
 ```rust
 GridCell {
-    porosity: 0.2,        // Porosity [dimensionless, 0-1]
+    porosity: 0.2,        // Porosity [dimensionless, 0-1]; typical value, passed to the constructor
     perm_x: 100.0,        // Permeability x-direction [mD]
     perm_y: 100.0,        // Permeability y-direction [mD]
     perm_z: 10.0,         // Permeability z-direction [mD] (vertical, typically lower)
@@ -125,7 +125,7 @@ GridCell {
 ## Grid Dimensions (Default Values)
 
 ```rust
-ReservoirSimulator::new(nx, ny, nz) {
+ReservoirSimulator::new(nx, ny, nz, porosity) {
     dx: 10.0,         // Cell size x-direction [m]
     dy: 10.0,         // Cell size y-direction [m]
     dz: vec![1.0; nz], // Cell size z-direction per layer [m]
@@ -162,10 +162,13 @@ simulator.add_well(i, j, k, bhp_bar, well_radius_m, skin, injector)
 ```rust
 let state = simulator.get_grid_state()
 ```
-Returns array of GridCell objects with current state:
+Returns one object holding a flat array per property, each with one value per cell
+(`api::GridState` in `src/lib/ressim/src/api.rs`):
 - **pressure** [bar]
 - **sat_water** [dimensionless]
 - **sat_oil** [dimensionless]
+- **sat_gas** [dimensionless]
+- **rs** [Sm³/Sm³]
 
 ## Transmissibility Calculation Details
 
@@ -252,13 +255,11 @@ If converting between systems:
 
 3. **Saturation clamping:** Saturations are clamped to [0, 1] after each update to maintain physical validity.
 
-4. **Material balance:** While the IMPES method is not strictly conservative (due to splitting), material balance errors are typically small for small time steps and reasonable mobility ratios.
+4. **Material balance:** both IMPES modes transport component surface volumes and recover the saturations by closing the cell volume at the new pressure (`impes/closure.rs`, #37 and #63), so they conserve each component. Evidence: `docs/BLACK_OIL_VALIDATION.md` §4b.
 
-5. **Three-phase diagnostics:** water and gas cumulative material-balance errors are reported
-   explicitly. Oil saturation remains residual (`S_o = 1 - S_w - S_g`), but the oil diagnostic
-   is direct: reported stock-tank oil production is compared with stock-tank oil inventory
-   depletion. This checks the reporting/FVF path, not an independently transported oil-saturation
-   equation; see `docs/THREE_PHASE_VALIDATION.md` section 4.
+5. **Material-balance diagnostics:** water, oil and gas cumulative errors are each reported
+   explicitly. The oil one compares reported stock-tank oil production with stock-tank oil
+   inventory depletion; see `docs/THREE_PHASE_VALIDATION.md` section 4.
 6. **Black-oil solver safeguard:** below bubble point, the simulator can fall back to the base positive `c_o` in the pressure accumulation path to avoid destabilizing the IMPES pressure solve when saturated `B_o(P)` slope would otherwise imply a negative compressibility contribution. Full description of this and the other black-oil safeguards: `docs/BLACK_OIL_VALIDATION.md` section 3.
 
 7. **Default grid:** the constructor starts from 10 m × 10 m × 1 m cells and 100 mD / 100 mD / 10 mD permeability until scenario parameters overwrite them.

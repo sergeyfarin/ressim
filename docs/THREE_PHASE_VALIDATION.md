@@ -141,12 +141,10 @@ overstated it in another.
   Earlier documentation described oil as "residual" and "not reported explicitly"; that was
   wrong about the diagnostic and is corrected here.
 
-How strong a check that is depends on the solver. FIM solves an oil mass equation, and since #37
-three-phase IMPES transports all four black-oil masses and flashes them at the new pressure
-(`impes/closure.rs`). On both, the oil diagnostic is a genuine conservation check. Only two-phase
-IMPES still keeps oil as the residual saturation S_o = 1 − S_w. There the constraint holds by
-construction, and the oil diagnostic grades the reporting and FVF path rather than an independently
-transported oil equation.
+On every solver the oil diagnostic is a genuine conservation check. FIM solves an oil mass
+equation. Three-phase IMPES has transported all four black-oil masses and flashed them at the new
+pressure since #37 (`impes/closure.rs`), and two-phase IMPES has transported surface water and oil
+since #63. Neither IMPES mode takes oil as the residual saturation any more.
 
 Runtime scenarios do not inject oil, so no injection term appears in the oil balance.
 
