@@ -55,18 +55,18 @@ k_ro = ((1 - S_w - S_or) / (1 - S_wc - S_or))^n_o
 | Water viscosity | 0.5 | cP |
 | Oil compressibility | 1e-5 | 1/bar |
 | Water compressibility | 3e-6 | 1/bar |
-
-Water-compressibility note:
-- `c_w` is currently used as a storage-term approximation, not as a full pressure-dependent water formation-volume factor model. In the runtime path, `B_w` remains constant.
 | Porosity | 0.2 | — |
 | Horiz. permeability | 100 | mD |
 | Vert. permeability | 10 | mD |
 | Initial pressure | 300 | bar |
 | Initial water sat. | 0.3 | — |
-| Cell size (x,y,z) | 100,100,20 | m |
-| Connate water sat. | 0.2 | — |
-| Residual oil sat. | 0.2 | — |
+| Cell size (x,y,z) | 10,10,1 | m |
+| Connate water sat. | 0.1 | — |
+| Residual oil sat. | 0.1 | — |
 | Corey exponents | 2.0, 2.0 | — |
+
+Water-compressibility note:
+- `c_w` gives water a pressure-dependent formation-volume factor, `1/B_w(p) = (1 + X(1 + X/2))/B_w,ref` with `X = c_w (p − p_ref)`.
 
 ## Common Values
 
@@ -91,7 +91,7 @@ Water-compressibility note:
 
 ### Create simulator
 ```rust
-let mut sim = ReservoirSimulator::new(20, 10, 10);  // nx, ny, nz
+let mut sim = ReservoirSimulator::new(20, 10, 10, 0.2);  // nx, ny, nz, porosity
 ```
 
 ### Add well
@@ -101,9 +101,10 @@ sim.add_well(
     5,       // j index
     3,       // k index
     100.0,   // BHP [bar]
-    0.5,     // PI [m³/day/bar]
+    0.1,     // wellbore radius [m]
+    0.0,     // skin [dimensionless]
     false    // injector flag (false=producer)
-);
+)?;          // the engine computes the PI from the cell
 ```
 
 ### Run simulation
@@ -115,7 +116,7 @@ for step in 0..100 {
 
 ### Get results
 ```rust
-let state = sim.get_grid_state();  // Returns GridCell array
+let state = sim.get_grid_state();  // Returns one flat array per property
 let time = sim.get_time();          // Returns time in days
 ```
 

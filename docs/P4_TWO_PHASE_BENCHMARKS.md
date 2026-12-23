@@ -45,14 +45,17 @@ Tolerance metric:
 
 Relative Error = abs((PV_BT_sim - PV_BT_ref) / PV_BT_ref)
 
-- BL-Case-A acceptance: Relative Error <= 0.25 (25 percent)
-- BL-Case-B acceptance: Relative Error <= 0.30 (30 percent)
+- BL-Case-A acceptance: Relative Error <= 0.15 (15 percent), and breakthrough must be early
+- BL-Case-B acceptance: Relative Error <= 0.15 (15 percent), and breakthrough must be early
+
+Both were 25 % / 30 % until #53. The justification for 15 % is on `rel_tol_breakthrough_pv` in
+`src/lib/ressim/src/tests/buckley.rs`.
 
 These tolerances account for finite-volume numerical diffusion, BHP-driven well control (instead of strict constant-rate injection), and explicit saturation transport discretization in the current simulator.
 
 Interpretation note:
 - These thresholds are intentionally coarse regression guards for the present browser/WASM simulator configuration.
-- They should not be read as the target accuracy of the Buckley-Leverett method itself; the measured errors are materially tighter (next section).
+- They should not be read as the target accuracy of the Buckley-Leverett method itself; the measured errors are tighter (next section).
 
 ## Current Results
 
