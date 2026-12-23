@@ -5,14 +5,16 @@ Reads the committed study, saturation pressures and reference, and the run recor
 `records/native.json` and `records/worker.json`. Compares ResSim with the reference at the same
 timestep level only, because neither is converged (docs/COMPOSITIONAL_C12_FORENSICS.md).
 
-Each row answers four questions separately, because they have different oracles and one failing
+Each row answers five questions separately, because they have different oracles and one failing
 says nothing about the others:
 
 - `transition`: a second phase appears if and only if the BHP is below Oracle 1's saturation
   pressure, at that pressure, as a state that reconstructs and is in equilibrium;
 - `time`: it appears inside the reference's bracketing step;
 - `trajectory`: pressure, saturation, composition and cumulatives match the reference;
-- `closure`: ResSim's own component balance.
+- `closure`: ResSim's own component balance;
+- `refinement`: every ResSim observable contracts over the three finest levels. One that does not
+  has no error estimate, which #217's approved rule makes inconclusive, never contradicted.
 
 A level `flowexp_comp` aborts on, or whose onset it does not bracket, is judged against the
 JutulDarcy fallback (`jutul_reference.json`). Without one its `time` and `trajectory` stay
@@ -48,7 +50,9 @@ BANDS = {
     "equilibrium": 1e-11,
 }
 TIME_TOLERANCE = 1e-7
-QUESTIONS = ("transition", "time", "trajectory", "closure")
+# How far above Oracle 1's pressure an onset may lie: the two stability tests agree to this.
+SATURATION_AGREEMENT_BAR = 1e-6
+QUESTIONS = ("transition", "time", "trajectory", "closure", "refinement")
 
 
 class Run:
@@ -126,7 +130,9 @@ def compare_level(run: Run, ref: dict, columns: list[str], variant: dict, p_init
                  "missing": {q: [] for q in QUESTIONS}}
     failures, missing = out["failures"], out["missing"]
     if not run.complete:
-        for q in QUESTIONS:
+        # A short run is a missing refinement measurement, not a sequence that contradicts one.
+        missing["refinement"].append(f"stopped at {run.reached:g} d")
+        for q in ("transition", "time", "trajectory", "closure"):
             failures[q].append(f"stopped at {run.reached:g} d: {run.failure}")
     out["reference_complete"] = (ref["exit_code"] == 0
                                  and ref["steps_written"] == ref["steps_requested"])
@@ -150,6 +156,9 @@ def compare_level(run: Run, ref: dict, columns: list[str], variant: dict, p_init
         allowed = max(BANDS["appearance_pressure_bar"], event["p_before"] - event["p"])
         if error > allowed:
             failures["transition"].append(f"appearance pressure {event['p']:.4f} bar")
+        if event["p"] > sat["saturation_bar"] + SATURATION_AGREEMENT_BAR:
+            failures["transition"].append(
+                f"appears {event['p'] - sat['saturation_bar']:.4f} bar above the saturation pressure")
         out["crossing"] = crossing_time(ours, event, variant["bhp_bar"], sat["saturation_bar"])
         state = run.rows[event["index"]]
         z = ours[event["index"]]["z"]
@@ -173,7 +182,7 @@ def compare_level(run: Run, ref: dict, columns: list[str], variant: dict, p_init
                 failures["time"].append(miss)
 
     worst = dict.fromkeys(("pressure_bar", "sg", "composition", "cumulative"), 0.0)
-    worst_surface, compared = 0.0, 0
+    worst_surface, compared, surfaces = 0.0, 0, 0
     for q in theirs:
         mine = at_time(ours, q["t"])
         if mine is None:
@@ -188,9 +197,13 @@ def compare_level(run: Run, ref: dict, columns: list[str], variant: dict, p_init
         worst["cumulative"] = max(worst["cumulative"], *(abs(a - b) / b for a, b in
                                                          zip(mine["produced"], q["produced"])))
         if mine["surface"] is not None and q["surface"]:
+            surfaces += 1
             worst_surface = max(worst_surface, abs(mine["surface"] - q["surface"]) / q["surface"])
     out.update(worst, compared=compared)
-    out["surface_liquid"] = worst_surface if ours and ours[-1]["surface"] is not None else None
+    # A fluid that pins no surface conditions reports no surface volume, so none is owed.
+    if ours and ours[-1]["surface"] is not None and not surfaces:
+        missing["trajectory"].append("no surface liquid compared")
+    out["surface_liquid"] = worst_surface if surfaces else None
     if not compared:
         missing["trajectory"].append("nothing to compare")
     for name in (*worst, "closure", "surface_liquid"):
@@ -306,10 +319,6 @@ def judge(study: dict, saturation: dict, reference: dict, fallback: dict, native
                     difference, row["terminal"] = worker_parity(ours[key], theirs.get(key))
                     if difference:
                         row["parity"] = row["parity"] or f"/{split}: {difference}"
-            row["findings"] = findings
-            row["verdicts"] = {q: ("contradicted" if f["failures"] else
-                                   "inconclusive" if f["missing"] else "supported")
-                               for q, f in findings.items()}
             row["series"] = {name: {side: series(row["levels"], side, pick)
                                     for side in ("ours", "theirs")}
                              for name, pick in OBSERVABLES.items()}
@@ -317,6 +326,15 @@ def judge(study: dict, saturation: dict, reference: dict, fallback: dict, native
                 "ours": series(row["levels"], "ours",
                                crossing(sat["saturation_bar"], variant["bhp_bar"], p_initial)),
                 "theirs": {"values": [None] * 3, "error": None}}
+            for name, sides in row["series"].items():
+                s = sides["ours"]
+                if s["error"] is None and any(v is not None for v in s["values"]):
+                    findings["refinement"]["missing"].append(
+                        f"{name} does not contract ({number(s.get('contraction'), '.2f')})")
+            row["findings"] = findings
+            row["verdicts"] = {q: ("contradicted" if f["failures"] else
+                                   "inconclusive" if f["missing"] else "supported")
+                               for q, f in findings.items()}
             rows.append(row)
     return rows
 
@@ -357,8 +375,8 @@ def markdown(rows: list[dict]) -> str:
         "pressure before → at (bar) | At (d), ResSim / reference interval | "
         "Worst over all levels: p (bar) | Sg | z | component cumulative | surface liquid | "
         "closure, /1 → /16 | Reached / requested (d), native | Worker | Transition | Time | "
-        "Trajectory | Closure |",
-        "|" + "---|" * 17]
+        "Trajectory | Closure | Refinement |",
+        "|" + "---|" * 18]
     for r in rows:
         levels = r["levels"]
         finest = levels[max(levels)]

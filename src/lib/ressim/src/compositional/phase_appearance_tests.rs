@@ -420,7 +420,8 @@ fn comp_depletion_appearance_trajectory_matches_the_reference_at_matched_timeste
     let column = |name: &str| reference.columns.iter().position(|c| c == name).unwrap();
     let (t, p, sg) = (column("time_days"), column("pressure_bar"), column("sgas"));
     let (z, made) = (column("z0"), column("produced0_mol"));
-    let (mut compared, mut onsets) = (0, 0);
+    let (mut compared, mut onsets, mut surfaces) = (0, 0, 0);
+    let surface = column("surface_liquid_m3");
     for (fluid, key, split, r) in ladder() {
         let at = format!("{} {key} /{split}", fluid.key());
         let find = |r: &'_ Reference| {
@@ -461,6 +462,19 @@ fn comp_depletion_appearance_trajectory_matches_the_reference_at_matched_timeste
                 );
             }
         }
+        // Only the last report's surface liquid: it accumulates everything before it. `pinned` pins
+        // no surface conditions, and the reference has no value where the last steps produce nothing.
+        let last = &r.rows.last().expect("a run").snapshot;
+        if let Some(volumes) = &last.cumulative_well_surface_volumes {
+            let theirs = theirs.rows.iter().rev().find_map(|row| row[surface]);
+            let theirs = theirs.expect("a reference surface liquid");
+            let ours = -volumes[0].liquid_m3;
+            assert!(
+                (ours / theirs - 1.0).abs() < 0.01,
+                "{at}: surface liquid {ours} against {theirs}"
+            );
+            surfaces += 1;
+        }
         let onset = theirs.rows.iter().find(|row| row[sg] > Some(0.0));
         let ours = r.appearance().map(|i| r.rows[i].snapshot.time_days);
         assert_eq!(onset.is_some(), ours.is_some(), "{at}");
@@ -474,7 +488,8 @@ fn comp_depletion_appearance_trajectory_matches_the_reference_at_matched_timeste
         }
     }
     // Every run is compared, and the ten above the saturation pressure have no onset.
-    assert_eq!((compared, onsets, fallback.runs.len()), (40, 30, 8));
+    assert_eq!((compared, onsets, surfaces), (40, 30, 20));
+    assert_eq!(fallback.runs.len(), 8);
 }
 
 /// The component balance drifts by at most Newton's residual tolerance per accepted step.

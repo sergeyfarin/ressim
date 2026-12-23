@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#218: check that judge.py refuses evidence it should not accept.
 
-Tampers with copies of the records and oracles for one row and asserts which of the row's four
+Tampers with copies of the records and oracles for one row and asserts which of the row's five
 verdicts change. Exits non-zero when the judge gets one wrong.
 
     python3 tools/compositional_phase_appearance/check_judge.py
@@ -30,6 +30,8 @@ class Row:
             {**data[name], "runs": [copy.deepcopy(r) for r in data[name]["runs"]
                                     if (r["fluid"], r["variant"]) == (fluid, variant)]}
             for name in ("reference", "fallback", "native", "worker"))
+
+        self.fallback_columns = self.fallback["columns"]
 
     def ours(self, split: int = FINEST) -> dict:
         return next(r for r in self.native["runs"] if r["split"] == split)
@@ -64,6 +66,36 @@ def closed_balance(row: Row) -> None:
 
 def saturation_moved(row: Row) -> None:
     row.sat["saturation_bar"] += 0.5
+
+
+def onset_above_saturation(row: Row) -> None:
+    """Within one step's pressure change of `p_sat`, but on the wrong side of it."""
+    row.ours()["rows"][row.onset()]["snapshot"]["pressure"][0] = row.sat["saturation_bar"] + 0.01
+
+
+def surface_liquid_doubled(row: Row) -> None:
+    for r in row.ours()["rows"]:
+        r["snapshot"]["cumulative_well_surface_volumes"][0]["liquid_m3"] *= 2
+
+
+def no_reference_surface_liquid(row: Row) -> None:
+    at = row.fallback_columns.index("surface_liquid_m3")
+    for run in (*row.fallback["runs"], *row.reference["runs"]):
+        for r in run["rows"]:
+            r[at] = None
+
+
+def pressure_does_not_contract(row: Row) -> None:
+    """The medium level's 1 d pressure moved far less than any band, but past the finest one's."""
+    for r in row.ours(8)["rows"]:
+        s = r["snapshot"]
+        if abs(s["time_days"] - 1.0) < 1e-7:
+            s["pressure"][0] = row_pressure(row, 16) - 0.005
+
+
+def row_pressure(row: Row, split: int) -> float:
+    return next(r["snapshot"]["pressure"][0] for r in row.ours(split)["rows"]
+                if abs(r["snapshot"]["time_days"] - 1.0) < 1e-7)
 
 
 def never_two_phase(row: Row) -> None:
@@ -149,31 +181,39 @@ def worker_missing(row: Row) -> None:
 # (fluid, variant, what, tamper, the verdicts that must differ from the untouched row's). The
 # `worker` entry is the parity column: whether a difference must be reported.
 S, C, I = "supported", "contradicted", "inconclusive"
-BASE = {"transition": S, "time": S, "trajectory": S, "closure": C, "worker": False}
+BASE = {"transition": S, "time": S, "trajectory": S, "closure": C, "refinement": S, "worker": False}
+# At 112 and 109 bar the balance drift keeps the late cumulatives from contracting. A tampered
+# finest level breaks its own sequence the same way.
+DRIFTS = {"refinement": I}
 CASES = (
     ("deck", "b080", untouched, {}),
     ("pinned", "b080", untouched, {}),
-    ("deck", "b112", untouched, {}),
+    ("deck", "b112", untouched, DRIFTS),
     ("deck", "b080", closed_balance, {"closure": S}),
     ("deck", "b080", saturation_moved, {"transition": C}),
-    ("deck", "b080", never_two_phase, {"transition": C, "time": C, "trajectory": C}),
-    ("deck", "b112", vapour_in_the_control, {"transition": C, "time": C}),
+    ("deck", "b080", never_two_phase, {"transition": C, "time": C, "trajectory": C, "refinement": I}),
+    ("deck", "b112", vapour_in_the_control, {**DRIFTS, "transition": C, "time": C}),
     ("deck", "b080", one_step_late, {"time": C}),
     ("deck", "b080", broken_split, {"transition": C}),
     ("deck", "b080", out_of_equilibrium, {"transition": C}),
     ("deck", "b080", pressure_moved, {"trajectory": C}),
-    ("deck", "b080", production_moved, {"trajectory": C}),
-    ("deck", "b080", stopped_short, {"transition": C, "time": C, "trajectory": C}),
+    ("deck", "b080", production_moved, {"trajectory": C, "refinement": I}),
+    ("deck", "b080", stopped_short, {"transition": C, "time": C, "trajectory": C, "refinement": I}),
     ("deck", "b080", reference_aborted, {"time": I, "trajectory": I}),
     ("deck", "b080", reference_exit_code, {"time": I, "trajectory": I}),
-    ("deck", "b109", untouched, {}),
-    ("pinned", "b109", untouched, {}),
-    ("deck", "b109", no_fallback, {"time": I, "trajectory": I}),
-    ("deck", "b109", fallback_aborted, {"time": I, "trajectory": I}),
-    ("deck", "b109", pressure_moved, {"trajectory": C}),
-    ("deck", "b109", one_step_late, {"time": C}),
-    ("pinned", "b109", fallback_only_at_the_wrong_onset, {"time": I}),
-    ("deck", "b080", native_level_missing, {"transition": I, "time": I, "trajectory": I}),
+    ("deck", "b109", untouched, DRIFTS),
+    ("pinned", "b109", untouched, DRIFTS),
+    ("deck", "b109", no_fallback, {**DRIFTS, "time": I, "trajectory": I}),
+    ("deck", "b109", fallback_aborted, {**DRIFTS, "time": I, "trajectory": I}),
+    ("deck", "b109", pressure_moved, {**DRIFTS, "trajectory": C}),
+    ("deck", "b109", one_step_late, {**DRIFTS, "time": C}),
+    ("pinned", "b109", fallback_only_at_the_wrong_onset, {**DRIFTS, "time": I}),
+    ("deck", "b080", onset_above_saturation, {"transition": C}),
+    ("deck", "b080", surface_liquid_doubled, {"trajectory": C, "refinement": I}),
+    ("deck", "b109", surface_liquid_doubled, {**DRIFTS, "trajectory": C}),
+    ("deck", "b109", no_reference_surface_liquid, {**DRIFTS, "trajectory": I}),
+    ("deck", "b080", pressure_does_not_contract, {"refinement": I}),
+    ("deck", "b080", native_level_missing, {"transition": I, "time": I, "trajectory": I, "refinement": I}),
     ("deck", "b080", reports_missing, {"trajectory": I}),
     ("pinned", "b080", worker_pressure_moved, {"worker": True}),
     ("pinned", "b080", worker_terminal_error, {"worker": True}),

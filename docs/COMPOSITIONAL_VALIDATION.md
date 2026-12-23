@@ -691,10 +691,11 @@ saturation pressure, natively and through the production worker?
 **Answer.** Yes. On all 40 runs the pressure, the time and the trajectory agree with an independent
 reference. `flowexp_comp` aborts on 7 runs and misplaces the onset on an eighth, all close to the
 saturation pressure; JutulDarcy referees those. The component balance misses the proposed band at
-every BHP.
+every BHP, and at 112 and 109 bar that drift stops the late production totals from refining, so those
+rows are *inconclusive* on refinement.
 
 **Revision and environment.** Engine unchanged from master `ec3004f`; runs recorded
-at `0183cbc` and judged at `641d979`. Node v22.24.0 driving the shipped wasm bundle through
+at `0183cbc`; re-judged with the PR #257 review's corrections, which changed no engine number. Node v22.24.0 driving the shipped wasm bundle through
 `src/lib/workers/sim.worker.ts`; rustc 1.97.0; `flowexp_comp` and PTFlash from the pinned OPM
 2026.04 build; JutulDarcy 0.3.7 on Julia 1.12.7. Commands: [`tools/compositional_phase_appearance`](../tools/compositional_phase_appearance/README.md).
 
@@ -721,11 +722,12 @@ the 0.05 bar band, so each fluid is judged against its own.
 - **Oracle 2's fallback.** JutulDarcy, which shares no code with OPM or ResSim, on the same ladder.
   It completes all 40 runs without cutting a step. Where `flowexp_comp` ran at its tight tolerance
   the two agree within 0.00023 bar, 8e-7 in saturation and 4e-7 in composition, with the onset in
-  the same step. It judges only the runs `flowexp_comp` cannot.
+  the same step. It judges only the runs `flowexp_comp` cannot. Its surface liquid is PTFlash at
+  `STCOND` of what its cell lost, the step `flowexp_comp`'s own production goes through.
 
 #### Verdicts
 
-Bands are #218's **proposed** ones; the owner has not approved them. The four questions are judged
+Bands are #218's **proposed** ones; the owner has not approved them. The five questions are judged
 separately because they have different oracles.
 
 | Question | Band |
@@ -734,20 +736,22 @@ separately because they have different oracles.
 | Time | Inside the reference's bracketing step |
 | Trajectory | p 0.02 bar, Sg 5e-4, z 1e-4, each component's cumulative and the surface liquid 1% |
 | Closure | Each component ≤ 1e-8 of its initial moles, at every step |
+| Refinement | Every ResSim observable contracts over /4, /8, /16 (monotone, ratio ≤ 0.8). One that does not has no error estimate, so the row is *inconclusive*: the rule the owner approved for #217, applied here so that #212's table means one thing |
 
-| Fluid | BHP (bar) | Pressure before → at appearance, /16 (bar) | Appears at, ResSim / reference step (d) | Worst p (bar) | Worst Sg | Worst z | Worst cumulative | Closure, /1 → /16 | Transition | Time | Trajectory | Closure |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `deck` | 112 | never | never / never | 0.0002 | 0 | 2.0e-8 | 0.008% | 8.7e-8 → 1.8e-6 | supported | supported | supported | **contradicted** |
-| `deck` | 109 | 109.5262 → 109.5222 | 0.49531 / (0.49375, 0.49531]† | 0.0003 | 2.2e-7 | 5.8e-8 | 0.003% | 4.8e-8 → 9.0e-7 | supported | supported | supported | **contradicted** |
-| `deck` | 100 | 109.6434 → 109.5218 | 0.18438 / (0.18281, 0.18438]† | 0.0001 | 9.6e-7 | 1.3e-7 | 0.001% | 1.3e-8 → 1.2e-6 | supported | supported | supported | **contradicted** |
-| `deck` | 80 | 109.8811 → 109.5182 | 0.09531 / (0.09375, 0.09531] | 0.0002 | 6.6e-7 | 1.8e-7 | 0.001% | 6.5e-9 → 1.3e-6 | supported | supported | supported | **contradicted** |
-| `pinned` | 112 | never | never / never | 0.0002 | 0 | 2.0e-8 | 0.007% | 8.2e-8 → 1.7e-6 | supported | supported | supported | **contradicted** |
-| `pinned` | 109 | 109.2921 → 109.2891 | 0.56094 / (0.55938, 0.56094]† | 0.0003 | 2.2e-7 | 3.6e-8 | 0.003% | 2.8e-8 → 1.1e-6 | supported | supported | supported | **contradicted** |
-| `pinned` | 100 | 109.3051 → 109.2770 | 0.18750 / (0.18594, 0.18750] | 0.0074 | 8.1e-6 | 6.9e-7 | 0.021% | 1.3e-8 → 1.2e-6 | supported | supported | supported | **contradicted** |
-| `pinned` | 80 | 109.3478 → 109.2517 | 0.09688 / (0.09531, 0.09688] | 0.0002 | 6.7e-7 | 3.2e-7 | 0.001% | 6.2e-9 → 1.3e-6 | supported | supported | supported | **contradicted** |
+| Fluid | BHP (bar) | Pressure before → at appearance, /16 (bar) | Appears at, ResSim / reference step (d) | Worst p (bar) | Worst Sg | Worst z | Worst cumulative | Closure, /1 → /16 | Transition | Time | Trajectory | Closure | Refinement |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `deck` | 112 | never | never / never | 0.0002 | 0 | 2.0e-8 | 0.008% | 8.7e-8 → 1.8e-6 | supported | supported | supported | **contradicted** | *inconclusive* |
+| `deck` | 109 | 109.5262 → 109.5222 | 0.49531 / (0.49375, 0.49531]† | 0.0003 | 2.2e-7 | 5.8e-8 | 0.003% | 4.8e-8 → 9.0e-7 | supported | supported | supported | **contradicted** | *inconclusive* |
+| `deck` | 100 | 109.6434 → 109.5218 | 0.18438 / (0.18281, 0.18438]† | 0.0001 | 9.6e-7 | 1.3e-7 | 0.001% | 1.3e-8 → 1.2e-6 | supported | supported | supported | **contradicted** | supported |
+| `deck` | 80 | 109.8811 → 109.5182 | 0.09531 / (0.09375, 0.09531] | 0.0002 | 6.6e-7 | 1.8e-7 | 0.001% | 6.5e-9 → 1.3e-6 | supported | supported | supported | **contradicted** | supported |
+| `pinned` | 112 | never | never / never | 0.0002 | 0 | 2.0e-8 | 0.007% | 8.2e-8 → 1.7e-6 | supported | supported | supported | **contradicted** | *inconclusive* |
+| `pinned` | 109 | 109.2921 → 109.2891 | 0.56094 / (0.55938, 0.56094]† | 0.0003 | 2.2e-7 | 3.6e-8 | 0.003% | 2.8e-8 → 1.1e-6 | supported | supported | supported | **contradicted** | *inconclusive* |
+| `pinned` | 100 | 109.3051 → 109.2770 | 0.18750 / (0.18594, 0.18750] | 0.0074 | 8.1e-6 | 6.9e-7 | 0.021% | 1.3e-8 → 1.2e-6 | supported | supported | supported | **contradicted** | supported |
+| `pinned` | 80 | 109.3478 → 109.2517 | 0.09688 / (0.09531, 0.09688] | 0.0002 | 6.7e-7 | 3.2e-7 | 0.001% | 6.2e-9 → 1.3e-6 | supported | supported | supported | **contradicted** | supported |
 
-† JutulDarcy. "Worst" covers every level and every shared report. The surface liquid, reported on `deck` only because `pinned-ternary` pins no surface conditions, is
-never worse than 0.008%. All 40 native runs reached the requested 20 d with no retries. All 20
+† JutulDarcy. "Worst" covers every level and every shared report. The surface liquid,
+reported on `deck` only because `pinned-ternary` pins no surface conditions, is compared on all 20
+`deck` runs and is never worse than 0.008%. All 40 native runs reached the requested 20 d with no retries. All 20
 `pinned` runs completed through the worker **bit for bit equal** to native, so this study adds no
 native/WASM difference to [#156](https://github.com/sergeyfarin/ressim/issues/156). The worker does
 not accept the `deck` fluid. `p_sat` is Oracle 1's in every row: 109.5226 or 109.2892 bar.
@@ -758,21 +762,37 @@ Transient quantities converge at first order: their contraction ratio is 0.45–
 row that becomes two-phase. A change between neighbouring BHPs counts as resolved when it exceeds
 twice the larger Richardson error.
 
-| Fluid | BHP change (bar) | p at 1 d (bar) | Sg at 1 d | Moles by 1 d | Moles by 20 d |
-|---|---|---|---|---|---|
-| `deck` | 112 → 109 | −2.6837 | 0.00171 | 1.694e5 | 2.84e5, *not estimable* |
-| `deck` | 109 → 100 | −4.6762 | 0.0404 | 1.709e6 | 3.364e6, *not estimable* |
-| `deck` | 100 → 80 | −9.7101 | 0.0846 | 3.757e6 | 7.893e6 |
-| `pinned` | 112 → 109 | −2.8161 | 0.00085 | 1.427e5 | 2.10e5, *not estimable* |
-| `pinned` | 109 → 100 | −4.6666 | 0.0404 | 1.707e6 | 3.364e6, *not estimable* |
-| `pinned` | 100 → 80 | −9.7395 | 0.0851 | 3.774e6 | 7.909e6 |
+Each cell is the change ± the larger Richardson error of its two rows; *n/e* is not estimable.
 
-The reference gives the same change to within 5e-5 of its size at 1 d in every row, and to 3e-4 at 20 d.
-Every change is resolved except those marked. They are at least 1500 times the closure drift, but
-that drift stops the 20 d totals at 112 and 109 bar from contracting, so no Richardson error exists
-for them. The time at which the pressure crosses `p_sat` is resolved everywhere: 0.494, 0.184 and
-0.095 d at 109, 100 and 80 bar on `deck`. `judge.py --markdown` prints every observable, the
-first-day average rate and the end-of-step rate as separate columns, and the solver work.
+| Fluid | BHP change (bar) | p at 1 d (bar) | Sg at 1 d | Moles by 1 d | Moles by 5 d | Moles by 20 d |
+|---|---|---|---|---|---|---|
+| `deck` | 112 → 109 | −2.6837 ± 0.0011 | 0.001714 ± 1e-5 | 1.694e5 ± 4e2 | 2.815e5, *n/e* | 2.844e5, *n/e* |
+| `deck` | 109 → 100 | −4.6761 ± 0.0070 | 0.040393 ± 6e-5 | 1.709e6 ± 3e3 | 3.272e6 ± 6e3 | 3.364e6, *n/e* |
+| `deck` | 100 → 80 | −9.7101 ± 0.0139 | 0.084553 ± 1e-4 | 3.757e6 ± 5e3 | 7.408e6 ± 3e4 | 7.893e6 ± 5e3 |
+| `pinned` | 112 → 109 | −2.8161 ± 0.0008 | 0.000855 ± 6e-6 | 1.427e5 ± 2e2 | 2.086e5, *n/e* | 2.103e5, *n/e* |
+| `pinned` | 109 → 100 | −4.6666 ± 0.0071 | 0.040418 ± 6e-5 | 1.707e6 ± 3e3 | 3.276e6 ± 6e3 | 3.364e6, *n/e* |
+| `pinned` | 100 → 80 | −9.7395 ± 0.0139 | 0.085090 ± 1e-4 | 3.774e6 ± 5e3 | 7.427e6 ± 3e4 | 7.909e6 ± 5e3 |
+
+The reference gives the same change to within 5e-5 of its size at 1 d in every row, and to 3e-4 at
+5 d and 20 d. Every change with an estimate is resolved. The time at which the pressure crosses
+`p_sat` is resolved everywhere: 0.494, 0.184 and 0.095 d at 109, 100 and 80 bar on `deck`.
+
+The sequences that do not contract:
+
+| BHP (bar) | Observable | ResSim, `deck` / `pinned` | Reference, `deck` / `pinned` |
+|---|---|---|---|
+| 112 | moles by 5 d | 4.87 / 0.77, not monotone | 0 / 0 (the same at every level) |
+| 112 | moles by 20 d | 2.10 / 17.8 | 0 / 0 |
+| 109 | moles by 20 d | 4.79 / 2.75 | 0.50 / 0.62 |
+
+The surface liquid by 20 d on `deck` follows the moles: 2.10 at 112 bar and 10.4 at 109 bar. The cause is the
+balance drift of finding 1: it grows with the step count while the timestep error shrinks. In the
+scratch run of finding 1, at a Newton tolerance of 1e-10, both 109 bar rows contract on everything
+(0.38 and 0.55 by 20 d). The 112 bar rows still do not: the reference's totals no longer depend on
+the timestep there, so what is left is drift alone, about 1e-6 of the total. The totals
+still agree with the reference within 0.008%, and the unestimated changes are at least 1500 times the
+drift. `judge.py --markdown` prints every observable with its error and contraction, the first-day
+average rate and the end-of-step rate as separate columns, and the solver work.
 
 #### Findings
 
@@ -788,7 +808,8 @@ first-day average rate and the end-of-step rate as separate columns, and the sol
    the default and found an apparent composition failure of 1.3e-4 at 80 bar. At 1e-10 the same
    comparison is below 1e-6. The reference therefore uses 1e-10, or the default on the two runs
    where only that completes. On `pinned` 100 bar /8 that costs 0.007 bar, the largest pressure
-   difference in the table.
+   difference in the table. The error is the reference's: against JutulDarcy, ResSim is within
+   0.00012 bar and 3e-8 in composition on that run.
    The same error explains the composition drift in C12's committed BHP fixture.
 3. **The reference aborts near `p_sat`** on `deck` 109 bar /4, /8, /16 and 100 bar /16, and on
    `pinned` 109 bar /4, /8, /16. Its Newton stops converging just above the saturation pressure and

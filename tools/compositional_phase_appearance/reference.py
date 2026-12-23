@@ -108,6 +108,29 @@ def spread(kept: dict, other: dict) -> dict:
     return {"max_dp_bar": float(f"{dp:.3g}"), "max_dz": float(f"{dz:.3g}")}
 
 
+def surface_liquid(oracle: PtFlash, components: list[dict], moles: list[list[float]]) -> dict:
+    """Cumulative stock-tank liquid by index into `moles`, the cell's inventory from the start.
+
+    OPM's own flash at STCOND of what each chunk of steps produced. Only a chunk's end is known.
+    """
+    chunks, last = [], 0
+    for i in range(1, len(moles)):
+        gone = [a - b for a, b in zip(moles[last], moles[i])]
+        if sum(gone) >= SURFACE_CHUNK * sum(moles[0]) or i == len(moles) - 1:
+            chunks.append((i, gone))
+            last = i
+    usable = [c for c in chunks if min(c[1]) > 0]
+    flashed = oracle.flash(components, [(*SURFACE, [g / sum(gone) for g in gone])
+                                        for _, gone in usable])
+    total, at = 0.0, {}
+    for (end, gone), f in zip(usable, flashed):
+        if f["status"] != "ok":
+            raise SystemExit("PTFlash failed on a produced stream")
+        total += sum(gone) * f["L"] * f["vm_liquid"]
+        at[end] = total
+    return at
+
+
 def attempt(study: dict, variant: dict, fluid: str, split: int, tolerance: str, work: Path,
             oracle: PtFlash, binary: str) -> dict:
     run_dir = work / f"{fluid}-{variant['key']}-{split}-{tolerance}"
@@ -144,24 +167,7 @@ def attempt(study: dict, variant: dict, fluid: str, split: int, tolerance: str, 
         volume = f["L"] * f["vm_liquid"] + (1 - f["L"]) * f["vm_vapour"]
         moles.append([PORE_VOLUME_M3 / volume * v for v in z])
 
-    # Surface liquid: OPM's own flash at STCOND of what each chunk of steps produced.
-    chunks, last = [], 0
-    for i in range(1, len(moles)):
-        gone = [a - b for a, b in zip(moles[last], moles[i])]
-        if sum(gone) >= SURFACE_CHUNK * sum(moles[0]) or i == len(moles) - 1:
-            chunks.append((last, i, gone))
-            last = i
-    volumes = [0.0] * len(moles)
-    usable = [c for c in chunks if min(c[2]) > 0]
-    flashed = oracle.flash(components, [(*SURFACE, [g / sum(c[2]) for g in c[2]]) for c in usable])
-    done_volume, at = 0.0, {}
-    for (_, end, gone), f in zip(usable, flashed):
-        if f["status"] != "ok":
-            raise SystemExit(f"{run_dir.name}: PTFlash failed on a produced stream")
-        done_volume += sum(gone) * f["L"] * f["vm_liquid"]
-        at[end] = done_volume
-    for i in range(1, len(volumes)):
-        volumes[i] = at.get(i, volumes[i - 1])
+    at = surface_liquid(oracle, components, moles)
 
     rows = []
     for i, (s, (time, shared)) in enumerate(zip(steps, times)):
@@ -174,7 +180,7 @@ def attempt(study: dict, variant: dict, fluid: str, split: int, tolerance: str, 
                      *(s[f"{v}{k}"][0] for v in ("XMF", "YMF", "ZMF") for k in (1, 2, 3)),
                      *(float(f"{a - b:.7g}") for a, b in zip(moles[0], moles[i + 1])),
                      # Only a chunk's end has a surface volume; elsewhere it is not known.
-                     float(f"{volumes[i + 1]:.7g}") if (i + 1) in at else None,
+                     float(f"{at[i + 1]:.7g}") if (i + 1) in at else None,
                      summary["FOPT"][i],
                      # The last step's own rate, which is what a backward-Euler step ends at.
                      float(f"{(sum(moles[i]) - sum(moles[i + 1])) / (time - previous):.6g}")])
