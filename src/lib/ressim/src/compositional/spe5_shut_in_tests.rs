@@ -346,7 +346,7 @@ fn comp_spe5_shut_in_policy_matches_the_scenario() {
 /// #154 acceptance: SPE5 Case 1 from scratch at the scenario interval reaches the published
 /// shut-in with no step failure.
 #[test]
-#[ignore = "SPE5 Case 1 to its shut-in at 5.0729 d reports; tens of minutes; run with --release"]
+#[ignore = "SPE5 Case 1 to its shut-in at 5.0729 d reports; minutes; run with --release"]
 fn comp_spe5_case1_stops_at_the_published_shut_in() {
     let outcome = run(&Options {
         cap: None,
