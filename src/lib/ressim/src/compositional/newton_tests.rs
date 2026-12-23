@@ -1323,9 +1323,8 @@ fn comp_newton_admissible_rate_bhp_keeps_the_well_flowing() {
 #[test]
 fn comp_newton_admissible_rate_bhp_flows_at_the_source_potential() {
     use super::newton::admissible_rate_bhp;
-    use super::wells::{
-        Completion, CompositionalWell, RateMeasure, WellControl, rate_constraint_at_bhp,
-    };
+    use super::test_support::rate_constraint_at_bhp;
+    use super::wells::{Completion, CompositionalWell, RateMeasure, WellControl};
     let spec = pinned::ternary().unwrap();
     let cells = [CompositionalCellState::new(100.0, vec![0.2, 0.5]).unwrap()];
     let well = CompositionalWell {

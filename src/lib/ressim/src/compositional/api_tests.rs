@@ -6,7 +6,7 @@
 
 use super::api::*;
 use super::assembly::Face;
-use crate::fluid::flash::flash;
+use crate::fluid::flash::{FlashCounts, count_flashes_for_test, flash};
 use crate::fluid::pinned;
 use crate::fluid::units::bar_to_pa;
 
@@ -985,6 +985,23 @@ fn comp_api_checkpoint_roundtrips_and_continues_identically() {
             b.pressure[cell]
         );
     }
+}
+
+/// A snapshot after an accepted step reads the flashes of the solve that accepted it (#263), and
+/// reports what a restored case, which has to flash the same state again, reports.
+#[test]
+fn comp_api_snapshot_does_not_flash_the_accepted_state_again() {
+    let mut case = CompositionalCase::new(valid_config()).unwrap();
+    for _ in 0..3 {
+        assert!(case.step(0.02).succeeded());
+    }
+    let restored = CompositionalCase::restore(&case.checkpoint()).unwrap();
+
+    let (kept, counts) = count_flashes_for_test(|| case.snapshot());
+    assert_eq!(counts, FlashCounts::default());
+    let (fresh, counts) = count_flashes_for_test(|| restored.snapshot());
+    assert!(counts.cell > 0);
+    assert_eq!(kept, fresh);
 }
 
 /// #88: the public ledger has a stable shape before stepping, including cases without wells.

@@ -1045,12 +1045,12 @@ takes the accepted state by *shared* reference and returns an owned candidate, s
 cannot mutate accepted state — it never holds a mutable reference to it. This is stronger than the
 contract requires, and stronger than the black-oil path, which the boundary document describes as
 still constructing `FimState` and writing back directly. Every ledger advance — clock,
-`cumulative_source_moles`, `cumulative_well_moles`, cache clear — is inside the single `Ok` arm.
+`cumulative_source_moles`, `cumulative_well_moles`, accepted flashes — is inside the single `Ok` arm.
 
 **The two rules the boundary document singles out are tested.** Cached phase state cannot leak
-across a commit (`FlashCache` is keyed on state version;
-`comp_rollback_cache_entries_cannot_outlive_their_state_version`), and a corrupted commit is
-refused (`comp_state_commit_rejects_an_inadmissible_state`).
+across a commit (the accepted state's flashes are replaced only together with the state, #263;
+`comp_rollback_accepted_flashes_belong_to_the_accepted_state`), and a corrupted commit is refused
+(`comp_state_commit_rejects_an_inadmissible_state`).
 
 **One gap was found and closed.** The rejected-attempt no-trace property was asserted for accepted
 state, clock and `cumulative_source_moles` but not for `cumulative_well_moles`, and both tests

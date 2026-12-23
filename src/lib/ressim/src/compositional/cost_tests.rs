@@ -10,12 +10,14 @@
 use std::time::Instant;
 
 use super::accumulation::cell_accumulation;
-use super::flux::{Gravity, face_flux};
+use super::flux::Gravity;
 use super::layout::CompositionalLayout;
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalCellState, CompositionalState, RockView};
+use super::test_support::face_flux;
+use super::test_support::well_source_at_bhp;
 use super::timestep::{CompositionalRun, TimestepOptions};
-use super::wells::{CompositionalWell, WellControl, well_source_at_bhp};
+use super::wells::{CompositionalWell, WellControl};
 use crate::fluid::derivatives::flash_derivatives;
 use crate::fluid::flash::{PhaseState, flash};
 use crate::fluid::pinned;

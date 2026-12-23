@@ -86,6 +86,59 @@ impl core::fmt::Display for AccumulationError {
     }
 }
 
+/// One cell's flash and its derivatives at one set of primaries.
+///
+/// An assembly makes one per cell, in the accumulation pass, and hands it to every face and well
+/// completion that touches the cell (#263). The pressure and water saturation travel with the
+/// flash, so a consumer cannot pair a flash with primaries it was not computed from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellEvaluation {
+    pub flash: FlashState,
+    pub derivatives: FlashDerivatives,
+    pub pressure_bar: f64,
+    /// Zero without water.
+    pub water_saturation: f64,
+}
+
+/// Flash one cell at its current primaries and differentiate the result.
+pub fn evaluate_cell(
+    spec: &FluidSpecification,
+    cell_index: usize,
+    cell: &CompositionalCellState,
+) -> Result<CellEvaluation, AccumulationError> {
+    let flash = flash_cell(spec, cell_index, cell).map_err(AccumulationError::Flash)?;
+    let derivatives = flash_derivatives(
+        spec,
+        bar_to_pa(cell.pressure_bar),
+        spec.reservoir_temperature_k(),
+        &cell.overall_composition(),
+        &flash,
+    )
+    .map_err(AccumulationError::Derivative)?;
+    Ok(CellEvaluation {
+        flash,
+        derivatives,
+        pressure_bar: cell.pressure_bar,
+        water_saturation: cell.water_saturation,
+    })
+}
+
+/// Flash one cell at its current primaries, at reservoir temperature.
+pub(crate) fn flash_cell(
+    spec: &FluidSpecification,
+    cell_index: usize,
+    cell: &CompositionalCellState,
+) -> Result<FlashState, FlashError> {
+    flash_for_cell(
+        cell_index,
+        spec,
+        bar_to_pa(cell.pressure_bar),
+        spec.reservoir_temperature_k(),
+        &cell.overall_composition(),
+        None,
+    )
+}
+
 /// A cell's molar inventory and everything derived from it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellInventory {
@@ -130,23 +183,25 @@ pub fn cell_inventory_with_water(
     cell_index: usize,
     cell: &CompositionalCellState,
 ) -> Result<(CellInventory, FlashState), AccumulationError> {
-    let z = cell.overall_composition();
-    let state = flash_for_cell(
-        cell_index,
-        spec,
-        bar_to_pa(cell.pressure_bar),
-        spec.reservoir_temperature_k(),
-        &z,
-        None,
-    )
-    .map_err(AccumulationError::Flash)?;
+    let state = flash_cell(spec, cell_index, cell).map_err(AccumulationError::Flash)?;
+    let inventory = cell_inventory_from_flash(rock, water, cell_index, cell, &state);
+    Ok((inventory, state))
+}
 
+/// The inventory of [`cell_inventory_with_water`], from a flash already made at `cell`'s primaries.
+pub(crate) fn cell_inventory_from_flash(
+    rock: &RockView<'_>,
+    water: Option<&WaterProperties>,
+    cell_index: usize,
+    cell: &CompositionalCellState,
+    state: &FlashState,
+) -> CellInventory {
     let pore_volume = rock.pore_volume_m3(cell_index, cell.pressure_bar);
-    let mut inventory = inventory_from_flash(&state, &z, pore_volume);
+    let mut inventory = inventory_from_flash(state, &cell.overall_composition(), pore_volume);
     if let Some(water) = water {
         add_water(&mut inventory, water, cell);
     }
-    Ok((inventory, state))
+    inventory
 }
 
 /// Scale a water-free inventory to the hydrocarbon pore volume and append the water moles.
@@ -225,6 +280,9 @@ pub struct CellAccumulation {
     pub jacobian: Vec<Vec<f64>>,
     /// The inventory at the current primaries.
     pub inventory: CellInventory,
+    /// The flash and derivatives everything above was computed from, for the faces and wells that
+    /// touch this cell.
+    pub evaluation: CellEvaluation,
 }
 
 /// Assemble one cell's accumulation residual and Jacobian.
@@ -285,27 +343,20 @@ pub fn cell_accumulation_with_water(
         });
     }
 
-    let (mut inventory, state) = cell_inventory(spec, rock, cell_index, cell)?;
-    let z = cell.overall_composition();
-    let derivatives = flash_derivatives(
-        spec,
-        bar_to_pa(cell.pressure_bar),
-        spec.reservoir_temperature_k(),
-        &z,
-        &state,
-    )
-    .map_err(AccumulationError::Derivative)?;
+    let evaluation = evaluate_cell(spec, cell_index, cell)?;
+    let (state, derivatives) = (&evaluation.flash, &evaluation.derivatives);
+    let mut inventory = cell_inventory_from_flash(rock, None, cell_index, cell, state);
 
     let mut jacobian = match n {
-        2 => inventory_jacobian::<2>(rock, cell_index, cell, &state, &derivatives)?,
-        3 => inventory_jacobian::<3>(rock, cell_index, cell, &state, &derivatives)?,
-        4 => inventory_jacobian::<4>(rock, cell_index, cell, &state, &derivatives)?,
-        5 => inventory_jacobian::<5>(rock, cell_index, cell, &state, &derivatives)?,
-        6 => inventory_jacobian::<6>(rock, cell_index, cell, &state, &derivatives)?,
-        7 => inventory_jacobian::<7>(rock, cell_index, cell, &state, &derivatives)?,
-        8 => inventory_jacobian::<8>(rock, cell_index, cell, &state, &derivatives)?,
-        9 => inventory_jacobian::<9>(rock, cell_index, cell, &state, &derivatives)?,
-        10 => inventory_jacobian::<10>(rock, cell_index, cell, &state, &derivatives)?,
+        2 => inventory_jacobian::<2>(rock, cell_index, cell, state, derivatives)?,
+        3 => inventory_jacobian::<3>(rock, cell_index, cell, state, derivatives)?,
+        4 => inventory_jacobian::<4>(rock, cell_index, cell, state, derivatives)?,
+        5 => inventory_jacobian::<5>(rock, cell_index, cell, state, derivatives)?,
+        6 => inventory_jacobian::<6>(rock, cell_index, cell, state, derivatives)?,
+        7 => inventory_jacobian::<7>(rock, cell_index, cell, state, derivatives)?,
+        8 => inventory_jacobian::<8>(rock, cell_index, cell, state, derivatives)?,
+        9 => inventory_jacobian::<9>(rock, cell_index, cell, state, derivatives)?,
+        10 => inventory_jacobian::<10>(rock, cell_index, cell, state, derivatives)?,
         count => return Err(AccumulationError::UnsupportedComponentCount { count }),
     };
 
@@ -333,6 +384,7 @@ pub fn cell_accumulation_with_water(
         residual,
         jacobian,
         inventory,
+        evaluation,
     })
 }
 

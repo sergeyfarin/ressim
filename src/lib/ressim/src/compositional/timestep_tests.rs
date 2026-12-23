@@ -1,17 +1,17 @@
 //! C10 timestep-lifecycle contract tests (`comp_rollback_*`).
 
+use super::accumulation::{cell_inventory, flash_cell};
 use super::assembly::Face;
 use super::flux::Gravity;
 use super::layout::CompositionalLayout;
 use super::newton::NewtonOptions;
 use super::relperm::RelativePermeabilityModel;
-use super::state::{CompositionalCellState, CompositionalState, FlashCacheKey, RockView};
+use super::state::{CompositionalCellState, CompositionalState, RockView};
 use super::timestep::{CompositionalRun, FailureKind, TimestepOptions};
 use super::wells::{CompositionalWell, WellControl};
-use crate::fluid::flash::flash;
+use crate::fluid::flash::{FlashCounts, FlashState, count_flashes_for_test};
 use crate::fluid::pinned;
 use crate::fluid::specification::FluidSpecification;
-use crate::fluid::units::bar_to_pa;
 
 fn relperm() -> RelativePermeabilityModel {
     RelativePermeabilityModel::Linear
@@ -525,60 +525,72 @@ fn comp_rollback_multi_step_depletion_closes_the_inventory() {
     }
 }
 
-/// The flash cache cannot serve an entry from a rejected attempt, because entries are keyed on the
-/// accepted state's version. Clearing it on commit is housekeeping; unreachability is the
-/// correctness property.
+/// The accepted state keeps the flashes of the solve that accepted it (#263). They are what a new
+/// flash of that state gives, bit for bit; a rejected step leaves them alone; and reading them does
+/// not flash again.
 #[test]
-fn comp_rollback_cache_entries_cannot_outlive_their_state_version() {
+fn comp_rollback_accepted_flashes_belong_to_the_accepted_state() {
     let (spec, layout, faces, mut run) = setup(2, 200.0);
     let rock = rock();
-
-    // Populate the cache against the current accepted version.
-    let version = run.state().version();
-    for cell in 0..2 {
-        let c = run.state().cell(cell).clone();
-        let state = flash(
-            &spec,
-            bar_to_pa(c.pressure_bar),
-            spec.reservoir_temperature_k(),
-            &c.overall_composition(),
-            None,
-        )
-        .unwrap();
-        let key = FlashCacheKey::new(version, &c);
-        run.cache_mut().insert(cell, key, state);
-    }
-    // The entries are there while the version holds.
-    for cell in 0..2 {
-        let key = FlashCacheKey::new(version, run.state().cell(cell));
-        assert!(run.cache_mut().get(cell, &key).is_some());
-    }
+    let fresh = |run: &CompositionalRun| -> Vec<FlashState> {
+        (0..2)
+            .map(|c| flash_cell(&spec, c, run.state().cell(c)).unwrap())
+            .collect()
+    };
+    let kept = |run: &CompositionalRun| -> Vec<FlashState> {
+        (0..2)
+            .map(|c| run.accepted_flash(&spec, c).unwrap().into_owned())
+            .collect()
+    };
+    let before = kept(&run);
+    assert_eq!(before, fresh(&run));
 
     let previous = run.accepted_inventory(&spec, &rock).unwrap();
     let total: f64 = previous[0].iter().sum();
-    let mut sources = zero_sources(2);
-    sources[0] = vec![-total * 1e-4, -total * 1e-4, -total * 1e-4];
-    let report = run.step(
-        &spec,
-        &layout,
-        &rock,
-        &relperm(),
-        &faces,
-        &[],
-        &sources,
-        1.0,
-        TimestepOptions::default(),
-    );
-    assert!(report.succeeded());
+    let step = |run: &mut CompositionalRun, fraction: f64, options| {
+        let mut sources = zero_sources(2);
+        sources[0] = vec![-total * fraction; 3];
+        run.step(
+            &spec,
+            &layout,
+            &rock,
+            &relperm(),
+            &faces,
+            &[],
+            &sources,
+            1.0,
+            options,
+        )
+    };
 
-    // After a commit the version moved, so nothing keyed to the old one can be read.
-    for cell in 0..2 {
-        let key = FlashCacheKey::new(run.state().version(), run.state().cell(cell));
-        assert!(
-            run.cache_mut().get(cell, &key).is_none(),
-            "cell {cell} served a cache entry across a commit"
-        );
-    }
+    assert!(step(&mut run, 1e-3, TimestepOptions::default()).succeeded());
+    let after = kept(&run);
+    assert_eq!(after, fresh(&run));
+    assert_ne!(
+        after, before,
+        "the step moved nothing, so this proves nothing"
+    );
+
+    let one_attempt = TimestepOptions {
+        max_attempts: 1,
+        ..TimestepOptions::default()
+    };
+    // More of every component than the grid holds.
+    assert!(!step(&mut run, 10.0, one_attempt).succeeded());
+    assert_eq!(kept(&run), after);
+
+    let (inventory, counts) =
+        count_flashes_for_test(|| run.accepted_inventory(&spec, &rock).unwrap());
+    assert_eq!(counts, FlashCounts::default());
+    let expected: Vec<Vec<f64>> = (0..2)
+        .map(|c| {
+            cell_inventory(&spec, &rock, c, run.state().cell(c))
+                .unwrap()
+                .0
+                .component_moles
+        })
+        .collect();
+    assert_eq!(inventory, expected);
 }
 
 /// Restart: a checkpoint taken mid-run restores the exact state, and stepping from the restored

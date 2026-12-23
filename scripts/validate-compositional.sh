@@ -113,15 +113,15 @@ run_thermo() {
     run_filter comp_domain_      5   # C6 domain sweep, and #75's SPE5 dew-point sweep
     run_filter comp_api_        11   # C13 engine boundary: payload, snapshot, checkpoint
     run_filter comp_layout_     12   # C7 component layout
-    run_filter comp_state_      21   # C7 accepted/trial state, cache, checkpoints; #159 dependent roundoff
+    run_filter comp_state_      18   # C7 accepted/trial state, checkpoints; #159 dependent roundoff; #263 removed the unused flash cache and its three tests
     run_filter comp_accumulation_ 12  # C8 cell inventory, residual and Jacobian
     run_filter comp_scaling_      7   # C8 row and primary-variable scaling
     run_filter comp_flux_        15   # C9 component face flux
-    run_filter comp_assembly_     9   # C9 global residual and Jacobian assembly
+    run_filter comp_assembly_    10   # C9 global residual and Jacobian assembly; #263 one flash per cell
     run_filter comp_gravity_      9   # C9 gravity subtask
     run_filter comp_relperm_      8   # relative permeability models
     run_filter comp_newton_      39   # C10 Newton solve and update policy; #170 numerically zero direction on a zero coordinate; #172 step-bound site; #163/#175 rate-well BHP update; #179/#200 step-bound rounding; #174 dependent re-anchoring
-    run_filter comp_rollback_    10   # C10 timestep lifecycle, retry and commit
+    run_filter comp_rollback_    11   # C10 timestep lifecycle, retry and commit; #263 accepted flashes
     run_filter comp_linear_      11   # C10 block-sparse Jacobian, sparse LU and CPR (#49)
     run_filter comp_well_        48   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern; #208 zero and small rate targets, multi-completion start
     run_filter comp_reference_   11   # C12 on 1D_COMP and #47's 2-D quarter five spot, against OPM

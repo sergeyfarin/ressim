@@ -6,6 +6,8 @@ use super::flux::Gravity;
 use super::layout::CompositionalLayout;
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalCellState, CompositionalState, RockView};
+use super::wells::{Completion, CompositionalWell, InjectedFluid, WellControl};
+use crate::fluid::flash::{FlashCounts, count_flashes_for_test};
 use crate::fluid::pinned;
 use crate::fluid::specification::FluidSpecification;
 
@@ -555,4 +557,106 @@ fn comp_assembly_rejects_malformed_input() {
             ..
         })
     ));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cost
+// ---------------------------------------------------------------------------------------------
+
+/// One assembly flashes each cell once (#263). On this 3 x 3 x 3 grid the centre cell touches six
+/// faces, both wells complete in all three layers, and accumulation needs every cell; all of them
+/// read the same evaluation. The injected stream is flashed at its own connection pressure, once
+/// per completion.
+#[test]
+fn comp_assembly_flashes_each_cell_once() {
+    const N: usize = 3;
+    let index = |i: usize, j: usize, k: usize| i + N * (j + N * k);
+    let cells = N * N * N;
+    let spec = pinned::ternary().unwrap();
+    let layout = CompositionalLayout::new(3, cells, 0, 0).unwrap();
+    let mut faces = Vec::new();
+    for k in 0..N {
+        for j in 0..N {
+            for i in 0..N {
+                let neighbours = [
+                    (i + 1 < N).then(|| index(i + 1, j, k)),
+                    (j + 1 < N).then(|| index(i, j + 1, k)),
+                    (k + 1 < N).then(|| index(i, j, k + 1)),
+                ];
+                for cell_j in neighbours.into_iter().flatten() {
+                    faces.push(Face {
+                        cell_i: index(i, j, k),
+                        cell_j,
+                        geom_t: GEOM_T,
+                        gravity: Gravity::OFF,
+                    });
+                }
+            }
+        }
+    }
+    let grid = Grid {
+        spec,
+        layout,
+        pore_volumes: vec![1000.0; cells],
+        faces,
+        state: CompositionalState::new(
+            &layout,
+            (0..cells)
+                .map(|c| CompositionalCellState::new(150.0 + c as f64, vec![0.2, 0.5]).unwrap())
+                .collect(),
+        )
+        .unwrap(),
+    };
+    let through = |id: &str, i: usize, j: usize, control, injection| CompositionalWell {
+        id: id.to_string(),
+        completions: (0..N)
+            .map(|k| Completion {
+                cell: index(i, j, k),
+                well_index: 1.0,
+                head_offset_bar: 0.0,
+            })
+            .collect(),
+        control,
+        injection,
+    };
+    let wells = [
+        through("P", 0, 0, WellControl::Bhp { target_bar: 100.0 }, None),
+        through(
+            "I",
+            N - 1,
+            N - 1,
+            WellControl::Bhp { target_bar: 250.0 },
+            Some(InjectedFluid::Hydrocarbon(vec![0.98, 0.01, 0.01])),
+        ),
+    ];
+    let previous = stationary_previous(&grid);
+    let rock = grid.rock();
+
+    let (result, counts) = count_flashes_for_test(|| {
+        assemble(
+            &grid.spec,
+            &grid.layout,
+            &rock,
+            &relperm(),
+            &grid.state,
+            &grid.faces,
+            &wells,
+            &previous,
+            &zero_sources(&grid),
+            1.0,
+        )
+        .unwrap()
+    });
+
+    // Both wells flow in every layer, so the count below covers them.
+    assert!(result.well_rates[0].iter().sum::<f64>() < 0.0);
+    assert!(result.well_rates[1].iter().sum::<f64>() > 0.0);
+    assert_eq!(grid.faces.len(), 54);
+    assert_eq!(
+        counts,
+        FlashCounts {
+            cell: cells,
+            stream: N,
+        }
+    );
 }

@@ -20,10 +20,10 @@
 //! ```
 use super::accumulation::EquationScaling;
 use super::assembly::AssemblyResult;
-use super::flux::face_flux;
 use super::newton::assemble_for_test;
 use super::spe5_m0_branch_tests::{CASES, restore};
 use super::state::CompositionalState;
+use super::test_support::face_flux;
 use crate::fluid::flash::{
     FlashState, PhaseState, flash, two_phase_state_from_ln_k_for_test, with_forced_states_for_test,
 };

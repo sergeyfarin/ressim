@@ -2792,7 +2792,7 @@ fn comp_depletion_bhp_connection_rate_matches_opm_at_the_end_of_step() {
         inventory.component_moles.iter().sum::<f64>()
     };
     let rate_at = |cell: &CompositionalCellState| {
-        -super::wells::well_source(&spec, &relperm, &well, std::slice::from_ref(cell))
+        -super::test_support::well_source(&spec, &relperm, &well, std::slice::from_ref(cell))
             .unwrap()
             .total_component_moles_per_day(3)
             .iter()

@@ -1,8 +1,9 @@
 //! C9 face-flux contract tests (`comp_flux_*`).
 
-use super::flux::{FluxError, Gravity, UpstreamSide, face_flux};
+use super::flux::{FluxError, Gravity, UpstreamSide};
 use super::relperm::RelativePermeabilityModel;
 use super::state::CompositionalCellState;
+use super::test_support::face_flux;
 use crate::fluid::flash::{PhaseState, flash};
 use crate::fluid::pinned;
 use crate::fluid::specification::FluidSpecification;
