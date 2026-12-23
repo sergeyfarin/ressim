@@ -9,7 +9,8 @@ use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalCellState, CompositionalState, RockView};
 use super::timestep::{CompositionalRun, FailureKind, TimestepOptions, classify};
 use super::wells::{CompositionalWell, WellControl, WellError};
-use crate::fluid::flash::{FlashCounts, FlashState, count_flashes_for_test};
+use crate::fluid::derivatives::DerivativeError;
+use crate::fluid::flash::{FlashCounts, FlashError, FlashState, count_flashes_for_test};
 use crate::fluid::pinned;
 use crate::fluid::specification::FluidSpecification;
 use crate::fluid::transport::TransportError;
@@ -419,7 +420,20 @@ fn comp_rollback_fluid_property_failures_share_one_kind() {
         },
     }));
     assert_eq!(face.0, FailureKind::Flash);
-    assert_eq!(well(WellError::Transport(viscosity())), FailureKind::Flash);
+    let flash = || FlashError::NotConverged {
+        iterations: 1,
+        equilibrium_residual: 1.0,
+        beta: 0.5,
+    };
+    let derivative = DerivativeError::SingularEquilibriumJacobian { min_pivot: 0.0 };
+    for source in [
+        WellError::Transport(viscosity()),
+        WellError::StreamDerivative(derivative),
+        WellError::InjectionFlash(flash()),
+        WellError::SurfaceFlash(flash()),
+    ] {
+        assert_eq!(well(source.clone()), FailureKind::Flash, "{source:?}");
+    }
     // A well-control failure is not one.
     let crossflow = WellError::Crossflow {
         well: "P1".to_string(),
