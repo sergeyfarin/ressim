@@ -69,6 +69,17 @@
       "fim": false,
       "strict": true,
       "dt_days": 0.05
+    },
+    {
+      "id": "fim-coarse-lu-3d",
+      "why": "An 8x8x4 FIM grid: 768 reservoir rows are past the 512-row direct limit and 256 coarse rows are under the 299-row one, so CPR solves its coarse pressure system with sparse LU (#264). 3D, because fill grows fastest there and faer's supernodal LU, which the engine must not use, is chosen by fill.",
+      "nx": 8,
+      "ny": 8,
+      "nz": 4,
+      "steps": 2,
+      "fim": true,
+      "strict": true,
+      "dt_days": 0.05
     }
   ]
 }

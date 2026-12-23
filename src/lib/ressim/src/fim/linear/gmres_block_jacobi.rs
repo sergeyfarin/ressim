@@ -6,21 +6,18 @@ use sprs::{CsMat, TriMatI};
 use super::{
     FimCprDiagnostics, FimLinearBlockLayout, FimLinearFailureDiagnostics, FimLinearFailureReason,
     FimLinearRestartDiagnostics, FimLinearSolveOptions, FimLinearSolveReport, FimLinearSolverKind,
-    FimPressureCoarseSolverKind,
+    FimPressureCoarseSolverKind, coarse_lu::CoarsePressureLu,
 };
 use crate::fim::scaling::EquationScaling;
 use crate::timing::PerfTimer;
 
-// Coarse-factorization cost lever (2026-07-10, follow-up to `FIM-BUNDLE-P`'s P0): offline
-// comparison on 599 captured systems (heavy 432 coarse rows, bounded 529) found the explicit
-// dense inverse taken below this threshold costs ~45-90ms to build, while the BiCGStab+ILU0
-// path already used above it costs ~0.5ms — ~100-170x cheaper — with zero convergence failures
-// and residual reduction ~4e-7 (far tighter than needed) on every single captured system.
-// Lowered from 512 to 300 to move the heavy case (432 rows) and the `22x22x1` control-matrix
-// case (484 rows) onto the already-proven BiCGStab path. G4c5 subsequently validated the
-// previously-held exact 300-row gas case on seven sequential systems: zero coarse failures,
-// worst residual reduction 7.9e-7, and a >100x cost advantage over dense inversion.
-// See `.archive/docs/FIM_BUNDLE_P_PLAN.md` and the G4c5 worklog for the comparison numbers.
+// Largest coarse pressure system solved exactly, by `CoarsePressureLu`; larger ones use
+// BiCGStab+ILU0. The value dates from when the exact route was an explicit dense inverse:
+// `FIM-LINEAR-011` lowered it from 512 to 300 and `FIM-G4C5` to 299, after captured systems of
+// 300-529 rows showed the iterative route >100x cheaper than that inverse with no coarse
+// failures. `FIM-LINEAR-012` replaced the inverse with sparse LU below the threshold, which is
+// faster there than either (#264). The crossover between sparse LU and BiCGStab is not measured
+// above 299 rows (#266).
 const PRESSURE_DIRECT_SOLVE_ROW_THRESHOLD: usize = 299;
 const PRESSURE_DEFECT_CORRECTION_MAX_ITERS: usize = 50;
 const PRESSURE_DEFECT_CORRECTION_REL_TOL: f64 = 1e-6;
@@ -392,7 +389,7 @@ pub(super) fn factorize_block_ilu0(
     })
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 struct BlockJacobiPreconditioner {
     fine_smoother_kind: CprFineSmootherKind,
     post_pressure_block_jacobi_experiment: bool,
@@ -409,7 +406,7 @@ struct BlockJacobiPreconditioner {
     pressure_restriction: Vec<Vec<f64>>,
     pressure_prolongation: Vec<Vec<f64>>,
     pressure_rows: Vec<Vec<(usize, f64)>>,
-    pressure_dense_inverse: Option<DMatrix<f64>>,
+    pressure_lu: Option<CoarsePressureLu>,
     pressure_l_rows: Vec<Vec<(usize, f64)>>,
     pressure_u_diag: Vec<f64>,
     pressure_u_rows: Vec<Vec<(usize, f64)>>,
@@ -525,7 +522,7 @@ impl BlockJacobiPreconditioner {
 
             // Over-threshold CPR shelves currently show good coarse reduction but
             // unstable full-system post-smoothing. Keep the experiment bounded to
-            // the post-coarse pass on the non-dense coarse path.
+            // the post-coarse pass on the iterative coarse path.
             let corrected_residual = vector - &cs_mat_mul_vec(matrix, &result);
             let stage_one_correction = if self.post_pressure_block_jacobi_experiment {
                 self.apply_block_jacobi_stage_one(&corrected_residual)
@@ -624,20 +621,12 @@ impl BlockJacobiPreconditioner {
 
     fn solve_pressure_correction(&self, rhs: &DVector<f64>) -> (DVector<f64>, f64) {
         let rhs_norm = rhs.norm();
-        if let Some(inverse) = &self.pressure_dense_inverse {
-            let solution = inverse * rhs;
-            let residual = rhs - &self.pressure_mat_vec(&solution);
-            let reduction_ratio = if rhs_norm > f64::EPSILON {
-                residual.norm() / rhs_norm
-            } else {
-                0.0
-            };
-            return (solution, reduction_ratio);
-        }
-        let tolerance = rhs.norm().max(f64::EPSILON) * PRESSURE_DEFECT_CORRECTION_REL_TOL;
-
-        let solution =
-            self.solve_pressure_with_bicgstab(rhs, PRESSURE_DEFECT_CORRECTION_MAX_ITERS, tolerance);
+        let solution = if let Some(lu) = &self.pressure_lu {
+            lu.solve(rhs)
+        } else {
+            let tolerance = rhs_norm.max(f64::EPSILON) * PRESSURE_DEFECT_CORRECTION_REL_TOL;
+            self.solve_pressure_with_bicgstab(rhs, PRESSURE_DEFECT_CORRECTION_MAX_ITERS, tolerance)
+        };
 
         let residual = rhs - &self.pressure_mat_vec(&solution);
         let reduction_ratio = if rhs_norm > f64::EPSILON {
@@ -652,8 +641,8 @@ impl BlockJacobiPreconditioner {
     fn pressure_coarse_solver_kind(&self) -> Option<FimPressureCoarseSolverKind> {
         if self.pressure_rows.is_empty() {
             None
-        } else if self.pressure_dense_inverse.is_some() {
-            Some(FimPressureCoarseSolverKind::ExactDense)
+        } else if self.pressure_lu.is_some() {
+            Some(FimPressureCoarseSolverKind::SparseLu)
         } else {
             Some(FimPressureCoarseSolverKind::BiCgStab)
         }
@@ -944,22 +933,6 @@ pub(super) fn invert_tail_block(matrix: &DMatrix<f64>) -> DMatrix<f64> {
     })
 }
 
-fn invert_pressure_block(pressure_rows: &[Vec<(usize, f64)>]) -> Option<DMatrix<f64>> {
-    let n = pressure_rows.len();
-    if n == 0 || n > PRESSURE_DIRECT_SOLVE_ROW_THRESHOLD {
-        return None;
-    }
-
-    let mut matrix = DMatrix::zeros(n, n);
-    for (row_idx, row) in pressure_rows.iter().enumerate() {
-        for &(col_idx, value) in row {
-            matrix[(row_idx, col_idx)] = value;
-        }
-    }
-
-    matrix.try_inverse()
-}
-
 fn build_pressure_transfer_weights(
     block: &DMatrix<f64>,
     restriction_kind: CprPressureRestrictionKind,
@@ -1053,11 +1026,9 @@ fn build_pressure_transfer_weights(
 pub(crate) struct CprBuildTiming {
     pub(crate) weights_ms: f64,
     pub(crate) coarse_assembly_ms: f64,
-    /// Split from the original single `coarse_factorization_ms` (coarse-factorization cost
-    /// lever follow-up, 2026-07-10): `factorize_pressure_ilu0` runs unconditionally alongside
-    /// `invert_pressure_block` even when the dense inverse succeeds, so the two must be
-    /// measured separately to confirm which one actually dominates before proposing a fix.
-    pub(crate) dense_inverse_ms: f64,
+    /// Sparse LU of the coarse matrix; about zero above the direct-solve threshold. Kept apart
+    /// from `coarse_ilu0_ms` because `factorize_pressure_ilu0` runs even when the LU succeeds.
+    pub(crate) coarse_lu_ms: f64,
     pub(crate) coarse_ilu0_ms: f64,
     pub(crate) fine_smoother_ms: f64,
     pub(crate) block_inverses_ms: f64,
@@ -1121,7 +1092,7 @@ fn build_weighted_block_jacobi_preconditioner(
                 pressure_restriction: Vec::new(),
                 pressure_prolongation: Vec::new(),
                 pressure_rows: Vec::new(),
-                pressure_dense_inverse: None,
+                pressure_lu: None,
                 pressure_l_rows: Vec::new(),
                 pressure_u_diag: Vec::new(),
                 pressure_u_rows: Vec::new(),
@@ -1362,15 +1333,19 @@ fn build_weighted_block_jacobi_preconditioner(
     }
     let coarse_assembly_ms = coarse_assembly_timer.elapsed_ms();
 
-    let dense_inverse_timer = PerfTimer::start();
-    let pressure_dense_inverse = invert_pressure_block(&pressure_rows);
-    let dense_inverse_ms = dense_inverse_timer.elapsed_ms();
+    let coarse_lu_timer = PerfTimer::start();
+    let pressure_lu = if pressure_rows.len() <= PRESSURE_DIRECT_SOLVE_ROW_THRESHOLD {
+        CoarsePressureLu::factorize(&pressure_rows)
+    } else {
+        None
+    };
+    let coarse_lu_ms = coarse_lu_timer.elapsed_ms();
     let coarse_ilu0_timer = PerfTimer::start();
     let (pressure_l_rows, pressure_u_diag, pressure_u_rows) =
         factorize_pressure_ilu0(&pressure_rows);
     let coarse_ilu0_ms = coarse_ilu0_timer.elapsed_ms();
     let post_pressure_block_jacobi_experiment =
-        fine_smoother_kind == CprFineSmootherKind::FullIlu0 && pressure_dense_inverse.is_none();
+        fine_smoother_kind == CprFineSmootherKind::FullIlu0 && pressure_lu.is_none();
     let fine_smoother_timer = PerfTimer::start();
     let full_ilu = if fine_smoother_kind == CprFineSmootherKind::FullIlu0 {
         factorize_full_ilu0(matrix)
@@ -1398,7 +1373,7 @@ fn build_weighted_block_jacobi_preconditioner(
     let timing = CprBuildTiming {
         weights_ms,
         coarse_assembly_ms,
-        dense_inverse_ms,
+        coarse_lu_ms,
         coarse_ilu0_ms,
         fine_smoother_ms,
         block_inverses_ms,
@@ -1421,7 +1396,7 @@ fn build_weighted_block_jacobi_preconditioner(
             pressure_restriction,
             pressure_prolongation,
             pressure_rows,
-            pressure_dense_inverse,
+            pressure_lu,
             pressure_l_rows,
             pressure_u_diag,
             pressure_u_rows,
@@ -2651,14 +2626,14 @@ pub(super) fn build_preconditioner_for_lab(
     CprLabPreconditionerHandle(preconditioner)
 }
 
-/// Lab-only (coarse-factorization cost lever, 2026-07-10 follow-up to `FIM-BUNDLE-P`'s P0):
-/// on the SAME coarse pressure operator `build_block_jacobi_preconditioner` already assembled
-/// for a captured system, times an explicit dense inverse (`try_inverse()`, today's production
-/// path when coarse rows are within threshold) against an LU factorization (`nalgebra`'s
-/// `.lu()`), verifies LU-based solve reproduces the inverse-based solution (correctness, not
-/// assumed), and times the existing BiCGStab+ILU0 coarse solve (today's over-threshold path)
-/// on the identical system for comparison. Reuses `build_block_jacobi_preconditioner` itself
-/// (not a parallel reimplementation) so the coarse operator is bit-identical to production.
+/// Lab-only (coarse-factorization cost lever, `FIM-LINEAR-011`/`FIM-LINEAR-012`): on the SAME
+/// coarse pressure operator `build_block_jacobi_preconditioner` already assembled for a captured
+/// system, times an explicit dense inverse (`try_inverse()`, the production route below the
+/// threshold until #264) against `CoarsePressureLu` (the production route since), verifies that
+/// the LU reproduces the inverse-based solution (correctness, not assumed), and times the
+/// BiCGStab+ILU0 coarse solve (the over-threshold route) on the identical system for comparison.
+/// Reuses `build_block_jacobi_preconditioner` itself (not a parallel reimplementation) so the
+/// coarse operator is bit-identical to production.
 #[cfg(test)]
 pub(super) struct CoarseFactorizationLabResult {
     pub(super) coarse_rows: usize,
@@ -2698,14 +2673,13 @@ pub(super) fn coarse_factorization_lab_compare(
     let dense_inverse_ms = inv_timer.elapsed_ms();
 
     let lu_timer = PerfTimer::start();
-    let lu = dense.clone().lu();
+    let lu = CoarsePressureLu::factorize(&preconditioner.pressure_rows);
     let lu_factorization_ms = lu_timer.elapsed_ms();
 
-    let lu_vs_inverse_solution_diff_norm = inverse.as_ref().map(|inv| {
-        let via_inverse = inv * &rhs;
-        let via_lu = lu.solve(&rhs).unwrap_or_else(|| DVector::zeros(n));
-        (via_inverse - via_lu).norm()
-    });
+    let lu_vs_inverse_solution_diff_norm = inverse
+        .as_ref()
+        .zip(lu.as_ref())
+        .map(|(inverse, lu)| (inverse * &rhs - lu.solve(&rhs)).norm());
 
     let bicg_tolerance = rhs.norm().max(f64::EPSILON) * PRESSURE_DEFECT_CORRECTION_REL_TOL;
     let bicg_timer = PerfTimer::start();
@@ -2966,7 +2940,7 @@ mod tests {
     }
 
     #[test]
-    fn pressure_correction_uses_exact_dense_inverse_when_small() {
+    fn pressure_correction_uses_sparse_lu_when_small() {
         let mut tri = TriMatI::<f64, usize>::new((6, 6));
         tri.add_triplet(0, 0, 4.0);
         tri.add_triplet(0, 3, -1.0);
@@ -2990,7 +2964,7 @@ mod tests {
             CprPressureRestrictionKind::Row0Schur,
         );
 
-        assert!(preconditioner.pressure_dense_inverse.is_some());
+        assert!(preconditioner.pressure_lu.is_some());
 
         let rhs = DVector::from_vec(vec![1.0, -2.0]);
         let (correction, _) = preconditioner.solve_pressure_correction(&rhs);
@@ -3029,7 +3003,7 @@ mod tests {
         assert_eq!(diagnostics.coarse_rows, 2);
         assert_eq!(
             diagnostics.coarse_solver,
-            FimPressureCoarseSolverKind::ExactDense
+            FimPressureCoarseSolverKind::SparseLu
         );
         assert_eq!(diagnostics.smoother_label, "block-ilu0");
         assert!(diagnostics.coarse_applications > 0);
@@ -3547,6 +3521,12 @@ mod tests {
         let matrix = TriMatI::<f64, usize>::new((1, 1)).to_csr();
         let preconditioner = build_scalar_pressure_preconditioner(&matrix);
 
+        assert_eq!(
+            preconditioner.pressure_coarse_solver_kind(),
+            Some(FimPressureCoarseSolverKind::BiCgStab),
+            "a singular coarse matrix must fall back to the iterative route"
+        );
+
         // A zero operator gives r_hat·v = 0. A large finite RHS makes r_hat·r overflow.
         for amplitude in [1.0, 1e155] {
             let rhs = DVector::from_element(1, amplitude);
@@ -3556,7 +3536,7 @@ mod tests {
     }
 
     #[test]
-    fn cpr_report_uses_bicgstab_when_coarse_system_exceeds_dense_threshold() {
+    fn cpr_report_uses_bicgstab_when_coarse_system_exceeds_direct_threshold() {
         let n = PRESSURE_DIRECT_SOLVE_ROW_THRESHOLD + 1;
         let mut tri = TriMatI::<f64, usize>::new((n, n));
         for idx in 0..n {

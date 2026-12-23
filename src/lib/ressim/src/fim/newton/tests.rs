@@ -895,7 +895,7 @@ fn failure_classification_marks_clean_cpr_failure_as_nonlinear_bad() {
         backend_used: FimLinearSolverKind::FgmresCpr,
         cpr_diagnostics: Some(crate::fim::linear::FimCprDiagnostics {
             coarse_rows: 10,
-            coarse_solver: crate::fim::linear::FimPressureCoarseSolverKind::ExactDense,
+            coarse_solver: crate::fim::linear::FimPressureCoarseSolverKind::SparseLu,
             smoother_label: "ilu0",
             coarse_applications: 4,
             average_reduction_ratio: 1e-12,
@@ -1004,7 +1004,7 @@ fn failure_classification_marks_weak_cpr_as_mixed() {
         backend_used: FimLinearSolverKind::FgmresCpr,
         cpr_diagnostics: Some(crate::fim::linear::FimCprDiagnostics {
             coarse_rows: 10,
-            coarse_solver: crate::fim::linear::FimPressureCoarseSolverKind::ExactDense,
+            coarse_solver: crate::fim::linear::FimPressureCoarseSolverKind::SparseLu,
             smoother_label: "block-jacobi",
             coarse_applications: 4,
             average_reduction_ratio: 0.6,
