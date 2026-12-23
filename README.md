@@ -182,8 +182,8 @@ Full `cargo test` is not used as a gate, because FIM diagnostic tests can domina
   (`comp_co2_1d`) on the compositional engine.
 - Every scenario declares its solver and says why. Gas, black-oil and capillary cases run FIM by
   default (`gas_injection`, `gas_drive`, `spe1_gas_injection`, `dep_gas_pz`, `dep_pvt`,
-  `wf_capillary`). The
-  other oil/water cases run IMPES. `wf_numerics` runs the two side by side.
+  `wf_capillary`), and so does `sweep_combined`, for interactive runtime. The other oil/water
+  cases run IMPES. `wf_numerics` runs the two side by side.
 - OPM Flow references are precomputed offline and bundled as nineteen parsed artifacts. Every
   simulation in the browser runs in local WebAssembly.
 - The engine also builds as a native Python module (`crates/ressim-py`, PyO3), with its browser
@@ -207,9 +207,10 @@ Full `cargo test` is not used as a gate, because FIM diagnostic tests can domina
 - A separate isothermal compositional engine (Peng–Robinson EOS, two to ten components with
   binary interactions, phase appearance and disappearance, compositional wells, and an optional
   immiscible water phase with Stone II three-phase relative permeability). Pinned fluids:
-  a C1/C10 binary, a CO₂/C1/C10 ternary, and the six-component SPE5 fluid from OPM's
-  `Spe5FluidSystem`. It is validated natively against OPM's
-  compositional simulator and not yet offered in the app.
+  a C1/C10 binary, a CO₂/C1/C10 ternary, the six-component SPE5 fluid from OPM's
+  `Spe5FluidSystem`, and the nine-component SPE3 fluid. It is validated natively against OPM's
+  compositional simulator. The app offers it through `comp_co2_1d`; the SPE5 and SPE3 cases are
+  authored but not yet offered.
 
 ### Analytical and Diagnostic Surfaces
 
@@ -225,7 +226,8 @@ Full `cargo test` is not used as a gate, because FIM diagnostic tests can domina
 - Scenario-first case selection through `ScenarioPicker.svelte`, with scenario-owned parameters,
   sensitivity dimensions, per-variant run sweeps and references.
 - Worker-based execution to keep the UI responsive.
-- 3D scalar visualization for pressure, water saturation, gas saturation, permeability, and porosity.
+- 3D scalar visualization for pressure, water saturation, gas saturation, permeability, and porosity,
+  plus overall mole fractions for compositional runs.
 - Shared chart layout system for runtime and comparison views.
 
 ## Benchmarks

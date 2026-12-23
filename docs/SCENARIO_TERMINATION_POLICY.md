@@ -173,9 +173,10 @@ terminationPolicy: {
 }
 ```
 
-The policy is declared and evaluated, but the real from-scratch SPE5 replay has not reached either
-threshold: the month-215 flash trial is fixed, and the replay now fails later, in month 218, before
-the stop ([#112](https://github.com/sergeyfarin/ressim/issues/112)).
+At the 5.0729 d interval the from-scratch SPE5 run stops on water cut at 6285.34375 d (month 207),
+as JutulDarcy does ([#154](https://github.com/sergeyfarin/ressim/issues/154), `docs/SPE5_VALIDATION.md`).
+At monthly steps ResSim does not reach the stop: that replay fails in month 218
+([#116](https://github.com/sergeyfarin/ressim/issues/116)).
 
 ## Example Policies
 

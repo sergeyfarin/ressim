@@ -30,7 +30,7 @@ This is the consolidated current-state summary for the Rust FIM solver.
 > fragmentation named as "still open" in the next banner was fixed by FIM-BUBBLE-001 (`3fdefa4`,
 > merged): the depletion column now takes 22 substeps against Flow's 22–23 (`bo-1d-10`/`-40` in
 > `BENCHMARKS.md` §5). The remaining bubble-point
-> item is Newton efficiency only (FIM-KINK-001 J1, #35).
+> item was Newton efficiency only (FIM-KINK-001 J1); FIM-KINK-003 closed it on 2026-10-08 (#35).
 
 > **2026-09-22: small-system fragmentation root-caused and fixed (FIM-DIRECT-001).** Not a
 > backend defect: the inactive two-phase gas unknown lost its Jacobian slope at negative roundoff,
@@ -222,7 +222,8 @@ mechanism name**, not just target case, before proposing any solver change; see 
 ## Current State (2026-07-05)
 
 FIM ships in the user path since `b88ee28` (2026-07-24): gas/three-phase scenarios default to FIM,
-oil/water scenarios default to IMPES with a selectable FIM comparison sensitivity
+oil/water scenarios default to IMPES, except `wf_capillary` and `sweep_combined`, which default to
+FIM; `wf_numerics` offers IMPES and FIM side by side
 (`docs/FIM_DEFERRED_BACKLOG.md` for what remains deferred). The solver is
 now substantially OPM-aligned, assembled over Phases 0-11:
 
