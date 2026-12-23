@@ -1,17 +1,18 @@
 //! C10 timestep-lifecycle contract tests (`comp_rollback_*`).
 
 use super::accumulation::{cell_inventory, flash_cell};
-use super::assembly::Face;
-use super::flux::Gravity;
+use super::assembly::{AssemblyError, Face};
+use super::flux::{FluxError, Gravity};
 use super::layout::CompositionalLayout;
-use super::newton::NewtonOptions;
+use super::newton::{NewtonError, NewtonOptions};
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalCellState, CompositionalState, RockView};
-use super::timestep::{CompositionalRun, FailureKind, TimestepOptions};
-use super::wells::{CompositionalWell, WellControl};
+use super::timestep::{CompositionalRun, FailureKind, TimestepOptions, classify};
+use super::wells::{CompositionalWell, WellControl, WellError};
 use crate::fluid::flash::{FlashCounts, FlashState, count_flashes_for_test};
 use crate::fluid::pinned;
 use crate::fluid::specification::FluidSpecification;
+use crate::fluid::transport::TransportError;
 
 fn relperm() -> RelativePermeabilityModel {
     RelativePermeabilityModel::Linear
@@ -396,6 +397,26 @@ fn comp_rollback_failures_are_classified() {
     for attempt in &report.attempts {
         assert!(attempt.failure.is_some());
     }
+}
+
+/// Faces and wells read the accumulation pass's flash (#263), so neither can fail in one. The same
+/// viscosity failure gets the same kind from both.
+#[test]
+fn comp_rollback_a_face_viscosity_failure_is_not_a_flash_failure() {
+    let source = || TransportError::NonPhysicalViscosity { value: -1.0 };
+    let face = NewtonError::Assembly(AssemblyError::Flux {
+        face: 0,
+        source: FluxError::Transport {
+            cell: 7,
+            source: source(),
+        },
+    });
+    let well = NewtonError::Assembly(AssemblyError::Well {
+        well: "P1".to_string(),
+        source: WellError::Transport(source()),
+    });
+    assert_eq!(classify(&face).0, FailureKind::Admissibility);
+    assert_eq!(classify(&well).0, FailureKind::Admissibility);
 }
 
 /// A budget exhaustion is reported as such, distinct from whatever the last attempt failed on —

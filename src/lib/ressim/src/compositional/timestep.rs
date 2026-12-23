@@ -110,14 +110,13 @@ impl Default for TimestepOptions {
     }
 }
 
-fn classify(error: &NewtonError) -> (FailureKind, String) {
+pub(super) fn classify(error: &NewtonError) -> (FailureKind, String) {
     let message = error.to_string();
     let kind = match error {
         NewtonError::Assembly(AssemblyError::Accumulation {
             source: AccumulationError::Flash(_) | AccumulationError::Derivative(_),
             ..
         }) => FailureKind::Flash,
-        NewtonError::Assembly(AssemblyError::Flux { .. }) => FailureKind::Flash,
         NewtonError::Assembly(_) => FailureKind::Admissibility,
         NewtonError::Linear(_) => FailureKind::Linear,
         NewtonError::NotConverged { .. } => FailureKind::Nonlinear,
