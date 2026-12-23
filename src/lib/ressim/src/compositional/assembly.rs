@@ -323,6 +323,7 @@ pub fn assemble(
         sources,
         dt_days,
         &well_bhp,
+        None,
     )
 }
 
@@ -332,6 +333,10 @@ pub fn assemble(
 /// by the caller. `sources` is in mol/day, positive for injection. `well_bhp` has one entry per
 /// well; an active rate control contributes a constraint row that
 /// [`AssemblyResult::reduce_well_unknowns`] eliminates.
+///
+/// `known_evaluations` is every cell's evaluation at exactly `state`, when the caller already has them:
+/// an accepted state, or an assembly repeated with other wells (#284). Without them each cell is
+/// flashed here.
 #[allow(clippy::too_many_arguments)]
 pub fn assemble_with_well_bhp(
     spec: &FluidSpecification,
@@ -345,6 +350,7 @@ pub fn assemble_with_well_bhp(
     sources: &[Vec<f64>],
     dt_days: f64,
     well_bhp: &[f64],
+    known_evaluations: Option<&[CellEvaluation]>,
 ) -> Result<AssemblyResult, AssemblyError> {
     // Rows and columns per cell: `N`, or `N+1` with water.
     let n = layout.cell_block_size();
@@ -376,6 +382,15 @@ pub fn assemble_with_well_bhp(
             what: "well BHP values",
             expected: wells.len(),
             actual: well_bhp.len(),
+        });
+    }
+    if let Some(known) = known_evaluations
+        && known.len() != cells
+    {
+        return Err(AssemblyError::ShapeMismatch {
+            what: "cell evaluations",
+            expected: cells,
+            actual: known.len(),
         });
     }
     for (index, face) in faces.iter().enumerate() {
@@ -449,6 +464,7 @@ pub fn assemble_with_well_bhp(
             &previous_moles[cell],
             &sources[cell],
             dt_days,
+            known_evaluations.map(|known| &known[cell]),
         )
         .map_err(|source| AssemblyError::Accumulation { cell, source })?;
 
@@ -658,6 +674,7 @@ pub fn numerical_jacobian(
                 sources,
                 dt_days,
                 &well_bhp,
+                None,
             )?;
             Ok(result.residual)
         };

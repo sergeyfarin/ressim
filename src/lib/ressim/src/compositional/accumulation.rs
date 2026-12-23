@@ -89,7 +89,7 @@ impl core::fmt::Display for AccumulationError {
 /// One cell's flash and its derivatives at one set of primaries.
 ///
 /// An assembly makes one per cell, in the accumulation pass, and hands it to every face and well
-/// completion that touches the cell (#263). The pressure and water saturation travel with the
+/// completion that touches the cell (#263). A later assembly at the same state reuses it (#284). The pressure and water saturation travel with the
 /// flash, so a consumer cannot pair a flash with primaries it was not computed from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellEvaluation {
@@ -100,6 +100,16 @@ pub struct CellEvaluation {
     pub pressure_bar: f64,
     /// Zero without water.
     pub water_saturation: f64,
+}
+
+impl CellEvaluation {
+    /// Whether this was made for cell `cell_index` at `cell`'s pressure and water saturation. The
+    /// composition is not kept, so a `true` does not prove that it matches.
+    fn is_at(&self, cell_index: usize, cell: &CompositionalCellState) -> bool {
+        self.cell == cell_index
+            && self.pressure_bar == cell.pressure_bar
+            && self.water_saturation == cell.water_saturation
+    }
 }
 
 /// Flash one cell at its current primaries and differentiate the result.
@@ -310,6 +320,7 @@ pub fn cell_accumulation(
         previous_moles,
         source_moles_per_day,
         dt_days,
+        None,
     )
 }
 
@@ -317,6 +328,9 @@ pub fn cell_accumulation(
 ///
 /// With water, `previous_moles` and `source_moles_per_day` have `N+1` entries, water last, and the
 /// Jacobian is `N+1` square with `Sw` as the last column.
+///
+/// `evaluation` is the cell's evaluation at exactly these primaries, when the caller already has
+/// it; without one the cell is flashed here.
 #[allow(clippy::too_many_arguments)]
 pub fn cell_accumulation_with_water(
     spec: &FluidSpecification,
@@ -327,6 +341,7 @@ pub fn cell_accumulation_with_water(
     previous_moles: &[f64],
     source_moles_per_day: &[f64],
     dt_days: f64,
+    evaluation: Option<&CellEvaluation>,
 ) -> Result<CellAccumulation, AccumulationError> {
     let n = spec.component_count();
     let rows = n + usize::from(water.is_some());
@@ -346,7 +361,16 @@ pub fn cell_accumulation_with_water(
         });
     }
 
-    let evaluation = evaluate_cell(spec, cell_index, cell)?;
+    let evaluation = match evaluation {
+        Some(known) => {
+            debug_assert!(
+                known.is_at(cell_index, cell),
+                "cell {cell_index}: the evaluation belongs to other primaries"
+            );
+            known.clone()
+        }
+        None => evaluate_cell(spec, cell_index, cell)?,
+    };
     let (state, derivatives) = (&evaluation.flash, &evaluation.derivatives);
     let mut inventory = cell_inventory_from_flash(rock, None, cell_index, cell, state);
 

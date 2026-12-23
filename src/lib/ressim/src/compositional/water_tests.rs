@@ -515,9 +515,18 @@ fn comp_water_accumulation_jacobian_matches_finite_differences() {
     for &sw in &[0.05, 0.37, 0.93] {
         let cell = CompositionalCellState::with_water(165.0, vec![0.2, 0.5], sw).unwrap();
         let zero = vec![0.0; 4];
-        let acc =
-            cell_accumulation_with_water(&spec, &rock, Some(&props), 0, &cell, &zero, &zero, 1.0)
-                .unwrap();
+        let acc = cell_accumulation_with_water(
+            &spec,
+            &rock,
+            Some(&props),
+            0,
+            &cell,
+            &zero,
+            &zero,
+            1.0,
+            None,
+        )
+        .unwrap();
         let moles = |c: &CompositionalCellState| {
             cell_inventory_with_water(&spec, &rock, Some(&props), 0, c)
                 .unwrap()

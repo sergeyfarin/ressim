@@ -1601,6 +1601,7 @@ fn comp_well_rate_schur_correction_equals_the_full_dense_solve() {
         &[vec![0.0; 3]],
         1.0,
         &[180.0],
+        None,
     )
     .unwrap();
     let elimination = &assembled.well_eliminations[0];
@@ -1719,6 +1720,7 @@ fn comp_well_multi_completion_rate_schur_correction_equals_the_full_dense_solve(
         &vec![vec![0.0; 3]; cells],
         1.0,
         &[180.0],
+        None,
     )
     .unwrap();
     let elimination = &assembled.well_eliminations[0];
@@ -1828,6 +1830,7 @@ fn comp_well_completion_pair_blocks_are_added_only_for_rate_controls() {
             &vec![vec![0.0; 3]; cells],
             1.0,
             &[180.0],
+            None,
         )
         .unwrap()
         .jacobian

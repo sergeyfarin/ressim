@@ -1827,7 +1827,7 @@ impl CompositionalCase {
     ) -> super::newton::NewtonReport {
         self.with_diagnostic_problem(dt_days, |problem, state, options| {
             let (_, report) =
-                super::newton::solve_newton_observed(problem, state, options, Some(observer));
+                super::newton::solve_newton_observed(problem, state, None, options, Some(observer));
             report
         })
     }
