@@ -29,7 +29,9 @@ accepts. Their saturation pressures differ by 0.23 bar, so each is judged agains
 | `judge.py` | Applies #218's proposed bands and the refinement and sensitivity rules, compares the worker with the native engine bit for bit, and writes the evidence tables. |
 | `check_judge.py` | Tampers with copies of the records and fails unless the judge changes exactly the verdicts it should. |
 
-From the repository root. The two oracle scripts need the pinned OPM build
+From the repository root. `scripts/validate-compositional.sh fixture` runs `saturation.py --check` and
+`reference` runs `reference.py --check`; the JutulDarcy fallback is checked by hand, because no gate
+needs Julia. All three oracle scripts need the pinned OPM build
 (`tools/opm_compositional/build-flowexp-comp.sh`), and the fallback needs Julia 1.12 with
 `tools/jutul` instantiated (`JULIA` overrides the command). The rest needs neither.
 

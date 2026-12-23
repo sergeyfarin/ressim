@@ -7,10 +7,11 @@ set -euo pipefail
 #   thermo   the standalone thermodynamics: specification, units, EOS, stability, flash,
 #            derivatives, transport, surface separation, and the domain sweep. ~20 s.
 #   fixture  rebuild the C0 thermodynamic fixture and verify it reproduces byte for byte.
-#            Needs the OPM headers and a C++20 compiler. ~15 s.
+#            Also #218's saturation pressures. Needs the OPM headers and a C++20 compiler. ~20 s.
 #   reference re-run every compositional case through flowexp_comp and verify its fixture: the
 #            1D displacement, its three refinements, the skin variant, both single-cell
-#            depletions and #47's 2-D quarter five spot. Also remeasures the convergence census -
+#            depletions, #218's 40 phase-appearance runs (~2.5 min; its JutulDarcy fallback needs
+#            Julia and stays manual) and #47's 2-D quarter five spot. Also remeasures the convergence census -
 #            how far each reference is from timestep-converged - because C12 once assumed that and
 #            was wrong.
 #            Then writes every committed trajectory fixture's ResSim counterpart as
@@ -149,6 +150,7 @@ run_fixture() {
     opm_require_prefix || exit 1
     bash "$repo_root/tools/opm_compositional/generate.sh" --check
     bash "$repo_root/tools/opm_compositional/run-spe3.sh" --check --opm-only
+    python3 "$repo_root/tools/compositional_phase_appearance/saturation.py" --check
     echo "gate ok: the committed fixture reproduces from the pinned OPM ${OPM_RELEASE} headers"
 }
 
@@ -241,6 +243,7 @@ run_reference() {
         bash "$repo_root/tools/opm_compositional/run-1d-comp.sh" --check
         bash "$repo_root/tools/opm_compositional/run-refinement.sh" --check
         bash "$repo_root/tools/opm_compositional/run-depletion.sh" --check
+        python3 "$repo_root/tools/compositional_phase_appearance/reference.py" --check
         bash "$repo_root/tools/opm_compositional/run-injection.sh" --check
         bash "$repo_root/tools/opm_compositional/run-quarter-five-spot.sh" --check
         bash "$repo_root/tools/opm_compositional/check-reference-convergence.sh" --check
