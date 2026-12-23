@@ -48,9 +48,11 @@ python3 tools/compositional_phase_appearance/judge.py \
 python3 tools/compositional_phase_appearance/check_judge.py
 ```
 
-The fixtures were generated with g++ 13.3 (Ubuntu 24.04). `--check` compares byte for byte, and the
-other compositional fixtures, generated with g++ 15.2, differ from a g++ 13.3 build in their last
-printed digits, so expect the same here on another compiler.
+The fixtures were generated with g++ 13.3 (Ubuntu 24.04); the documented environment has g++ 15.2.
+Another compiler can move the last printed digits, so `--check` allows for that: at most 1e-4 bar in
+pressure and 1e-6 in saturation, composition and relative cumulatives, all at least 100 times below
+the bands. Counts, exit codes and times must match exactly. It says which kind of match it found.
+Run on g++ 13.3 it matches byte for byte; the whole ladder has not been run with g++ 15.2.
 
 `records/` is not committed. The gated regressions are the `comp_depletion_appearance_*` tests in
 `src/lib/ressim/src/compositional/phase_appearance_tests.rs`.

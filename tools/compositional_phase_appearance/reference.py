@@ -27,7 +27,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ptflash import REFERENCE, ROOT, STUDY, PtFlash, load, matched
+from ptflash import REFERENCE, ROOT, STUDY, PtFlash, check, load, matched
 
 sys.path.insert(0, str(ROOT / "tools" / "opm_compositional"))
 import extract_reference as ex  # noqa: E402
@@ -238,9 +238,7 @@ def main() -> None:
     text = f'{header[:-2]},\n "runs": [\n{body}\n ]\n}}\n'
     json.loads(text)
     if args.check:
-        if REFERENCE.read_text() != text:
-            raise SystemExit(f"{REFERENCE.name} does not reproduce")
-        print(f"{REFERENCE.name} reproduces")
+        check(REFERENCE, text)
     else:
         REFERENCE.write_text(text)
         print(f"wrote {REFERENCE}")

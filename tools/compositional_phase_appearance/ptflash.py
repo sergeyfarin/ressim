@@ -31,6 +31,62 @@ def load(path: Path):
     return json.loads(path.read_text())
 
 
+# How far a regenerated oracle value may be from the committed one. Another compiler moves the last
+# printed digits; each allowance is at least 100 times below the band the value judges.
+ALLOWED = {"pressure_bar": 1e-4, "saturation_bar": 1e-6, "ptflash_verdict_bar": 1e-6,
+           "worst_bhp_error_bar": 1e-4, "sgas": 1e-6, "max_dp_bar": 1e-4, "max_dsg": 1e-6,
+           "max_dz": 1e-6, **{f"{v}{i}": 1e-6 for v in "xyz" for i in range(3)}}
+# Cumulatives, as a fraction of the column's largest value in the fixture.
+ALLOWED_FRACTION = 1e-6
+CUMULATIVE = ("produced0_mol", "produced1_mol", "produced2_mol", "surface_liquid_m3", "fopt_sm3")
+# Not compared: a difference quotient of the cumulatives, which magnifies their rounding.
+DERIVED = ("end_rate_mol_per_day",)
+
+
+def differences(committed, fresh, key: str = "", allowed: dict | None = None) -> list[str]:
+    """Where a regenerated fixture departs from the committed one; empty when it reproduces.
+
+    Text, counts, times and structure must match exactly, and so must any number `ALLOWED` does
+    not name.
+    """
+    if allowed is None:
+        allowed = dict(ALLOWED)
+        columns = committed.get("columns", [])
+        for name in (c for c in CUMULATIVE if c in columns):
+            at = columns.index(name)
+            allowed[name] = ALLOWED_FRACTION * max(
+                abs(row[at] or 0) for run in committed["runs"] for row in run["rows"])
+        allowed["rows"] = columns
+    if isinstance(committed, dict) and isinstance(fresh, dict):
+        if committed.keys() != fresh.keys():
+            return [f"{key}: other fields"]
+        # Where an aborting run's step cuts land is the solver's rounding; that it aborts is not.
+        aborted = committed.get("exit_code") and fresh.get("exit_code")
+        return [d for k in committed if not (aborted and k == "steps_accepted")
+                for d in differences(committed[k], fresh[k], k, allowed)]
+    if isinstance(committed, list) and isinstance(fresh, list):
+        if len(committed) != len(fresh):
+            return [f"{key}: {len(fresh)} entries, committed {len(committed)}"]
+        if key == "rows":
+            names = allowed["rows"]
+            return [d for a, b in zip(committed, fresh) for name, x, y in zip(names, a, b)
+                    if name not in DERIVED for d in differences(x, y, name, allowed)]
+        return [d for a, b in zip(committed, fresh) for d in differences(a, b, key, allowed)]
+    if (isinstance(committed, (int, float)) and isinstance(fresh, (int, float))
+            and abs(committed - fresh) <= allowed.get(key, 0.0)):
+        return []
+    return [] if committed == fresh else [f"{key}: {fresh}, committed {committed}"]
+
+
+def check(path: Path, text: str) -> None:
+    found = differences(load(path), json.loads(text))
+    if found:
+        raise SystemExit(f"{path.name} does not reproduce, {len(found)} differences:\n"
+                         + "\n".join(found[:20]))
+    exact = path.read_text() == text
+    print(f"{path.name} reproduces{' byte for byte' if exact else ' within the allowances'}")
+
+
 class PtFlash:
     """One compiled oracle. The OPM headers and libraries are the pinned prefix's (#166)."""
 

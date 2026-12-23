@@ -2,7 +2,7 @@
 """#218: check that judge.py refuses evidence it should not accept.
 
 Tampers with copies of the records and oracles for one row and asserts which of the row's five
-verdicts change. Exits non-zero when the judge gets one wrong.
+verdicts change. Also checks what the oracle scripts' `--check` accepts. Exits non-zero on a miss.
 
     python3 tools/compositional_phase_appearance/check_judge.py
 """
@@ -12,7 +12,7 @@ from __future__ import annotations
 import copy
 
 import judge
-from ptflash import FALLBACK, RECORDS, REFERENCE, SATURATION, STUDY, load
+from ptflash import FALLBACK, RECORDS, REFERENCE, SATURATION, STUDY, differences, load
 
 FINEST = 16
 
@@ -226,11 +226,51 @@ CASES = (
 )
 
 
+def fixture_checks(reference: dict, saturation: dict) -> int:
+    """`--check` must pass a last-digit change and nothing that matters."""
+    columns = reference["columns"]
+
+    def cell(name: str, change):
+        def apply(fixture):
+            row = fixture["runs"][0]["rows"][-1]
+            row[columns.index(name)] = change(row[columns.index(name)])
+        return apply
+
+    def aborted(fixture):
+        return next(r for r in fixture["runs"] if r["exit_code"])
+
+    cases = (
+        ("nothing", lambda f: None, True),
+        ("pressure, last digit", cell("pressure_bar", lambda v: v + 1e-6), True),
+        ("pressure, 0.001 bar", cell("pressure_bar", lambda v: v + 1e-3), False),
+        ("composition, 1e-5", cell("z0", lambda v: v + 1e-5), False),
+        ("moles, last digit", cell("produced2_mol", lambda v: v * (1 + 1e-7)), True),
+        ("moles, 0.01%", cell("produced2_mol", lambda v: v * (1 + 1e-4)), False),
+        ("report time", cell("time_days", lambda v: v + 1e-6), False),
+        ("an aborted run's cuts", lambda f: aborted(f).update(steps_accepted=1), True),
+        ("an aborted run completes", lambda f: aborted(f).update(exit_code=0), False),
+        ("a completed run cuts a step", lambda f: f["runs"][0].update(steps_accepted=1), False),
+        ("a row is missing", lambda f: f["runs"][0]["rows"].pop(), False),
+    )
+    failures = 0
+    for name, tamper, passes in cases:
+        fresh = copy.deepcopy(reference)
+        tamper(fresh)
+        wrong = (not differences(reference, fresh)) != passes
+        failures += wrong
+        print(f"{'FAIL' if wrong else 'ok  '} --check, {name}: {'passes' if passes else 'fails'}")
+    fresh = copy.deepcopy(saturation)
+    fresh["fluids"]["deck"]["saturation_bar"] += 1e-4
+    wrong = not differences(saturation, fresh)
+    print(f"{'FAIL' if wrong else 'ok  '} --check, saturation pressure 1e-4 bar: fails")
+    return failures + wrong
+
+
 def main() -> int:
     data = {"study": load(STUDY), "saturation": load(SATURATION), "reference": load(REFERENCE),
             "fallback": load(FALLBACK),
             "native": load(RECORDS / "native.json"), "worker": load(RECORDS / "worker.json")}
-    failures = 0
+    failures = fixture_checks(data["reference"], data["saturation"])
     for fluid, variant, tamper, changes in CASES:
         row = Row(data, fluid, variant)
         tamper(row)

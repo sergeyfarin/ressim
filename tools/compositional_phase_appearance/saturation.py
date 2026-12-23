@@ -18,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from ptflash import ROOT, SATURATION, STUDY, PtFlash, load
+from ptflash import ROOT, SATURATION, STUDY, PtFlash, check, load
 
 
 def check_against_fixture(oracle: PtFlash, pinned: list[dict]) -> float:
@@ -65,9 +65,7 @@ def main() -> None:
             print(name, out["fluids"][name])
     text = json.dumps(out, indent=1) + "\n"
     if "--check" in sys.argv[1:]:
-        if SATURATION.read_text() != text:
-            raise SystemExit(f"{SATURATION} does not reproduce:\n{text}")
-        print(f"{SATURATION.name} reproduces")
+        check(SATURATION, text)
     else:
         SATURATION.write_text(text)
         print(f"wrote {SATURATION}")

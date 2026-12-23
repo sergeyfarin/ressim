@@ -694,8 +694,8 @@ on the other 9 just above the saturation pressure, and JutulDarcy referees those
 every BHP, and at 112 and 109 bar that drift stops the late production totals from refining, so those
 rows are *inconclusive* on refinement.
 
-**Revision and environment.** Engine unchanged from master `ec3004f`; runs recorded
-at `0183cbc`; re-judged with the PR #257 review's corrections, which changed no engine number. Node v22.24.0 driving the shipped wasm bundle through
+**Revision and environment.** Runs recorded on master `ec3004f`'s engine and again after merging
+`47b6b8a` (#263's assembly change): the 40 native and 20 worker records are identical but for wall time. Node v22.24.0 driving the shipped wasm bundle through
 `src/lib/workers/sim.worker.ts`; rustc 1.97.0; `flowexp_comp` and PTFlash from the pinned OPM
 2026.04 build; JutulDarcy 0.3.7 on Julia 1.12.7. Commands: [`tools/compositional_phase_appearance`](../tools/compositional_phase_appearance/README.md).
 

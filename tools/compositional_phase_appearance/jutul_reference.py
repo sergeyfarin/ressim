@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from ptflash import FALLBACK, HERE, REFERENCE, ROOT, STUDY, PtFlash, load, matched
+from ptflash import FALLBACK, HERE, REFERENCE, ROOT, STUDY, PtFlash, check, load, matched
 from reference import COLUMNS, report_times, surface_liquid
 
 AT = {c: i for i, c in enumerate(COLUMNS)}
@@ -123,9 +123,7 @@ def main() -> None:
           f"{max(a['max_dp_bar'] for a in agreement)} bar, onset step differs on "
           f"{[a['run'] for a in agreement if not a['same_onset_step']]}")
     if args.check:
-        if FALLBACK.read_text() != text:
-            raise SystemExit(f"{FALLBACK.name} does not reproduce")
-        print(f"{FALLBACK.name} reproduces")
+        check(FALLBACK, text)
     else:
         FALLBACK.write_text(text)
         print(f"wrote {FALLBACK}")
