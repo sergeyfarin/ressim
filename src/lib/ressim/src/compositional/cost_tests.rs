@@ -9,7 +9,7 @@
 
 use std::time::Instant;
 
-use super::accumulation::cell_accumulation;
+use super::accumulation::{cell_accumulation, evaluate_cell};
 use super::flux::Gravity;
 use super::layout::CompositionalLayout;
 use super::relperm::RelativePermeabilityModel;
@@ -223,7 +223,7 @@ fn comp_cost_per_cell_kernels_by_component_count() {
             }
             start.elapsed().as_secs_f64() * 1e6 / reps as f64
         };
-        // Cold, as `cell_inventory` and the face kernel call it: stability test, then substitution.
+        // Cold, as `evaluate_cell` calls it: stability test, then substitution.
         let flash_us = time(&mut || {
             std::hint::black_box(flash(&spec, p_pa, t, &z, None).unwrap());
         });
@@ -238,15 +238,20 @@ fn comp_cost_per_cell_kernels_by_component_count() {
                 cell_accumulation(&spec, &rock, 0, &a, &zero, &zero, 1.0).unwrap(),
             );
         });
+        // The face alone: an assembly evaluates each cell once, in its accumulation (#263).
+        let (i, j) = (
+            evaluate_cell(&spec, 0, &a).unwrap(),
+            evaluate_cell(&spec, 1, &b).unwrap(),
+        );
         let face_us = time(&mut || {
             std::hint::black_box(
-                face_flux(
+                super::flux::face_flux(
                     &spec,
                     &RelativePermeabilityModel::Linear,
                     1.0,
                     Gravity::OFF,
-                    (0, &a),
-                    (1, &b),
+                    &i,
+                    &j,
                 )
                 .unwrap(),
             );
