@@ -11,7 +11,7 @@ import { comp_spe5_wag } from './comp_spe5_wag';
 const base = comp_spe5_wag.params.compositional as CompositionalCaseConfig;
 
 describe('comp_spe5_wag', () => {
-    it('is defined and resolvable, but withheld until #93 and its reference land', () => {
+    it('is defined and resolvable, but withheld until its published curves, browser budget and parity land (#52)', () => {
         expect(listScenarios().map((scenario) => scenario.key)).not.toContain('comp_spe5_wag');
         expect(getScenario('comp_spe5_wag')).toBe(comp_spe5_wag);
         expect(comp_spe5_wag.catalog.group).toBe('published-benchmark-decks');
@@ -19,7 +19,7 @@ describe('comp_spe5_wag', () => {
     });
 
     it('matches the committed native/offline payload', () => {
-        // The Rust replay and the eventual Jutul reference read this file; if the scenario moves,
+        // The Rust replay and the JutulDarcy reference read this file; if the scenario moves,
         // it has to be re-exported deliberately rather than drifting from the validated payload.
         expect(committedCase).toEqual(base);
     });

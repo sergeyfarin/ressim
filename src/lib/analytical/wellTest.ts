@@ -6,12 +6,9 @@
  * and the two inverse problems built on that approximation — recovering
  * permeability from the semilog slope and skin from the one-hour intercept.
  *
- * Status: the mathematics and its tests. This module is not yet wired to a
- * scenario — that needs a new `AnalyticalMethod` union member, an adapter in
- * `catalog/analyticalAdapters.ts`, and a semilog chart layout (enabler E10 /
- * case T7.1 in `docs/CASE_LIBRARY_ROADMAP.md`). Kept separate deliberately:
- * the `add-scenario` skill asks for a new analytical method to land as its own
- * commit, ahead of the scenario that consumes it.
+ * Consumed by the `dep_welltest` scenario through its entry in
+ * `charts/analyticalMethodRegistry.ts` and the `well_test` chart layout (case T7.1 in
+ * `docs/CASE_LIBRARY_ROADMAP.md`).
  *
  * Units — the project's metric convention throughout (`docs/UNIT_REFERENCE.md`):
  *   permeability   k      mD

@@ -34,8 +34,8 @@ import type { ThreePhaseScalTables } from '../../simulator-types';
  * - OPM `SPE1CASE1.DATA` confirms the Case 1 controls are:
  *   `WCONPROD 'PROD' 'OPEN' 'ORAT' 20000 ... 1000 /` and
  *   `WCONINJE 'INJ' 'GAS' 'OPEN' 'RATE' 100000 ... 9014 /`.
- * - Well controls now follow the deck's surface-rate intent more closely, but do not yet reproduce the published
- *   pressure peak-and-decline shape closely enough.
+ * - The full 10-year run matches the published pressure, oil rate and GOR within the acceptance bands in
+ *   `docs/BLACK_OIL_VALIDATION.md` §1.
  */
 
 // ── PVT table (SPE1 PVTO rows, converted to metric) ─────────────────────────

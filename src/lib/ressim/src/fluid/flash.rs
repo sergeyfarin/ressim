@@ -32,7 +32,8 @@
 //! a trial outside the EOS domain, or no line-search decrease — substitution continues, so a
 //! failed acceleration cannot turn a convergent flash into a failure. The bounded non-monotone
 //! step below can leave the starting region; the physical and trivial-split guards still apply,
-//! and a two-phase Gibbs-energy comparison is [#122].
+//! and a non-monotone replacement is admitted only when its two-phase Gibbs energy does not exceed
+//! the feed's ([#122]).
 //!
 //! The line search is monotone except for one bounded case. At a critical point the two-phase
 //! solution sits in a narrow curved valley: the full Newton step is the right direction, but the
