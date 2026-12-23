@@ -2,7 +2,7 @@
 //!
 //! Where [`crate::fluid`] owns thermodynamics and no simulation state, this module owns the state
 //! and the discretization: which unknown lives in which matrix column, what a cell holds, what an
-//! accepted state is as opposed to a Newton trial, and what may be cached.
+//! accepted state is as opposed to a Newton trial.
 //!
 //! The split matters because it is what let C1–C6 validate the thermodynamics against an external
 //! oracle in isolation. Nothing here reaches back into `fluid` except to call it.
@@ -101,6 +101,8 @@ mod spe5_timestep_control_tests;
 mod spe5_warm_start_tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod timestep_tests;
 #[cfg(test)]

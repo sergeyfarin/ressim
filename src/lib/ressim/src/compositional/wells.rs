@@ -48,12 +48,13 @@
 
 use crate::ad::Ad;
 use crate::fluid::derivatives::{DerivativeError, FlashDerivatives, flash_derivatives};
-use crate::fluid::flash::{FlashError, FlashState, PhaseState, flash, flash_for_cell};
+use crate::fluid::flash::{FlashError, FlashState, PhaseState, flash};
 use crate::fluid::specification::FluidSpecification;
 use crate::fluid::transport::{TransportError, lbc_viscosity, surface_separation};
 use crate::fluid::units::{PA_S_PER_CP, bar_to_pa, dpa_to_dbar};
 use serde::{Deserialize, Serialize};
 
+use super::accumulation::CellEvaluation;
 use super::flux::hydrocarbon_kr_with_water;
 use super::relperm::RelativePermeabilityModel;
 use super::state::CompositionalCellState;
@@ -297,10 +298,8 @@ impl CompositionalWell {
 /// Why a well source could not be evaluated.
 #[derive(Clone, Debug, PartialEq)]
 pub enum WellError {
-    /// The connected cell's flash failed.
-    CellFlash(FlashError),
-    /// The cell's flash could not be differentiated.
-    CellDerivative(DerivativeError),
+    /// The flash of an injected or surface stream could not be differentiated.
+    StreamDerivative(DerivativeError),
     /// The injection stream's flash failed.
     InjectionFlash(FlashError),
     /// The surface separation flash failed.
@@ -345,8 +344,7 @@ pub enum WellError {
 impl core::fmt::Display for WellError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::CellFlash(e) => write!(f, "connected cell's flash failed: {e}"),
-            Self::CellDerivative(e) => write!(f, "connected cell's derivatives failed: {e}"),
+            Self::StreamDerivative(e) => write!(f, "stream's flash derivatives failed: {e}"),
             Self::InjectionFlash(e) => write!(f, "injection stream's flash failed: {e}"),
             Self::SurfaceFlash(e) => write!(f, "surface separation flash failed: {e}"),
             Self::Transport(e) => write!(f, "{e}"),
@@ -582,7 +580,7 @@ pub fn source_at_bhp(
     relperm: &RelativePermeabilityModel,
     well: &CompositionalWell,
     completion: &Completion,
-    cell: &CompositionalCellState,
+    cell: &CellEvaluation,
     bhp_bar: f64,
 ) -> Result<WellSource, WellError> {
     if !completion.well_index.is_finite() || completion.well_index < 0.0 {
@@ -655,7 +653,7 @@ fn source_ad<const N: usize, const M: usize>(
     relperm: &RelativePermeabilityModel,
     well: &CompositionalWell,
     completion: &Completion,
-    cell: &CompositionalCellState,
+    cell: &CellEvaluation,
     bhp_bar: f64,
 ) -> Result<WellSource, WellError> {
     let water = relperm.water();
@@ -706,25 +704,10 @@ fn source_ad<const N: usize, const M: usize>(
                     well: well.id.clone(),
                 })?;
 
-        let z_cell = cell.overall_composition();
-        let cell_state = flash_for_cell(
-            completion.cell,
-            spec,
-            bar_to_pa(cell.pressure_bar),
-            t,
-            &z_cell,
-            None,
-        )
-        .map_err(WellError::CellFlash)?;
-        let cell_derivatives =
-            flash_derivatives(spec, bar_to_pa(cell.pressure_bar), t, &z_cell, &cell_state)
-                .map_err(WellError::CellDerivative)?;
-
         let mut lambda = Ad::<M>::constant(0.0);
         for liquid in [true, false] {
-            let Some(phase) =
-                cell_phase::<N, M>(spec, relperm, &cell_state, &cell_derivatives, liquid, sw)
-                    .map_err(WellError::Transport)?
+            let Some(phase) = cell_phase::<N, M>(spec, relperm, cell, liquid, sw)
+                .map_err(WellError::Transport)?
             else {
                 continue;
             };
@@ -745,7 +728,7 @@ fn source_ad<const N: usize, const M: usize>(
                 let inj_state =
                     flash(spec, p_conn_pa, t, z_inj, None).map_err(WellError::InjectionFlash)?;
                 let inj_derivatives = flash_derivatives(spec, p_conn_pa, t, z_inj, &inj_state)
-                    .map_err(WellError::CellDerivative)?;
+                    .map_err(WellError::StreamDerivative)?;
                 let c_mixture = mixture_molar_density::<N, M>(&inj_state, &inj_derivatives);
                 for (i, flux) in component_flux.iter_mut().take(N).enumerate() {
                     *flux = q * c_mixture * z_inj[i];
@@ -761,22 +744,9 @@ fn source_ad<const N: usize, const M: usize>(
         }
     } else if dp.value() > 0.0 {
         // --- Producer: the cell's own fluid.
-        let z = cell.overall_composition();
-        let state = flash_for_cell(
-            completion.cell,
-            spec,
-            bar_to_pa(cell.pressure_bar),
-            t,
-            &z,
-            None,
-        )
-        .map_err(WellError::CellFlash)?;
-        let derivatives = flash_derivatives(spec, bar_to_pa(cell.pressure_bar), t, &z, &state)
-            .map_err(WellError::CellDerivative)?;
-
         let mut total_rate = Ad::<M>::constant(0.0);
         for liquid in [true, false] {
-            let Some(phase) = cell_phase::<N, M>(spec, relperm, &state, &derivatives, liquid, sw)
+            let Some(phase) = cell_phase::<N, M>(spec, relperm, cell, liquid, sw)
                 .map_err(WellError::Transport)?
             else {
                 continue;
@@ -861,32 +831,16 @@ struct CellPhase<const M: usize> {
     composition: Vec<Ad<M>>,
 }
 
+/// Build one phase's mobility, molar density and composition in the connected cell, or `None` when
+/// the phase is absent there. Derivatives land in the cell's primaries.
 fn cell_phase<const N: usize, const M: usize>(
     spec: &FluidSpecification,
     relperm: &RelativePermeabilityModel,
-    state: &FlashState,
-    d: &FlashDerivatives,
+    cell: &CellEvaluation,
     liquid: bool,
     water_saturation: Option<Ad<M>>,
 ) -> Result<Option<CellPhase<M>>, TransportError> {
-    phase_common::<N, M>(spec, relperm, state, d, liquid, false, water_saturation)
-}
-
-/// Build one phase's mobility, molar density and composition as AD quantities.
-///
-/// `into_bhp_slot` chooses where the derivatives land: the cell's primaries for the connected
-/// cell's fluid, or the BHP slot for a stream evaluated at `p_conn`. Only the cell path is used
-/// now that an injector takes its mobility from the perforation cell, but the choice stays
-/// explicit rather than implied by the call site.
-fn phase_common<const N: usize, const M: usize>(
-    spec: &FluidSpecification,
-    relperm: &RelativePermeabilityModel,
-    state: &FlashState,
-    d: &FlashDerivatives,
-    liquid: bool,
-    into_bhp_slot: bool,
-    water_saturation: Option<Ad<M>>,
-) -> Result<Option<CellPhase<M>>, TransportError> {
+    let (state, d) = (&cell.flash, &cell.derivatives);
     let present = match (state.phase_state, liquid) {
         (PhaseState::TwoPhase, _) => true,
         (PhaseState::SingleLiquid, true) => true,
@@ -896,14 +850,6 @@ fn phase_common<const N: usize, const M: usize>(
     if !present {
         return Ok(None);
     }
-
-    let place = |row: &[f64]| -> [f64; M] {
-        if into_bhp_slot {
-            seed_bhp::<N, M>(row)
-        } else {
-            seed_cell::<N, M>(row)
-        }
-    };
 
     let props = if liquid {
         state.liquid.as_ref().expect("liquid")
@@ -916,11 +862,11 @@ fn phase_common<const N: usize, const M: usize>(
         (&d.dvapour_molar_density, &d.dy)
     };
 
-    let molar_density = Ad::<M>::seeded(props.molar_density, place(dc));
+    let molar_density = Ad::<M>::seeded(props.molar_density, seed_cell::<N, M>(dc));
     let composition: Vec<Ad<M>> = (0..N)
         .map(|c| {
             let value = if liquid { state.x[c] } else { state.y[c] };
-            Ad::<M>::seeded(value, place(&dcomp[c]))
+            Ad::<M>::seeded(value, seed_cell::<N, M>(&dcomp[c]))
         })
         .collect();
 
@@ -931,13 +877,13 @@ fn phase_common<const N: usize, const M: usize>(
         PhaseState::TwoPhase => {
             let cl = Ad::<M>::seeded(
                 state.liquid.as_ref().expect("liquid").molar_density,
-                place(&d.dliquid_molar_density),
+                seed_cell::<N, M>(&d.dliquid_molar_density),
             );
             let cv = Ad::<M>::seeded(
                 state.vapour.as_ref().expect("vapour").molar_density,
-                place(&d.dvapour_molar_density),
+                seed_cell::<N, M>(&d.dvapour_molar_density),
             );
-            let beta = Ad::<M>::seeded(state.beta, place(&d.dbeta));
+            let beta = Ad::<M>::seeded(state.beta, seed_cell::<N, M>(&d.dbeta));
             let one = Ad::<M>::constant(1.0);
             let v_mix = (one - beta) / cl + beta / cv;
             let s_v = (beta / cv) / v_mix;
@@ -1033,7 +979,7 @@ pub fn evaluate_well_control(
     spec: &FluidSpecification,
     relperm: &RelativePermeabilityModel,
     well: &CompositionalWell,
-    cells: &[CompositionalCellState],
+    cells: &[CellEvaluation],
     bhp_bar: f64,
 ) -> Result<WellEvaluation, WellError> {
     match &well.control {
@@ -1085,7 +1031,7 @@ pub fn rate_constraint_at_bhp(
     spec: &FluidSpecification,
     relperm: &RelativePermeabilityModel,
     well: &CompositionalWell,
-    cells: &[CompositionalCellState],
+    cells: &[CellEvaluation],
     bhp_bar: f64,
     target: f64,
     measure: RateMeasure,
@@ -1180,7 +1126,7 @@ fn evaluate_rate_control(
     spec: &FluidSpecification,
     relperm: &RelativePermeabilityModel,
     well: &CompositionalWell,
-    cells: &[CompositionalCellState],
+    cells: &[CellEvaluation],
     target: f64,
     bhp_limit_bar: f64,
     measure: RateMeasure,
@@ -1324,7 +1270,7 @@ fn surface_volume_gradient_single_stage(
         .map_err(WellError::SurfaceFlash)?;
     let derivatives =
         flash_derivatives(spec, surface.pressure_pa, surface.temperature_k, &z, &state)
-            .map_err(WellError::CellDerivative)?;
+            .map_err(WellError::StreamDerivative)?;
 
     let two_phase = state.phase_state == PhaseState::TwoPhase;
     let beta = match state.phase_state {
@@ -1430,7 +1376,7 @@ pub fn well_source_at_bhp(
     spec: &FluidSpecification,
     relperm: &RelativePermeabilityModel,
     well: &CompositionalWell,
-    cells: &[CompositionalCellState],
+    cells: &[CellEvaluation],
     bhp_bar: f64,
 ) -> Result<WellResult, WellError> {
     #[cfg(test)]
@@ -1493,7 +1439,7 @@ pub fn well_source(
     spec: &FluidSpecification,
     relperm: &RelativePermeabilityModel,
     well: &CompositionalWell,
-    cells: &[CompositionalCellState],
+    cells: &[CellEvaluation],
 ) -> Result<WellResult, WellError> {
     match &well.control {
         WellControl::Bhp { target_bar } => {
@@ -1619,7 +1565,7 @@ fn solve_for_rate<F>(
     spec: &FluidSpecification,
     relperm: &RelativePermeabilityModel,
     well: &CompositionalWell,
-    cells: &[CompositionalCellState],
+    cells: &[CellEvaluation],
     bhp_limit_bar: f64,
     target: f64,
     measure: F,

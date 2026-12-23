@@ -59,7 +59,8 @@ together with everything below, and `benchmarks.sh check` warns about it.
 
 **Nightly signals.** On the development machine, a user crontab entry runs
 `scripts/benchmarks-nightly.sh` from the main checkout. The script runs the full tier on canonical
-`master` in its own worktree (`~/.cache/ressim-nightly`) and publishes the drift check and signals to
+`master` in its own worktree (`~/.cache/ressim-nightly`), then the SPE5 Case 1 gate
+(`validate-compositional.sh spe5`), and publishes the drift check, the SPE5 result and the signals to
 the pinned issue [#56, "Benchmark signals (nightly)"](https://github.com/sergeyfarin/ressim/issues/56).
 On a state change, it posts a comment before recording the new state. A failed comment leaves the
 published state available for comparison on the next run. A failed edit after a successful comment

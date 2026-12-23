@@ -830,6 +830,53 @@ that, against `flowexp_comp` at its default, `pinned` 109 bar's *time* would be 
 
 **What this does not cover:** rate control, water, more than one cell, other mixtures.
 
+### C14 / #263 — one flash per cell per assembly (2026-12-23)
+
+**What changed.** Accumulation, every face and every well completion each flashed and differentiated
+the cells they touch, so an interior 3-D cell was evaluated at least seven times per assembly at the
+same primaries. The accumulation pass now makes one `CellEvaluation` per cell, and `face_flux` and
+the wells take it as an argument. The run also keeps the accepted state's flashes from the assembly
+that accepted it, for the next step's previous inventory and for `Snapshot`. The flash, its
+tolerances and its cold start did not change.
+
+**Same answer.** Parent `2be2603` against `850f47d`, every recorded value compared exactly except
+wall time:
+
+| Replay | Values compared | Differences |
+| --- | ---: | ---: |
+| SPE5 Case 1 to its shut-in (1,239 steps, 6,227 Newton iterations) | 562,540 | 0 |
+| SPE3 Case 1 to 15 years (200 steps, 21 failed attempts, 1,494 accepted Newton iterations) | 8,761 | 0 |
+
+On `ca5dfce` the SPE5 run to 730.5 d is also identical to the parent on each target, and native and
+WASM still agree with each other.
+
+**Cost.** SPE5 from scratch to 730.5 d on its production interval (144 steps, 557 Newton
+iterations), one thread, Intel Xeon at 2.30 GHz, rustc 1.97.0, Node 22.24.0. Two alternating rounds
+on an otherwise idle machine, which agreed within 5 %:
+
+| | Parent `2be2603` | `ca5dfce` | Ratio |
+| --- | ---: | ---: | ---: |
+| Native, whole run | 33.0 s | 6.1 s | 5.4× |
+| WASM in Node, whole run | 39.0 and 40.0 s | 8.2 and 8.5 s | 4.7× |
+| of which snapshots (144) | 2.6 and 2.7 s | 0.03 and 0.04 s | |
+
+The full run to 6285.34 d (1,239 steps) took 91 s native, inside the `spe5` gate with other work
+running, and 98 s in WASM (one run). These are Node measurements of the engine, not the browser
+admission run #155 asks for.
+
+```bash
+SPE5_LAST_DAY=730.5 SPE5_SHUT_IN_OUT=out.json cargo test --release \
+  --manifest-path src/lib/ressim/Cargo.toml --lib \
+  comp_spe5_shut_in_replay_with_options -- --ignored --nocapture
+```
+
+The WASM figures step the same payload through `CompositionalSimulator`, one `getSnapshot()` per
+interval, in a script that is not committed.
+
+**Gates.** `comp_assembly_flashes_each_cell_once` counts the flashes of one assembly on a 3×3×3 grid
+with two three-layer wells. `comp_rollback_accepted_flashes_belong_to_the_accepted_state` and
+`comp_api_snapshot_does_not_flash_the_accepted_state_again` cover the kept flashes.
+
 ### C14 / #48 — rate-controlled wells at BHP-control cost (2026-10-30)
 
 Measured on `2078469f` with `bash scripts/validate-compositional.sh all` (thermo,
@@ -1169,6 +1216,9 @@ cell cost. A full N=10 cell accumulation costs 1.4× the ternary's and a face 1.
 per-cell Jacobian is therefore not what limits SPE5 or a lumped SPE3; the flash iteration count
 and the global linear solve (#49) are.
 
+Until #263 the face kernel flashed both of its cells, and the face column above includes those two
+flashes. `comp_cost_per_cell_kernels_by_component_count` now times the face alone.
+
 **Found along the way** (details in §3a): a molar-density test invariant that heavy oils break,
 a trace-condensate surface flash ResSim could not converge (fixed by #75),
 and a 1e-8 derivative agreement near SPE5's critical region that neither side can be preferred
@@ -1193,12 +1243,12 @@ takes the accepted state by *shared* reference and returns an owned candidate, s
 cannot mutate accepted state — it never holds a mutable reference to it. This is stronger than the
 contract requires, and stronger than the black-oil path, which the boundary document describes as
 still constructing `FimState` and writing back directly. Every ledger advance — clock,
-`cumulative_source_moles`, `cumulative_well_moles`, cache clear — is inside the single `Ok` arm.
+`cumulative_source_moles`, `cumulative_well_moles`, accepted flashes — is inside the single `Ok` arm.
 
 **The two rules the boundary document singles out are tested.** Cached phase state cannot leak
-across a commit (`FlashCache` is keyed on state version;
-`comp_rollback_cache_entries_cannot_outlive_their_state_version`), and a corrupted commit is
-refused (`comp_state_commit_rejects_an_inadmissible_state`).
+across a commit (the accepted state's flashes are replaced only together with the state, #263;
+`comp_rollback_accepted_flashes_belong_to_the_accepted_state`), and a corrupted commit is refused
+(`comp_state_commit_rejects_an_inadmissible_state`).
 
 **One gap was found and closed.** The rejected-attempt no-trace property was asserted for accepted
 state, clock and `cumulative_source_moles` but not for `cumulative_well_moles`, and both tests

@@ -400,7 +400,7 @@ describe('describeCompositionalStop', () => {
   it('translates each failure kind into something actionable', () => {
     const cases: Array<[string, RegExp]> = [
       ['Flash', /fluid description could not be resolved/i],
-      ['Admissibility', /not physical/i],
+      ['Admissibility', /cell or well reached a state the model does not allow/i],
       ['Nonlinear', /could not converge/i],
       ['Budget', /cut as far as it is allowed/i],
     ];

@@ -18,6 +18,13 @@ function git(...args: string[]) {
     execFileSync('git', args, { cwd: fixture });
 }
 
+function writeSpe5Gate(body: string) {
+    writeFileSync(
+        path.join(fixture, 'nightly/worktree/scripts/validate-compositional.sh'),
+        `[ "$1" = spe5 ] || exit 64\n${body}\n`,
+    );
+}
+
 beforeEach(() => {
     fixture = mkdtempSync(path.join(tmpdir(), 'ressim-benchmarks-nightly-'));
     git('init', '-q');
@@ -30,9 +37,10 @@ beforeEach(() => {
     mkdirSync(path.join(worktree, 'scripts'), { recursive: true });
     writeFileSync(path.join(worktree, '.git'), '');
     writeFileSync(path.join(worktree, 'scripts/benchmarks.sh'), 'echo "benchmark check OK"\n');
+    writeSpe5Gate('echo "gate ok: SPE5"');
     writeFileSync(path.join(fixture, 'gh-calls'), '');
     writeFileSync(path.join(fixture, 'git-calls'), '');
-    writeFileSync(path.join(fixture, 'issue-body'), '<!-- nightly-state: check=OK attention=0 -->\n');
+    writeFileSync(path.join(fixture, 'issue-body'), '<!-- nightly-state: check=OK spe5=OK attention=0 -->\n');
 
     // The cron script puts system tools ahead of the caller's PATH. Bash functions
     // stub the commands before PATH lookup, while canonical-repo.sh still uses real Git.
@@ -158,22 +166,42 @@ describe('benchmarks-nightly.sh', () => {
     });
 
     it('retries a failed notification on the next run and then reports the state as unchanged', () => {
-        const failed = run({ fail: 'comment', previous: 'check=FAILED attention=0' });
+        const failed = run({ fail: 'comment', previous: 'check=FAILED spe5=OK attention=0' });
         expect(failed).toMatchObject({ status: 7, out: '', calls: [view, comment] });
         expect(failed.err).toContain('stubbed gh comment failure');
-        expect(failed.issueBody).toContain('<!-- nightly-state: check=FAILED attention=0 -->');
+        expect(failed.issueBody).toContain('<!-- nightly-state: check=FAILED spe5=OK attention=0 -->');
 
         const retry = run();
         expect(retry).toMatchObject({ status: 0, calls: [view, comment, edit] });
-        expect(retry.issueBody).toContain('<!-- nightly-state: check=OK attention=0 -->');
+        expect(retry.issueBody).toContain('<!-- nightly-state: check=OK spe5=OK attention=0 -->');
         expect(run()).toMatchObject({ status: 0, calls: [view, edit] });
     });
 
     it('keeps the previous state if the edit fails after a notification', () => {
-        const result = run({ fail: 'edit', previous: 'check=FAILED attention=0' });
+        const result = run({ fail: 'edit', previous: 'check=FAILED spe5=OK attention=0' });
         expect(result).toMatchObject({ status: 7, out: '', calls: [view, comment, edit] });
         expect(result.err).toContain('stubbed gh edit failure');
-        expect(result.issueBody).toContain('<!-- nightly-state: check=FAILED attention=0 -->');
+        expect(result.issueBody).toContain('<!-- nightly-state: check=FAILED spe5=OK attention=0 -->');
+    });
+
+    it('reports a failed SPE5 gate on its own and comments on the change', () => {
+        writeSpe5Gate('echo "test result: ok"; echo "REGRESSION: spe5_shut_in summary.gor" >&2; exit 1');
+        const result = run();
+        expect(result).toMatchObject({ status: 0, calls: [view, comment, edit] });
+        expect(result.issueBody).toContain('<!-- nightly-state: check=OK spe5=FAILED attention=0 -->');
+        expect(result.issueBody).toContain('**Check:** OK. **SPE5:** FAILED.');
+        expect(result.issueBody).toContain('REGRESSION: spe5_shut_in summary.gor');
+        expect(run()).toMatchObject({ status: 0, calls: [view, edit] });
+    });
+
+    it('still runs the SPE5 gate when the benchmark check fails', () => {
+        writeFileSync(
+            path.join(fixture, 'nightly/worktree/scripts/benchmarks.sh'),
+            'echo "benchmark check: FAILED (1)"; exit 1\n',
+        );
+        const result = run();
+        expect(result.issueBody).toContain('<!-- nightly-state: check=FAILED spe5=OK attention=0 -->');
+        expect(result.issueBody).toContain('gate ok: SPE5');
     });
 
     it('prints the issue body and skips GitHub in a dry run', () => {
@@ -182,7 +210,7 @@ describe('benchmarks-nightly.sh', () => {
         expect(result).toMatchObject({ status: 0, calls: [] });
         expect(result.gitCalls[0]).toBe('fetch --quiet origin +refs/heads/master:refs/remotes/origin/master');
         expect(result.out).toContain('on `origin/master`');
-        expect(result.out).toContain('<!-- nightly-state: check=OK attention=0 -->');
+        expect(result.out).toContain('<!-- nightly-state: check=OK spe5=OK attention=0 -->');
         expect(result.out).toContain('benchmark check OK');
         expect(result.out).toContain('benchmark signals: 0 needing attention');
     });

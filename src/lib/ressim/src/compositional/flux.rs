@@ -70,27 +70,19 @@
 //! module's docs and `docs/COMPOSITIONAL_VALIDATION.md` §6.
 
 use crate::ad::{Ad, Scalar};
-use crate::fluid::derivatives::{DerivativeError, FlashDerivatives, flash_derivatives};
-use crate::fluid::flash::{FlashError, FlashState, PhaseState, flash_for_cell};
+use crate::fluid::flash::PhaseState;
 use crate::fluid::specification::FluidSpecification;
 use crate::fluid::transport::{TransportError, lbc_viscosity};
-use crate::fluid::units::{bar_to_pa, dpa_to_dbar};
+use crate::fluid::units::dpa_to_dbar;
 
+use super::accumulation::CellEvaluation;
 use super::relperm::RelativePermeabilityModel;
-use super::state::CompositionalCellState;
 use super::water::WaterModel;
 
 /// Why a face flux could not be produced.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FluxError {
-    /// A cell's flash failed.
-    Flash { cell: usize, source: FlashError },
-    /// A cell's flash could not be differentiated.
-    Derivative {
-        cell: usize,
-        source: DerivativeError,
-    },
-    /// A viscosity could not be evaluated.
+    /// A viscosity could not be evaluated in the upstream cell.
     Transport { cell: usize, source: TransportError },
     /// No AD instantiation exists for this component count.
     UnsupportedComponentCount { count: usize },
@@ -101,10 +93,6 @@ pub enum FluxError {
 impl core::fmt::Display for FluxError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Flash { cell, source } => write!(f, "cell {cell}: flash failed: {source}"),
-            Self::Derivative { cell, source } => {
-                write!(f, "cell {cell}: derivatives failed: {source}")
-            }
             Self::Transport { cell, source } => write!(f, "cell {cell}: {source}"),
             Self::UnsupportedComponentCount { count } => {
                 write!(f, "no AD instantiation compiled for {count} components")
@@ -199,44 +187,13 @@ pub struct WaterFaceFlux {
     pub rate_m3_per_day: f64,
 }
 
-/// Everything one cell contributes to a face, evaluated once.
-struct CellFaceData {
-    state: FlashState,
-    derivatives: FlashDerivatives,
-    pressure_bar: f64,
-    water_saturation: f64,
-}
-
-fn evaluate_cell(
-    spec: &FluidSpecification,
-    cell_index: usize,
-    cell: &CompositionalCellState,
-) -> Result<CellFaceData, FluxError> {
-    let z = cell.overall_composition();
-    let p_pa = bar_to_pa(cell.pressure_bar);
-    let t = spec.reservoir_temperature_k();
-    let state =
-        flash_for_cell(cell_index, spec, p_pa, t, &z, None).map_err(|source| FluxError::Flash {
-            cell: cell_index,
-            source,
-        })?;
-    let derivatives =
-        flash_derivatives(spec, p_pa, t, &z, &state).map_err(|source| FluxError::Derivative {
-            cell: cell_index,
-            source,
-        })?;
-    Ok(CellFaceData {
-        state,
-        derivatives,
-        pressure_bar: cell.pressure_bar,
-        water_saturation: cell.water_saturation,
-    })
-}
-
 /// Component molar flux across one face, with its Jacobian on both neighbours.
 ///
 /// `geom_t` is `DARCY_METRIC_FACTOR * geometric_transmissibility` [m³/day/bar per 1/cP], the same
 /// quantity the black-oil assembler passes to `fim/flux.rs`.
+///
+/// `i` and `j` are the neighbours' evaluations, which the caller makes once per cell and reuses for
+/// every face; nothing here flashes.
 ///
 /// With [`RelativePermeabilityModel::StoneTwoWater`] the flux has `N+1` rows, water last, and the
 /// Jacobian `N+1 x 2(N+1)` columns.
@@ -245,23 +202,21 @@ pub fn face_flux(
     relperm: &RelativePermeabilityModel,
     geom_t: f64,
     gravity: Gravity,
-    cell_i: (usize, &CompositionalCellState),
-    cell_j: (usize, &CompositionalCellState),
+    i: &CellEvaluation,
+    j: &CellEvaluation,
 ) -> Result<FaceFlux, FluxError> {
     if !geom_t.is_finite() || geom_t < 0.0 {
         return Err(FluxError::InvalidTransmissibility { value: geom_t });
     }
     let n = spec.component_count();
-    let i = evaluate_cell(spec, cell_i.0, cell_i.1)?;
-    let j = evaluate_cell(spec, cell_j.0, cell_j.1)?;
 
     // `M` is the face's slot count: `2N` without water, `2(N+1)` with it.
     macro_rules! sized {
         ($n:literal, $dry:literal, $wet:literal) => {
             if relperm.water().is_some() {
-                face_flux_sized::<$n, $wet>(spec, relperm, geom_t, gravity, &i, &j)
+                face_flux_sized::<$n, $wet>(spec, relperm, geom_t, gravity, i, j)
             } else {
-                face_flux_sized::<$n, $dry>(spec, relperm, geom_t, gravity, &i, &j)
+                face_flux_sized::<$n, $dry>(spec, relperm, geom_t, gravity, i, j)
             }
         };
     }
@@ -313,8 +268,8 @@ fn face_flux_sized<const N: usize, const M: usize>(
     relperm: &RelativePermeabilityModel,
     geom_t: f64,
     gravity: Gravity,
-    i: &CellFaceData,
-    j: &CellFaceData,
+    i: &CellEvaluation,
+    j: &CellEvaluation,
 ) -> Result<FaceFlux, FluxError> {
     let water = relperm.water();
     // Cell block size: `N`, or `N+1` with water. Cell `j`'s slots start here.
@@ -373,7 +328,7 @@ fn face_flux_sized<const N: usize, const M: usize>(
 
         let Some(phase) = upstream_phase::<N, M>(spec, up, offset, liquid).map_err(|source| {
             FluxError::Transport {
-                cell: if upstream_is_first { 0 } else { 1 },
+                cell: up.cell,
                 source,
             }
         })?
@@ -442,7 +397,7 @@ fn face_flux_sized<const N: usize, const M: usize>(
 }
 
 /// A cell's water saturation, seeded into its `Sw` slot (`offset + N`).
-fn water_saturation<const N: usize, const M: usize>(cell: &CellFaceData, offset: usize) -> Ad<M> {
+fn water_saturation<const N: usize, const M: usize>(cell: &CellEvaluation, offset: usize) -> Ad<M> {
     Ad::<M>::variable(cell.water_saturation, offset + N)
 }
 
@@ -469,11 +424,11 @@ pub(crate) fn hydrocarbon_kr_with_water<S: Scalar>(
 /// A phase's **mass** density in one cell, with derivatives seeded into that cell's half of the
 /// face's derivative space. `None` when the phase is not present there.
 fn phase_mass_density<const N: usize, const M: usize>(
-    cell: &CellFaceData,
+    cell: &CellEvaluation,
     offset: usize,
     liquid: bool,
 ) -> Option<Ad<M>> {
-    let present = match (cell.state.phase_state, liquid) {
+    let present = match (cell.flash.phase_state, liquid) {
         (PhaseState::TwoPhase, _) => true,
         (PhaseState::SingleLiquid, true) => true,
         (PhaseState::SingleVapour, false) => true,
@@ -484,12 +439,12 @@ fn phase_mass_density<const N: usize, const M: usize>(
     }
     let (props, row) = if liquid {
         (
-            cell.state.liquid.as_ref().expect("liquid present"),
+            cell.flash.liquid.as_ref().expect("liquid present"),
             &cell.derivatives.dliquid_mass_density,
         )
     } else {
         (
-            cell.state.vapour.as_ref().expect("vapour present"),
+            cell.flash.vapour.as_ref().expect("vapour present"),
             &cell.derivatives.dvapour_mass_density,
         )
     };
@@ -502,11 +457,11 @@ fn phase_mass_density<const N: usize, const M: usize>(
 /// Build one phase's upstream quantities, or `None` when that phase is absent there.
 fn upstream_phase<const N: usize, const M: usize>(
     spec: &FluidSpecification,
-    up: &CellFaceData,
+    up: &CellEvaluation,
     offset: usize,
     liquid: bool,
 ) -> Result<Option<UpstreamPhase<M>>, TransportError> {
-    let present = match (up.state.phase_state, liquid) {
+    let present = match (up.flash.phase_state, liquid) {
         (PhaseState::TwoPhase, _) => true,
         (PhaseState::SingleLiquid, true) => true,
         (PhaseState::SingleVapour, false) => true,
@@ -517,9 +472,9 @@ fn upstream_phase<const N: usize, const M: usize>(
     }
 
     let props = if liquid {
-        up.state.liquid.as_ref().expect("liquid present")
+        up.flash.liquid.as_ref().expect("liquid present")
     } else {
-        up.state.vapour.as_ref().expect("vapour present")
+        up.flash.vapour.as_ref().expect("vapour present")
     };
     let d = &up.derivatives;
     let (dc, dcomp) = if liquid {
@@ -531,26 +486,26 @@ fn upstream_phase<const N: usize, const M: usize>(
     let molar_density = Ad::<M>::seeded(props.molar_density, seed::<N, M>(dc, offset));
     let composition: Vec<Ad<M>> = (0..N)
         .map(|c| {
-            let value = if liquid { up.state.x[c] } else { up.state.y[c] };
+            let value = if liquid { up.flash.x[c] } else { up.flash.y[c] };
             Ad::<M>::seeded(value, seed::<N, M>(&dcomp[c], offset))
         })
         .collect();
 
     // The upstream cell's liquid saturation. In a single-phase state it is exactly one or zero
     // and carries no derivative: a constant, not a quantity that happens to sit at an endpoint.
-    let liquid_saturation = match up.state.phase_state {
+    let liquid_saturation = match up.flash.phase_state {
         PhaseState::SingleLiquid => Ad::<M>::constant(1.0),
         PhaseState::SingleVapour => Ad::<M>::constant(0.0),
         PhaseState::TwoPhase => {
             let cl = Ad::<M>::seeded(
-                up.state.liquid.as_ref().expect("liquid").molar_density,
+                up.flash.liquid.as_ref().expect("liquid").molar_density,
                 seed::<N, M>(&d.dliquid_molar_density, offset),
             );
             let cv = Ad::<M>::seeded(
-                up.state.vapour.as_ref().expect("vapour").molar_density,
+                up.flash.vapour.as_ref().expect("vapour").molar_density,
                 seed::<N, M>(&d.dvapour_molar_density, offset),
             );
-            let beta = Ad::<M>::seeded(up.state.beta, seed::<N, M>(&d.dbeta, offset));
+            let beta = Ad::<M>::seeded(up.flash.beta, seed::<N, M>(&d.dbeta, offset));
             let one = Ad::<M>::constant(1.0);
             let v_mix = (one - beta) / cl + beta / cv;
             let s_v = (beta / cv) / v_mix;

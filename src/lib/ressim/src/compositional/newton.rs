@@ -134,6 +134,7 @@
 //! `docs/SPE5_VALIDATION.md`). A run is bit-identical only if no iteration of it activated any of
 //! these bounds.
 
+use crate::fluid::flash::FlashState;
 use crate::fluid::specification::FluidSpecification;
 
 use super::assembly::{AssemblyError, AssemblyResult, Face, assemble_with_well_bhp};
@@ -325,6 +326,10 @@ pub struct NewtonReport {
     pub min_pivot: f64,
     /// One report per linear solve, in iteration order.
     pub linear_history: Vec<LinearSolveReport>,
+    /// Every cell's flash at the accepted state, from the assembly that accepted it. Empty when the
+    /// solve failed. [`super::timestep::CompositionalRun`] moves it out on commit, so a step report
+    /// does not carry it.
+    pub accepted_flashes: Vec<FlashState>,
     /// Each well's component rate [mol/day] at the **accepted** state, in the order the wells were
     /// given.
     ///
@@ -1174,6 +1179,7 @@ pub(crate) fn solve_newton_observed(
         failed_line_search: None,
         min_pivot: f64::INFINITY,
         linear_history: Vec::new(),
+        accepted_flashes: Vec::new(),
         accepted_well_rates: Vec::new(),
         accepted_well_bhp: Vec::new(),
         accepted_well_on_bhp_limit: Vec::new(),
@@ -1278,6 +1284,11 @@ pub(crate) fn solve_newton_observed(
                     Err(error) => return (Err(NewtonError::Assembly(error)), report),
                 }
             }
+            report.accepted_flashes = assembled
+                .evaluations
+                .into_iter()
+                .map(|evaluation| evaluation.flash)
+                .collect();
             report.accepted_well_rates = assembled.well_rates;
             report.accepted_well_bhp = assembled.well_bhp;
             report.accepted_well_on_bhp_limit = assembled.well_on_bhp_limit;

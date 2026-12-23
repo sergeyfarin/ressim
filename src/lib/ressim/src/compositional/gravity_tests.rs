@@ -14,10 +14,11 @@
 
 use super::accumulation::cell_inventory;
 use super::assembly::{Face, assemble};
-use super::flux::{Gravity, STANDARD_GRAVITY, UpstreamSide, face_flux};
+use super::flux::{Gravity, STANDARD_GRAVITY, UpstreamSide};
 use super::layout::CompositionalLayout;
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalCellState, CompositionalState, RockView};
+use super::test_support::face_flux;
 use crate::fluid::flash::{PhaseState, flash};
 use crate::fluid::pinned;
 use crate::fluid::units::bar_to_pa;

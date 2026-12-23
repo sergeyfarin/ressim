@@ -27,11 +27,11 @@
 //! --ignored --nocapture` (writes `m0_branch_comparison.json` and `m0_gibbs_points.json`).
 use super::api::{Checkpoint, CompositionalCase};
 use super::assembly::AssemblyResult;
-use super::flux::face_flux;
 use super::newton::{NewtonProblem, assemble_for_test};
 use super::spe5_failure_b_tests::run;
 use super::spe5_flash_refinement_tests::{describe, fluid_json, write};
 use super::state::CompositionalState;
+use super::test_support::face_flux;
 use crate::fluid::flash::{
     FlashState, PhaseState, feed_gibbs_on_branches_for_test, flash, li_labels_liquid_for_test,
     seeded_two_phase_for_test, single_phase_on_branch_for_test, split_gibbs_for_test,
