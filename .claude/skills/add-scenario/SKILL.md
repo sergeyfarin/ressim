@@ -51,7 +51,7 @@ Scenarios are the product's core content unit: a self-describing definition that
 
 ```bash
 pnpm run typecheck
-pnpm test        # scenarios.test.ts, caseLibrary.test.ts, analytical contract tests, chart model tests
+pnpm test        # scenarios.test.ts, analytical contract tests, chart model tests
 pnpm run lint
 ```
 

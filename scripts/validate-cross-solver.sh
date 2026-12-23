@@ -4,7 +4,7 @@ set -euo pipefail
 # Cross-solver gate: every ResSim solver against OPM Flow, and against each other, on the
 # small-direct decks (opm/reference-decks/small-direct/README.md).
 #
-# Runs FIM (sparse LU, dense LU) and IMPES natively in release on the eight decks, runs Flow on
+# Runs FIM (sparse LU, dense LU) and IMPES natively in release on those decks, runs Flow on
 # the same decks (skipped per case when the deck is unchanged since the last run), and checks
 # the result against the committed scorecard. A regression is an accuracy metric against Flow,
 # or a work metric (substeps, Newton), past its band in compare_small_direct.py's BANDS; a new

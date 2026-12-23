@@ -226,7 +226,7 @@ From the evidence rules in `AGENTS.md`:
    + dt floor) over global tuning, but keep source-required coupled semantics together and list
    why they cannot be evaluated independently.
 5. Implement with a focused Rust unit test for the new mechanism (see existing
-   `gas_outer_step_trial_cap` tests in `fim/timestep.rs` for the pattern).
+   `*_outer_step_trial_cap*` tests in `fim/timestep.rs` for the pattern).
 6. Rebuild wasm, rerun target + full control matrix.
 7. Classify the outcome using the verdict definitions above. A moved control can require a
    revert, but call the hypothesis refuted only if the measurement actually isolates it.

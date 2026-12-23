@@ -14,7 +14,7 @@ bash scripts/validate-cross-solver.sh --markdown        # README-ready tables, t
 bash scripts/validate-cross-solver.sh --refine 0.025 --case ow-2d-12x12   # time-refined referee
 ```
 
-It runs FIM (sparse and dense LU) and IMPES natively on the eight small-direct decks
+It runs FIM (sparse and dense LU) and IMPES natively on the small-direct decks
 (`opm/reference-decks/small-direct/`), runs Flow on the same decks, and fails when an accuracy
 metric against Flow (worst and final cell Δp/ΔSw/ΔSg, cumulatives) or a work metric (substeps,
 Newton) regresses past its band, when a run raises a new solver warning, or when sparse and dense
