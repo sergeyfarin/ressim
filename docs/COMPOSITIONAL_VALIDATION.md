@@ -830,6 +830,48 @@ that, against `flowexp_comp` at its default, `pinned` 109 bar's *time* would be 
 
 **What this does not cover:** rate control, water, more than one cell, other mixtures.
 
+### C10 / #273 — rounding in the dependent row (2026-12-24)
+
+**Defect.** `z_(N-1) = 1 - sum(z)` is not stored, so it carries an absolute error of up to
+`(N-1) eps` however small it is. A component's row is scaled by its previous inventory, floored at
+1e-8 of the cell's moles. For a trace dependent component the 1e-8 tolerance therefore asked for a
+balance to 1e-16 of the cell's moles, below that error. Newton stopped improving just above the
+tolerance and ran out of iterations.
+
+**The floor grows with throughput.** Measured in a scratch probe (not committed) on a three-cell
+column with a trace of 1e-10 and 1e-8, 24 iterations, no convergence test, 12 compositions a row.
+Floor in units of `eps` times the cell's hydrocarbon moles, ternary fluid:
+
+| Cell volumes through the cell per step | 0.01 | 1 | 10 | 100 | 1000 |
+|---|---:|---:|---:|---:|---:|
+| Worst dependent-row residual | 0.9 | 1.6 | 11 | 95 | 1,014 |
+| Diagonal `dR/dz` over the cell's moles | 1.03 | 2.03 | 11.1 | 102 | 1,008 |
+
+So the residual cannot settle below about one `eps` times how much the row responds to composition.
+An allowance fixed at a few `eps` of the cell's moles, which #273 first proposed, covers SPE3 but
+not a step of 100 cell volumes.
+
+**Change.** The convergence test reduces the dependent row, and only that row, by
+`(N-1) eps · sum_c max_v |dR_(N-1) / dz_v,c|`, over the cell and each cell coupled to it
+(`AssemblyResult::dependent_row_roundoff_moles`). The probe's floors are at most 0.43 of it for the
+ternary, 0.14 for SPE3 and 0.20 for SPE5. That leaves out the SPE3 and SPE5 cases (0.01 volumes, and
+10 for SPE3) where the probe's solve did not converge at all, with a residual ten orders above rounding. For a dependent component
+that is not a trace it is about 1e-16 of the cell's moles and changes nothing. The Jacobian, the
+row scaling, the update, the 1e-8 tolerance and the timestep ladder are unchanged.
+
+**What the replays show.** SPE3 to 15 years: 21 failed attempts become 0, see
+[SPE3](SPE3_VALIDATION.md#dependent-row-rounding-273). SPE5 Case 1 to its shut-in keeps its 1,239
+steps with no failed attempt and stops on the same day. The first 862 steps are identical. Step 863
+then converges one iteration earlier (7 instead of 8), and steps 865 and 866 take 6 instead of 5,
+so the total is 6,228 against 6,227 Newton iterations. From there the values differ in the last
+digits: pressures by at most 6e-9 bar, saturations by 2e-10 and the watercut by 4e-11.
+
+**Gates.** `comp_newton_a_trace_dependent_component_does_not_hover_at_its_rounding_floor` (1, 100
+and 1,000 cell volumes; it fails without the allowance and with a fixed one),
+`comp_newton_a_material_imbalance_in_a_trace_dependent_component_is_rejected` (ten times the
+allowance, still under 1e-12 of the cell's moles) and
+`comp_newton_the_rounding_allowance_is_nothing_to_a_present_dependent_component`.
+
 ### C14 / #263 — one flash per cell per assembly (2026-12-23)
 
 **What changed.** Accumulation, every face and every well completion each flashed and differentiated
