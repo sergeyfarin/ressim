@@ -58,13 +58,10 @@ export {
 
 import {
     toFiniteNumber,
-    getLayerThicknesses,
     getTotalThickness,
     getAverageLayerThickness,
     getPoreVolume,
     getInitialSaturations,
-    getStockTankOilInPlace,
-    getGasInPlace,
     getDisplacementOilInPlace,
 } from '@ressim/quantities/reservoirVolumes';
 
@@ -852,7 +849,6 @@ function extractWellBhpHistory(result: BenchmarkRunResult): {
  */
 export function buildDerivedRunSeries(result: BenchmarkRunResult): DerivedRunSeries {
     const poreVolume = getPoreVolume(result.params);
-    const gasInPlace = getGasInPlace(result.params);
     const wellBhpHistory = extractWellBhpHistory(result);
 
     const cumulative = integrateRunSeries(result.rateHistory);

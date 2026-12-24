@@ -285,7 +285,6 @@ export function generateBlackOilTable(
         : standingBo(rs, sgGas, sgOil, tempF);
 
     const rsMaxScf = standingRs(pbPsia, sgGas, api, tempF);
-    const rsMaxM3M3 = rsMaxScf * SCF_PER_BBL_TO_M3_PER_M3;
     const muOd = beggsRobinsonDeadOilViscosity(api, tempF);
     const boPb = saturatedBo(rsMaxScf);
     const muOPb = beggsRobinsonSaturatedOilViscosity(muOd, rsMaxScf);

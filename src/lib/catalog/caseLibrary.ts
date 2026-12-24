@@ -19,7 +19,6 @@ import {
 } from './benchmarkCases';
 // Type-only: a runtime import from './caseCatalog' would close an import cycle
 // (caseCatalog imports caseLibrary) and put caseLibraryEntries in the TDZ.
-import type { PresetEntry } from './caseCatalog';
 
 type PresetCategory = string;
 type PresetLayoutConfig = Record<string, unknown>;
@@ -166,38 +165,6 @@ function buildBenchmarkReferencePolicySummary(
     return `${caseLabel} Runs compare against the ${referenceSourceLabel}. ${sensitivityClause} Use Customize to branch into a writable custom scenario when you need to edit fixed inputs.`;
 }
 
-function buildPresetFamily(entry: PresetEntry): ProductFamily {
-    if (entry.mode === 'wf') return 'waterflood';
-    if (entry.mode === 'sim') return 'scenario-builder';
-    return 'depletion-analysis';
-}
-
-function buildPresetSourceLabel(entry: PresetEntry): string {
-    if (entry.category === 'exploration') {
-        return 'Curated exploratory starter';
-    }
-    return 'Curated internal starter';
-}
-
-function buildPresetReferencePolicySummary(entry: PresetEntry): string {
-    if (entry.category === 'exploration') {
-        return 'Curated exploratory starter case. Base inputs stay locked until you choose Customize, then the case becomes part of the writable custom workflow.';
-    }
-    return 'Curated starter case from the internal library. Base inputs stay locked until you choose Customize, then the case becomes part of the writable custom workflow.';
-}
-
-function buildPresetProvenanceSummary(entry: PresetEntry): string {
-    if (entry.category === 'exploration') {
-        return `Curated exploratory starter maintained by the app team. ${entry.description} This entry is intended as a curated starting point rather than a literature reference.`;
-    }
-
-    return `Curated internal starter maintained by the app team. ${entry.description} This entry is intended as a curated starting point rather than a literature reference.`;
-}
-
-function buildPresetSensitivitySummary(): string {
-    return 'No library sensitivity run set is exposed for this curated case.';
-}
-
 function resolveActivationModeForFamily(family: ProductFamily): PresetMode {
     if (family === 'waterflood') return 'wf';
     if (family === 'scenario-builder') return 'sim';
@@ -253,42 +220,6 @@ function buildBenchmarkLibraryEntry(family: BenchmarkFamily): CaseLibraryEntry {
         displayDefaults: family.displayDefaults,
         presetCategory: null,
         layoutConfig: null,
-    };
-}
-
-function buildPresetLibraryEntry(entry: PresetEntry): CaseLibraryEntry {
-    const family = buildPresetFamily(entry);
-
-    return {
-        key: entry.key,
-        entryKind: 'preset',
-        family,
-        group: 'curated-starter',
-        caseSource: CASE_LIBRARY_SOURCE,
-        activation: {
-            activeMode: entry.mode === '3p' ? 'sim' : entry.mode,
-            benchmarkId: null,
-            presetKey: entry.key,
-        },
-        label: entry.label,
-        description: entry.description,
-        params: entry.params,
-        sourceLabel: buildPresetSourceLabel(entry),
-        referenceSourceLabel: null,
-        provenanceSummary: buildPresetProvenanceSummary(entry),
-        referencePolicySummary: buildPresetReferencePolicySummary(entry),
-        sensitivitySummary: buildPresetSensitivitySummary(),
-        sensitivityAxes: [],
-        editabilityPolicy: buildScenarioEditabilityPolicy({
-            caseSource: CASE_LIBRARY_SOURCE,
-        }),
-        benchmarkFamilyKey: null,
-        benchmarkReference: null,
-        comparisonMetric: null,
-        runPolicy: null,
-        displayDefaults: null,
-        presetCategory: entry.category,
-        layoutConfig: entry.layoutConfig ?? null,
     };
 }
 
