@@ -20,6 +20,80 @@ Historical narrative was trimmed out of this file twice:
   - shipped gas shelf: `gas-rate --grid 10x10x3 --steps 6 --dt 0.25`
   - over-threshold CPR probe: `water-pressure --grid 23x23x1 --steps 1 --dt 0.25`
 
+### Sparse LU for small CPR coarse systems (#264)
+
+2026-12-23, `FIM-LINEAR-016`. At or below 299 coarse rows, every preconditioner build inverted a
+dense matrix. `e478600` factorizes the same matrix with faer's simplicial LU. The threshold, the
+transfer operators, the fine smoother, the outer solve and its acceptance checks are unchanged.
+
+**Oracle.** The dense route on parent `2be2603`: same trajectory, same work counts. Both trees
+clean, native release and WASM, 4-core 2.8 GHz Xeon container.
+
+**Trajectory** (`OPM_SMALL_CASE=<case> OPM_SMALL_SOLVER=fim OPM_SMALL_BACKEND=sparse`, driver
+`opm_small_direct_run_ressim`, full horizon). Substeps, retries, Newton and rejected Newton counts
+are identical on all four 240-cell cases. The largest relative difference is 3e-9 in any reported
+rate and 9e-13 in any cell pressure.
+
+| Case | Substeps | Newton, accepted + rejected | `2be2603` | `e478600` | Speedup |
+|---|---:|---:|---:|---:|---:|
+| `sweep-vertical` | 419 | 838 + 202 | 8,142 / 8,519 ms | 2,843 / 3,116 ms | 2.8x |
+| `layered-kvkh-1` | 355 | 710 + 89 | 6,359 / 6,521 ms | 2,290 / 2,404 ms | 2.7x |
+| `layered-kvkh-0.1` | 393 | 786 + 163 | 7,520 / 7,766 ms | 2,747 / 2,799 ms | 2.8x |
+| `sweep-crossflow` | 598 | 1,196 + 367 | 13,048 ms | 4,368 ms | 3.0x |
+
+The first three rows give two runs each and the ratio of their means. The host drifts by up to
+10 %, so `sweep-crossflow` is the median of four alternating pairs (pair ratios 2.8 to 3.7).
+
+**Coarse factorization** (`solver_lab_coarse_factorization_comparison` on every system of the first
+0.5 d report of a corner-to-corner waterflood; medians). No matrix was singular.
+
+| Grid | Rows | Systems | Dense inverse | Sparse LU | One BiCGStab+ILU0 solve |
+|---|---:|---:|---:|---:|---:|
+| 60x1x3 | 180 | 68 | 2.25 ms | 0.12 ms | 0.27 ms |
+| 48x1x5 | 240 | 77 | 5.08 ms | 0.22 ms | 0.29 ms |
+| 23x13x1 | 299 | 95 | 10.14 ms | 0.54 ms | 0.20 ms |
+
+**Whole run, 2 d** (preconditioner build / wall, ms):
+
+| Grid | Native before | Native after | WASM before | WASM after |
+|---|---:|---:|---:|---:|
+| 60x1x3 | 313 / 454 | 54 / 193 | 589 / 835 | 105 / 386 |
+| 48x1x5 | 824 / 1,078 | 95 / 335 | 1,521 / 1,829 | 123 / 418 |
+| 23x13x1 | 1,888 / 2,337 | 197 / 630 | 3,533 / 4,098 | 226 / 762 |
+
+Native and WASM ended these runs with identical substep counts, pressures and saturations
+(difference 0.0), and so did the same run on 6x6x6, 8x8x4, 17x17x1 and 7x7x6 (216, 256, 289 and
+294 rows).
+
+**Against BiCGStab+ILU0 at the same size** (threshold 0, wall, two runs; uncommitted probe on
+`2be2603`, provisional). The LU is not faster everywhere:
+
+| Grid | Sparse LU | BiCGStab+ILU0 |
+|---|---:|---:|
+| 60x1x3 | 192 / 201 ms | 229 / 236 ms |
+| 17x17x1 | 599 / 586 ms | 574 / 575 ms |
+| 23x13x1 | 627 / 624 ms | 606 / 620 ms |
+| 8x8x4 | 805 / 806 ms | 712 / 738 ms |
+| 7x7x6 | 760 / 767 ms | 625 / 634 ms |
+
+On the four 240-cell sections the LU was 9-17 % faster and its rates stayed 28-47x closer to the
+dense route's. It is kept over the whole range because the coarse solve stays exact and no more
+systems go through the iterative route that #205 and #207 question. #266 owns the crossover.
+
+**Two traps.**
+
+- faer's simplicial LU returns `Ok` on a zero pivot, with infinite or NaN factors, where
+  `try_inverse()` returned `None`. `CoarsePressureLu::factorize` runs one solve and rejects
+  non-finite factors, so a singular matrix still falls back to BiCGStab+ILU0.
+- faer switches to supernodal kernels above a fill ratio, and those pick SIMD and FMA at run time.
+  It never did on the grids above. The simplicial route is forced so that native/WASM bit parity
+  does not depend on that heuristic. Forcing the supernodal route instead does break parity: by
+  1.1e-13 in cells and 7.3e-12 in rates on the parity case `fim-coarse-lu-3d`, which is therefore
+  held to bit identity and not to the 1e-9 band. A unit test on a dense 150-row matrix, where
+  faer's own choice is supernodal, fails if the forced route is dropped.
+
+**Verdict: PROMOTED.**
+
 ### FIM honours the user stability limits (#219, FIM-TIME-007, 2026-12-13)
 
 **Change** (`ed6cd590`). A converged FIM trial is now rejected when its largest cell saturation

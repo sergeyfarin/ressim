@@ -578,7 +578,7 @@ def render_parity(s: Section) -> str:
     for case in s.cases():
         band = (s.get(case, "cells_max_abs_diff") or {}).get("band")
         rows.append([case] + [g(s.value(case, f"{q}_max_abs_diff"), 2) for q in ("cells", "rates", "grid")]
-                    + [g(band) if band else "reported only"])
+                    + [g(band) if band is not None else "reported only"])
     return "\n".join([s.stamp(), "", table(["Case", "Cells", "Rates", "Grid state", "Band"], rows)])
 
 

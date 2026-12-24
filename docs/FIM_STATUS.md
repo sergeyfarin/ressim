@@ -351,7 +351,8 @@ regressed (`FIM-NEWTON-007`), root cause is the single-global-scalar damping arc
    (`FIM-LINEAR-011`, PROMOTED 2026-07-10 — the coarse block's explicit dense inverse, not its
    ILU0 setup, was the dominant cost; BiCGStab+ILU0, already production code above the old
    512-row threshold, is 100-170x cheaper with zero convergence failures on 599 captured
-   systems; threshold lowered `512→300`). Net effect: heavy-case wall-clock `36.9s→6.8s`
+   systems; threshold lowered `512→300`). Systems below that threshold kept the dense inverse
+   until `FIM-LINEAR-016` (2026-12-23, #264) gave them a sparse LU. Net effect of `FIM-LINEAR-011`: heavy-case wall-clock `36.9s→6.8s`
    (5.4x), independent of and stacking with whatever Bundle N eventually resolves on the
    nonlinear side. Remaining unaddressed cost within the ~24x factor: nothing further scoped;
    the reuse half of the lever is closed unless a materially different invalidation scheme is
