@@ -1800,11 +1800,9 @@ impl CompositionalCase {
             let assembled = super::newton::assemble_for_test(&problem, self.run.state(), bhp)
                 .expect("assembly at the accepted state");
             let norm = assembled.scaled_residual_norm(&self.layout);
-            let n = self.layout.cell_block_size();
             let cells = (0..self.layout.cell_count())
                 .filter_map(|cell| {
-                    let scaled = assembled.scaling[cell]
-                        .scaled_residual_norm(&assembled.residual[cell * n..(cell + 1) * n]);
+                    let scaled = assembled.cell_scaled_residual_norm(&self.layout, cell);
                     (scaled > 1e-8).then_some((cell, scaled))
                 })
                 .collect();

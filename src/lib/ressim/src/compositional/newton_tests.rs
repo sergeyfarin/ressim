@@ -412,9 +412,10 @@ fn comp_newton_a_sub_tolerance_negative_direction_on_an_absent_dependent_compone
             scaled_residual,
         }) => {
             assert_eq!(iterations, NewtonOptions::default().max_iterations);
-            // The unsatisfiable `1e-14` source over its `1e-8` floored row scale.
+            // The unsatisfiable `1e-14` source, less the `2 eps` of the cell's moles that rounding
+            // may leave in this row (#273), over its `1e-8` floored row scale.
             assert!(
-                (scaled_residual - 1e-6).abs() < 1e-9,
+                (scaled_residual - (1e-14 - 2.0 * f64::EPSILON) / 1e-8).abs() < 1e-9,
                 "the floor residual is the unsatisfiable source: {scaled_residual}"
             );
         }
@@ -2060,4 +2061,158 @@ fn comp_newton_a_present_dependent_starts_from_its_stored_value_when_re_anchorin
     let stepped: Vec<f64> = z.iter().zip(&d).map(|(z, d)| z + d).collect();
     assert_eq!(accepted.cell(0).independent_z(), stepped.as_slice());
     assert!(accepted.cell(0).dependent_z() >= 0.0);
+}
+
+/// Three cells of `z` holding `trace` of the dependent (heaviest) component, swept by `throughput`
+/// cell volumes in one step of gas that has none of it, and produced from the far end. The face
+/// transmissibility is raised so the sweep needs no large pressure gradient.
+fn solve_trace_sweep(
+    spec: &FluidSpecification,
+    independent: &[f64],
+    trace: f64,
+    throughput: f64,
+    check: impl FnOnce(&NewtonProblem<'_>, &CompositionalState),
+) -> super::newton::NewtonReport {
+    use super::wells::{CompositionalWell, WellControl};
+    let sum: f64 = independent.iter().sum();
+    let lean: Vec<f64> = independent.iter().map(|z| z / sum).collect();
+    let z: Vec<f64> = lean.iter().map(|z| z * (1.0 - trace)).collect();
+    let mut case = column(spec.clone(), 3, 200.0, &z);
+    for face in &mut case.faces {
+        face.geom_t *= 1000.0;
+    }
+    let rock = case.rock();
+    let previous = case.previous();
+    let total: f64 = previous[0].iter().sum();
+    let dt_days = 30.0;
+    let mut sources = case.zero_sources();
+    for (source, z) in sources[0].iter_mut().zip(&lean) {
+        *source = throughput * total / dt_days * z;
+    }
+    let wells = [CompositionalWell::single(
+        "PROD",
+        2,
+        1.0e5,
+        WellControl::Bhp { target_bar: 199.0 },
+    )];
+    let problem = NewtonProblem {
+        spec: &case.spec,
+        layout: &case.layout,
+        rock,
+        relperm: &relperm(),
+        faces: &case.faces,
+        wells: &wells,
+        previous_moles: &previous,
+        sources: &sources,
+        dt_days,
+        accepted_well_bhp: None,
+    };
+    let (outcome, report) = solve_newton(&problem, &case.state, NewtonOptions::default());
+    let state = outcome.unwrap_or_else(|e| {
+        panic!(
+            "throughput {throughput}, trace {trace:e}: {e}; {:?}",
+            report.residual_history
+        )
+    });
+    check(&problem, &state);
+    report
+}
+
+/// #273: a trace dependent component is converged once its balance is down to what `1 - sum(z)`
+/// can hold. The test used to ask it for 1e-16 of the cell's moles, so the solve reached about
+/// 1e-8 and hovered there until its budget ran out. The rounding grows with the throughput, so the
+/// sweep covers 1 to 1000 cell volumes a step: an allowance fixed to the cell's moles fails the
+/// larger ones.
+#[test]
+fn comp_newton_a_trace_dependent_component_does_not_hover_at_its_rounding_floor() {
+    let ternary = pinned::ternary().unwrap();
+    let spe3 = pinned::spe3().unwrap();
+    let spe3_lean = &pinned::SPE3_COMPOSITION[..8];
+    for shift in 0..3 {
+        let c1 = 0.7 + 0.0137 * shift as f64;
+        for throughput in [1.0, 100.0, 1000.0] {
+            for (spec, z) in [
+                (&ternary, vec![1.0 - c1, c1]),
+                (&spe3, {
+                    let mut z = spe3_lean.to_vec();
+                    z[2] = c1;
+                    z
+                }),
+            ] {
+                let report = solve_trace_sweep(spec, &z, 1e-9, throughput, |_, _| {});
+                let history = &report.residual_history;
+                let stalled = history.iter().filter(|r| **r > 1e-8 && **r < 1e-6).count();
+                assert!(
+                    stalled <= 1,
+                    "throughput {throughput}, C1 {c1}: hovered above tolerance: {history:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The allowance of #273 covers rounding and nothing else: moving ten times the allowance of the
+/// dependent component into a converged cell, still under 1e-12 of its moles, is rejected.
+#[test]
+fn comp_newton_a_material_imbalance_in_a_trace_dependent_component_is_rejected() {
+    use super::newton::assemble_for_test;
+    let spec = pinned::ternary().unwrap();
+    for throughput in [1.0, 100.0] {
+        solve_trace_sweep(&spec, &[0.3, 0.7], 1e-9, throughput, |problem, state| {
+            let bhp = vec![199.0];
+            let tolerance = NewtonOptions::default().tolerance;
+            let converged = assemble_for_test(problem, state, &bhp).unwrap();
+            assert!(converged.scaled_residual_norm(problem.layout) <= tolerance);
+            for cell in 0..3 {
+                let allowance = converged.dependent_row_roundoff_moles(problem.layout, cell);
+                let moles: f64 = problem.previous_moles[cell].iter().sum();
+                assert!(
+                    10.0 * allowance < 1e-12 * moles,
+                    "{allowance:e} of {moles:e}"
+                );
+
+                let mut previous = problem.previous_moles.to_vec();
+                previous[cell][2] -= 10.0 * allowance;
+                let unbalanced = NewtonProblem {
+                    previous_moles: &previous,
+                    ..*problem
+                };
+                let norm = assemble_for_test(&unbalanced, state, &bhp)
+                    .unwrap()
+                    .scaled_residual_norm(problem.layout);
+                assert!(norm > tolerance, "cell {cell}: {norm:e} was accepted");
+            }
+        });
+    }
+}
+
+/// A dependent component that is not a trace is judged as before #273, and so is every other row.
+#[test]
+fn comp_newton_the_rounding_allowance_is_nothing_to_a_present_dependent_component() {
+    use super::newton::assemble_for_test;
+    let case = column(pinned::ternary().unwrap(), 2, 150.0, &[0.2, 0.5]);
+    let rock = case.rock();
+    let mut previous = case.previous();
+    let sources = case.zero_sources();
+    for row in 0..3 {
+        let kept = previous[1][row];
+        previous[1][row] *= 1.0 - 2e-8;
+        let problem = NewtonProblem {
+            spec: &case.spec,
+            layout: &case.layout,
+            rock,
+            relperm: &relperm(),
+            faces: &case.faces,
+            wells: &[],
+            previous_moles: &previous,
+            sources: &sources,
+            dt_days: 1.0,
+            accepted_well_bhp: None,
+        };
+        let norm = assemble_for_test(&problem, &case.state, &[])
+            .unwrap()
+            .scaled_residual_norm(&case.layout);
+        assert!((norm - 2e-8).abs() < 1e-13, "row {row}: {norm:e}");
+        previous[1][row] = kept;
+    }
 }

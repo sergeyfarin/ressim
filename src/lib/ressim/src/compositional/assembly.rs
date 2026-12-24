@@ -204,18 +204,59 @@ pub struct WellElimination {
 }
 
 impl AssemblyResult {
-    /// Largest scaled residual across every cell, component and active rate constraint.
+    /// Largest scaled residual across every cell, component and active rate constraint, with each
+    /// cell's dependent row reduced by what rounding alone leaves in it
+    /// ([`Self::cell_scaled_residual_norm`]).
     pub fn scaled_residual_norm(&self, layout: &CompositionalLayout) -> f64 {
-        let n = layout.cell_block_size();
         let mut worst = 0.0f64;
         for cell in 0..layout.cell_count() {
-            let rows = &self.residual[cell * n..(cell + 1) * n];
-            worst = worst.max(self.scaling[cell].scaled_residual_norm(rows));
+            worst = worst.max(self.cell_scaled_residual_norm(layout, cell));
         }
         for elimination in &self.well_eliminations {
             worst = worst.max(elimination.residual.abs() / elimination.scale);
         }
         worst
+    }
+
+    /// Largest scaled residual in one cell.
+    ///
+    /// The dependent component's row counts only what exceeds
+    /// [`Self::dependent_row_roundoff_moles`]: Newton cannot remove the rest, and a trace dependent
+    /// component would otherwise be asked for a balance finer than its mole fraction can be stored
+    /// (#273). For a component that is not a trace the allowance is far below the tolerance.
+    pub fn cell_scaled_residual_norm(&self, layout: &CompositionalLayout, cell: usize) -> f64 {
+        let n = layout.cell_block_size();
+        let mut rows = self.residual[cell * n..(cell + 1) * n].to_vec();
+        let dependent = &mut rows[layout.component_count() - 1];
+        let excess = dependent.abs() - self.dependent_row_roundoff_moles(layout, cell);
+        // Written so that a NaN stays a NaN rather than reading as converged.
+        *dependent = if excess <= 0.0 { 0.0 } else { excess };
+        self.scaling[cell].scaled_residual_norm(&rows)
+    }
+
+    /// The part of a cell's dependent-component residual [mol] that rounding alone can leave.
+    ///
+    /// `z_(N-1) = 1 - sum(z)` is not stored, so it carries an absolute error, up to
+    /// `(N-1) eps` ([`CompositionalCellState::dependent_z`]'s band), however small it is. The
+    /// residual carries that error times how much it changes with composition: the cell's moles,
+    /// plus everything that flows through the cell in the step. The Jacobian row already holds
+    /// that sum, over this cell and each one coupled to it. A fixed fraction of the cell's moles
+    /// would be too small wherever many cell volumes pass in one step.
+    pub fn dependent_row_roundoff_moles(&self, layout: &CompositionalLayout, cell: usize) -> f64 {
+        let n = layout.cell_block_size();
+        let independent = layout.component_count() - 1;
+        let row = independent * n;
+        let sensitivity: f64 = self
+            .jacobian
+            .row_range(cell)
+            .map(|position| {
+                // Column 0 is pressure and the independent compositions follow it; see `layout`.
+                self.jacobian.block(position)[row + 1..row + 1 + independent]
+                    .iter()
+                    .fold(0.0f64, |worst, entry| worst.max(entry.abs()))
+            })
+            .sum();
+        independent as f64 * f64::EPSILON * sensitivity
     }
 
     /// Eliminate the active rate-control BHPs, returning the reduced cell system.
