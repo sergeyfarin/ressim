@@ -2092,7 +2092,7 @@ fn solve_trace_sweep(
     let wells = [CompositionalWell::single(
         "PROD",
         2,
-        1.0e5,
+        1.0e4,
         WellControl::Bhp { target_bar: 199.0 },
     )];
     let problem = NewtonProblem {
@@ -2130,7 +2130,7 @@ fn comp_newton_a_trace_dependent_component_does_not_hover_at_its_rounding_floor(
     let spe3_lean = &pinned::SPE3_COMPOSITION[..8];
     for shift in 0..3 {
         let c1 = 0.7 + 0.0137 * shift as f64;
-        for throughput in [1.0, 100.0, 1000.0] {
+        for throughput in [1.0, 10.0, 100.0, 1000.0] {
             for (spec, z) in [
                 (&ternary, vec![1.0 - c1, c1]),
                 (&spe3, {
@@ -2215,4 +2215,61 @@ fn comp_newton_the_rounding_allowance_is_nothing_to_a_present_dependent_componen
         assert!((norm - 2e-8).abs() < 1e-13, "row {row}: {norm:e}");
         previous[1][row] = kept;
     }
+}
+
+/// #273: a row that is not a number, or whose rounding allowance is not finite, is unconverged. The
+/// norm is a maximum and `f64::max` drops a NaN, so such a row used to count as zero.
+#[test]
+fn comp_newton_a_non_finite_row_never_reads_as_converged() {
+    use super::newton::assemble_for_test;
+    use super::wells::{CompositionalWell, WellControl};
+    let case = column(pinned::ternary().unwrap(), 2, 150.0, &[0.2, 0.5]);
+    let rock = case.rock();
+    let previous = case.previous();
+    let sources = case.zero_sources();
+    let total: f64 = previous[0].iter().sum();
+    let wells = [CompositionalWell::single(
+        "PROD",
+        1,
+        10.0,
+        WellControl::MolarRate {
+            target_mol_per_day: -1e-6 * total,
+            bhp_limit_bar: 50.0,
+        },
+    )];
+    let problem = NewtonProblem {
+        spec: &case.spec,
+        layout: &case.layout,
+        rock,
+        relperm: &relperm(),
+        faces: &case.faces,
+        wells: &wells,
+        previous_moles: &previous,
+        sources: &sources,
+        dt_days: 1.0,
+        accepted_well_bhp: None,
+    };
+    let assembled = assemble_for_test(&problem, &case.state, &[149.0]).unwrap();
+    assert_eq!(assembled.well_eliminations.len(), 1);
+    assert!(assembled.scaled_residual_norm(&case.layout).is_finite());
+
+    for row in 0..assembled.residual.len() {
+        let mut broken = assembled.clone();
+        broken.residual[row] = f64::NAN;
+        let norm = broken.scaled_residual_norm(&case.layout);
+        assert_eq!(norm, f64::INFINITY, "NaN residual in row {row}");
+    }
+    let n = case.layout.cell_block_size();
+    let diagonal = assembled.jacobian.diagonal_position(0);
+    for value in [f64::INFINITY, f64::NAN] {
+        for column in 1..n {
+            let mut broken = assembled.clone();
+            broken.jacobian.block_mut(diagonal)[(n - 1) * n + column] = value;
+            let norm = broken.scaled_residual_norm(&case.layout);
+            assert_eq!(norm, f64::INFINITY, "{value} in column {column}");
+        }
+    }
+    let mut broken = assembled.clone();
+    broken.well_eliminations[0].residual = f64::NAN;
+    assert_eq!(broken.scaled_residual_norm(&case.layout), f64::INFINITY);
 }
