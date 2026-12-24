@@ -61,6 +61,10 @@ The first three rows give two runs each and the ratio of their means. The host d
 | 48x1x5 | 824 / 1,078 | 95 / 335 | 1,521 / 1,829 | 123 / 418 |
 | 23x13x1 | 1,888 / 2,337 | 197 / 630 | 3,533 / 4,098 | 226 / 762 |
 
+Native and WASM ended these runs with identical substep counts, pressures and saturations
+(difference 0.0), and so did the same run on 6x6x6, 8x8x4, 17x17x1 and 7x7x6 (216, 256, 289 and
+294 rows).
+
 **Against BiCGStab+ILU0 at the same size** (threshold 0, wall, two runs; uncommitted probe on
 `2be2603`, provisional). The LU is not faster everywhere:
 
@@ -83,7 +87,10 @@ systems go through the iterative route that #205 and #207 question. #266 owns th
   non-finite factors, so a singular matrix still falls back to BiCGStab+ILU0.
 - faer switches to supernodal kernels above a fill ratio, and those pick SIMD and FMA at run time.
   It never did on the grids above. The simplicial route is forced so that native/WASM bit parity
-  does not depend on that heuristic. The parity matrix case `fim-coarse-lu-3d` covers the route.
+  does not depend on that heuristic. Forcing the supernodal route instead does break parity: by
+  1.1e-13 in cells and 7.3e-12 in rates on the parity case `fim-coarse-lu-3d`, which is therefore
+  held to bit identity and not to the 1e-9 band. A unit test on a dense 150-row matrix, where
+  faer's own choice is supernodal, fails if the forced route is dropped.
 
 **Verdict: PROMOTED.**
 
