@@ -25,11 +25,15 @@ They also cover different things. The rate-controlled deck brackets the **phase 
 then the reference aborts); the BHP deck runs the full twenty days two-phase and is where the
 **composition drift** and the **connection rate** are compared.
 
+A third set, `appearance/`, sweeps the BHP deck's producer pressure across the saturation
+pressure at five timestep levels (#218). Its decks are generated, not committed; see
+[`tools/compositional_phase_appearance`](../../../tools/compositional_phase_appearance/README.md).
+
 ## The case
 
 One cell, 100 m × 100 m × 10 m, 100 mD, 10% porosity — a 10 000 m³ pore volume. Initially
 single-phase liquid at 150 bar and 150 °C with `z = [0.1, 0.3, 0.6]`, the same mixture as the 1D
-case, which saturates between 100 and 125 bar at this temperature. One producer on **rate** control:
+case, which saturates at 109.5226 bar at this temperature (`appearance/saturation_pressure.json`). One producer on **rate** control:
 30 sm³/day of surface oil, with a 20 bar BHP floor that never binds.
 
 Rate control rather than BHP control is the point. With the withdrawal imposed identically on both
