@@ -72,13 +72,14 @@
     },
     {
       "id": "fim-coarse-lu-3d",
-      "why": "An 8x8x4 FIM grid: 768 reservoir rows are past the 512-row direct limit and 256 coarse rows are under the 299-row one, so CPR solves its coarse pressure system with sparse LU (#264). 3D, because fill grows fastest there and faer's supernodal LU, which the engine must not use, is chosen by fill.",
+      "why": "An 8x8x4 FIM grid: 768 reservoir rows are past the 512-row direct limit and 256 coarse rows are under the 299-row one, so CPR solves its coarse pressure system with sparse LU (#264). Held to bit identity, not the 1e-9 band: supernodal kernels differ between native and wasm only in the last bits, which the band would pass. 3D, because fill grows fastest there and faer's automatic choice of the supernodal LU, which this coarse solve overrides, depends on fill.",
       "nx": 8,
       "ny": 8,
       "nz": 4,
       "steps": 2,
       "fim": true,
       "strict": true,
+      "bit_identical": true,
       "dt_days": 0.05
     }
   ]

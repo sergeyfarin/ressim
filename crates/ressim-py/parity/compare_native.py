@@ -57,6 +57,9 @@ def worst_array_delta(native, expected) -> tuple[float, int]:
 def check_case(c: dict, reference: dict, failures: list[str]) -> None:
     """Compare one case. A non-strict case reports its divergence instead of failing.
 
+    A `bit_identical` case must also agree exactly, by the catalog half's rule, because `TOL` is
+    wide enough to pass the last-bit differences it exists to catch.
+
     Non-strict existed because wasm32 and x86-64 substepped the FIM cases differently. That was
     FIM-DIRECT-001, now fixed, and every committed case is strict. The mode stays for the next
     measured divergence: reporting keeps its size in front of whoever runs the gate, where
@@ -104,6 +107,17 @@ def check_case(c: dict, reference: dict, failures: list[str]) -> None:
         if worst_rate > TOL:
             sink.append(f"{name}/rates: {worst_rate:.3e} exceeds {TOL:.0e}")
 
+    bit_identical = bool(c.get("bit_identical"))
+    if bit_identical:
+        for label, native, expected in (
+            ("pressures", sim.pressures(), reference["pressures"]),
+            ("sat_water", sim.sat_water(), reference["satWater"]),
+            ("rates", native_history, wasm_history),
+            ("grid", sim.grid_state(), reference["gridState"]),
+        ):
+            if not same(native, expected):
+                sink.append(f"{name}/{label}: native and wasm are not bit-identical")
+
     # The portable grid state against the browser's zero-copy one. Exactly the kind of
     # optimization that drifts from its schema unnoticed.
     native_grid, wasm_grid = sim.grid_state(), reference["gridState"]
@@ -147,10 +161,11 @@ def check_case(c: dict, reference: dict, failures: list[str]) -> None:
     )
     for note in observations:
         print(f"      {note}")
-    bench_record(name, "FIM" if c.get("fim") else "IMPES", strict, worst_cell, worst_rate, worst_grid)
+    band = None if not strict else 0.0 if bit_identical else TOL
+    bench_record(name, "FIM" if c.get("fim") else "IMPES", band, worst_cell, worst_rate, worst_grid)
 
 
-def bench_record(name: str, solver: str, strict: bool, cells: float, rates: float, grid: float) -> None:
+def bench_record(name: str, solver: str, band: float | None, cells: float, rates: float, grid: float) -> None:
     """Append this case's worst differences to `$RESSIM_BENCH_OUT/records.jsonl` (#54), if set."""
     out = os.environ.get("RESSIM_BENCH_OUT")
     if not out:
@@ -161,7 +176,7 @@ def bench_record(name: str, solver: str, strict: bool, cells: float, rates: floa
                               ("grid_max_abs_diff", grid)):
             f.write(json.dumps({
                 "kind": "metric", "section": "parity", "case": f"{name} ({solver})", "metric": metric,
-                "value": value, "band": TOL if strict else None, "unit": "abs",
+                "value": value, "band": band, "unit": "abs",
                 "reference": "wasm bindings", "same_model": True, "at": "",
             }) + "\n")
 

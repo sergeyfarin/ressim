@@ -170,6 +170,30 @@ mod tests {
         assert!((&solution - &expected).norm() <= 1e-12 * expected.norm());
     }
 
+    /// The supernodal kernels round differently on native and wasm, so the route must not follow
+    /// faer's heuristic. faer has no accessor for the route it took; its `Debug` output names it.
+    #[test]
+    fn coarse_lu_stays_simplicial_where_faer_would_choose_supernodal() {
+        // Dense, because faer goes supernodal above 40 flops per factor entry, about n / 3 here.
+        let n = 150;
+        let rows: Vec<Vec<(usize, f64)>> = (0..n)
+            .map(|row| {
+                (0..n)
+                    .map(|col| (col, if row == col { 2.0 * n as f64 } else { -1.0 }))
+                    .collect()
+            })
+            .collect();
+        let col_ptr = (0..=n).map(|col| col * n).collect();
+        let row_idx = (0..n * n).map(|entry| entry % n).collect();
+        let pattern = SymbolicSparseColMat::new_checked(n, n, col_ptr, None, row_idx);
+        let automatic = factorize_symbolic_lu(pattern.as_ref(), LuSymbolicParams::default())
+            .expect("the pattern is valid");
+        let lu = CoarsePressureLu::factorize(&rows).expect("the matrix is regular");
+
+        assert!(format!("{automatic:?}").contains("raw: Supernodal"));
+        assert!(format!("{:?}", lu.symbolic).contains("raw: Simplicial"));
+    }
+
     #[test]
     fn coarse_lu_rejects_singular_matrices() {
         // Exact cancellation: the second pivot is 1 - 0.5 * 2 = 0.
