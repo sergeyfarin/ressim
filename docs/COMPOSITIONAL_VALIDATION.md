@@ -682,6 +682,45 @@ No existing black-oil benchmark tolerance is changed by any of this.
 
 ## 8. Completion records
 
+### C14 / #284 — no second evaluation of the accepted state (2026-12-24)
+
+**What changed.** The run keeps the whole evaluation of the accepted state (flash and derivatives),
+not only its flash, and hands it to the first assembly of every attempt, retries included. A new or
+restored run makes it once, in its first step. A re-assembly with wells held at their BHP limit
+reuses the evaluations of the assembly it repeats. The flash, its tolerances, its cold start and the
+checkpoint format did not change.
+
+**Same answer.** Parent `47b6b8a` against `ef35db9`, every recorded value compared exactly except
+wall time. The cell flashes were counted with a temporary probe on both sides:
+
+| Replay | Values compared | Differences | Cell flashes before | After |
+| --- | ---: | ---: | ---: | ---: |
+| SPE5 Case 1 to its shut-in (1,239 attempts) | 562,540 | 0 | 915,516 | 733,383 (−19.9 %) |
+| SPE3 Case 1 to 15 years (221 attempts, 21 of them failed) | 8,761 | 0 | 621,108 | 549,504 (−11.5 %) |
+
+The counts fall by exactly one flash per cell per attempt. Neither replay re-assembles for a held
+well, so that part of the change saves nothing on them.
+
+**Cost.** One thread, Intel Xeon at 2.10 GHz, rustc 1.97.0, Node 22.24.0. Alternating runs of
+`47b6b8a` and `870e84c`, two per side for SPE3 and four for the others, range in brackets:
+
+| | Parent | #284 | Ratio |
+| --- | ---: | ---: | ---: |
+| SPE5 to 730.5 d (144 steps), native | 9.3 s (8.5–10.2) | 7.0 s (6.8–7.3) | 1.3× |
+| SPE5 to 730.5 d, WASM in Node | 12.9 s (11.5–14.2) | 9.8 s (9.4–10.5) | 1.3× |
+| SPE3 to 365.25 d (12 steps), native | 44.0 s (43.9–44.2) | 35.4 s (35.2–35.6) | 1.2× |
+
+The early part of SPE5 takes few iterations per step, so it gains more than the whole run does. The
+144 WASM snapshots are byte-identical to the parent's. The machine is slower than #263's, so
+compare ratios with that record, not times.
+
+**Gates.** `comp_rollback_no_attempt_evaluates_the_accepted_state_again` counts the flashes of a new
+run, an accepted step, a failed step and a cut step.
+`comp_newton_a_rate_producer_on_its_bhp_limit_still_steps` counts them with a well held at its limit.
+`comp_newton_starting_evaluations_save_flashes_and_change_nothing` compares a solve with and without
+the kept evaluations. `comp_rollback_a_starting_state_that_cannot_be_evaluated_keeps_its_failure`
+pins what a run reports when its starting state cannot be flashed or differentiated.
+
 ### C14 / #263 — one flash per cell per assembly (2026-12-23)
 
 **What changed.** Accumulation, every face and every well completion each flashed and differentiated
@@ -1095,10 +1134,10 @@ takes the accepted state by *shared* reference and returns an owned candidate, s
 cannot mutate accepted state — it never holds a mutable reference to it. This is stronger than the
 contract requires, and stronger than the black-oil path, which the boundary document describes as
 still constructing `FimState` and writing back directly. Every ledger advance — clock,
-`cumulative_source_moles`, `cumulative_well_moles`, accepted flashes — is inside the single `Ok` arm.
+`cumulative_source_moles`, `cumulative_well_moles`, accepted evaluations — is inside the single `Ok` arm.
 
 **The two rules the boundary document singles out are tested.** Cached phase state cannot leak
-across a commit (the accepted state's flashes are replaced only together with the state, #263;
+across a commit (the accepted state's evaluations are replaced only together with the state, #263, #284;
 `comp_rollback_accepted_flashes_belong_to_the_accepted_state`), and a corrupted commit is refused
 (`comp_state_commit_rejects_an_inadmissible_state`).
 
