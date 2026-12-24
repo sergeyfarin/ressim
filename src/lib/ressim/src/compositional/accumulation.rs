@@ -89,8 +89,9 @@ impl core::fmt::Display for AccumulationError {
 /// One cell's flash and its derivatives at one set of primaries.
 ///
 /// An assembly makes one per cell, in the accumulation pass, and hands it to every face and well
-/// completion that touches the cell (#263). A later assembly at the same state reuses it (#284). The pressure and water saturation travel with the
-/// flash, so a consumer cannot pair a flash with primaries it was not computed from.
+/// completion that touches the cell (#263). A later assembly at the same state reuses it (#284).
+/// The pressure and water saturation travel with the flash, so a consumer cannot pair a flash with
+/// primaries it was not computed from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellEvaluation {
     /// The cell's index, for an error raised by a face or well that reads this.

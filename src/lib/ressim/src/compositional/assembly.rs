@@ -334,9 +334,9 @@ pub fn assemble(
 /// well; an active rate control contributes a constraint row that
 /// [`AssemblyResult::reduce_well_unknowns`] eliminates.
 ///
-/// `known_evaluations` is every cell's evaluation at exactly `state`, when the caller already has them:
-/// an accepted state, or an assembly repeated with other wells (#284). Without them each cell is
-/// flashed here.
+/// `known_evaluations` is every cell's evaluation at exactly `state`, when the caller already has
+/// them: an accepted state, or an assembly repeated with other wells (#284). Without them each cell
+/// is flashed here.
 #[allow(clippy::too_many_arguments)]
 pub fn assemble_with_well_bhp(
     spec: &FluidSpecification,
