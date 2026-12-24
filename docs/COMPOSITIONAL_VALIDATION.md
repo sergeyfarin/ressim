@@ -855,9 +855,18 @@ not a step of 100 cell volumes.
 `(N-1) eps · sum_c max_v |dR_(N-1) / dz_v,c|`, over the cell and each cell coupled to it
 (`AssemblyResult::dependent_row_roundoff_moles`). The probe's floors are at most 0.43 of it for the
 ternary, 0.14 for SPE3 and 0.20 for SPE5. That leaves out the SPE3 and SPE5 cases (0.01 volumes, and
-10 for SPE3) where the probe's solve did not converge at all, with a residual ten orders above rounding. For a dependent component
-that is not a trace it is about 1e-16 of the cell's moles and changes nothing. The Jacobian, the
-row scaling, the update, the 1e-8 tolerance and the timestep ladder are unchanged.
+10 for SPE3) where the probe's solve did not converge for another reason: Newton cycles across the
+BHP at which the producer shuts off, with or without the allowance
+([#291](https://github.com/sergeyfarin/ressim/issues/291)).
+
+The allowance applies whether or not the dependent component is a trace, but it only matters for a
+trace. Its largest value in the SPE3 replay is 1.2e-13 of a cell's moles, where the row responds with
+67 times those moles. At SPE3's original C7+3 fraction of 0.0034 that is 0.4 % of what the 1e-8
+tolerance already allows. The Jacobian, the row scaling, the update, the tolerance and the timestep
+ladder are unchanged.
+
+A residual, or an allowance, that is not finite now counts as unconverged. The norm is a maximum, and
+a maximum drops a NaN, so such a row used to count as zero. No case is known to produce one.
 
 **What the replays show.** SPE3 to 15 years: 21 failed attempts become 0, see
 [SPE3](SPE3_VALIDATION.md#dependent-row-rounding-273). SPE5 Case 1 to its shut-in keeps its 1,239
@@ -866,11 +875,12 @@ then converges one iteration earlier (7 instead of 8), and steps 865 and 866 tak
 so the total is 6,228 against 6,227 Newton iterations. From there the values differ in the last
 digits: pressures by at most 6e-9 bar, saturations by 2e-10 and the watercut by 4e-11.
 
-**Gates.** `comp_newton_a_trace_dependent_component_does_not_hover_at_its_rounding_floor` (1, 100
-and 1,000 cell volumes; it fails without the allowance and with a fixed one),
+**Gates.** `comp_newton_a_trace_dependent_component_does_not_hover_at_its_rounding_floor` (1, 10,
+100 and 1,000 cell volumes; it fails without the allowance and with a fixed one),
 `comp_newton_a_material_imbalance_in_a_trace_dependent_component_is_rejected` (ten times the
-allowance, still under 1e-12 of the cell's moles) and
-`comp_newton_the_rounding_allowance_is_nothing_to_a_present_dependent_component`.
+allowance, still under 1e-12 of the cell's moles),
+`comp_newton_the_rounding_allowance_is_nothing_to_a_present_dependent_component` and
+`comp_newton_a_non_finite_row_never_reads_as_converged`.
 
 ### C14 / #263 — one flash per cell per assembly (2026-12-23)
 
