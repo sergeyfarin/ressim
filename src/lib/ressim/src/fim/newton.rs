@@ -32,22 +32,6 @@ use crate::fim::wells::{build_well_topology, perforation_local_block, physical_w
 use crate::fim::wells::{connection_rate_for_bhp, perforation_component_rates_sc_day};
 use crate::timing::PerfTimer;
 
-/// Diagnostic trace macro — persists lines for wasm diagnostics and optionally prints on native.
-macro_rules! fim_trace {
-    ($sim:expr, $verbose:expr, $($arg:tt)*) => {{
-        let line = format!($($arg)*);
-        $sim.append_fim_trace_line(&line);
-        // wasm has no stderr, so `$verbose` is unread there. Bind it anyway, otherwise every
-        // `verbose` parameter threaded down to a trace call warns as unused in the wasm build.
-        #[cfg(target_arch = "wasm32")]
-        let _ = $verbose;
-        #[cfg(not(target_arch = "wasm32"))]
-        if $verbose {
-            eprintln!("{}", line);
-        }
-    }};
-}
-
 const ENTRY_RESIDUAL_GUARD_FACTOR: f64 = 2.0;
 const NOOP_ENTRY_EXACT_FACTOR: f64 = 1e-3;
 const STRONG_CPR_AVERAGE_REDUCTION_RATIO: f64 = 0.25;
@@ -1027,6 +1011,9 @@ pub(crate) fn run_fim_timestep(
         perforation_tail_start: state.n_cell_unknowns() + state.n_well_unknowns(),
     });
     let topology = build_well_topology(sim);
+    // Work that only feeds the trace runs only when the trace is read (#268). The answer cannot
+    // change during one Newton attempt: the trace window opens between attempts.
+    let trace_is_read = sim.fim_trace_is_read(options.verbose);
 
     fim_trace!(
         sim,
@@ -1098,14 +1085,18 @@ pub(crate) fn run_fim_timestep(
         ));
         let residual_diagnostics =
             residual_family_diagnostics(&assembly.residual, &assembly.equation_scaling);
-        let residual_detail = residual_family_detail_trace(
-            sim,
-            previous_state,
-            &state,
-            &topology,
-            dt_days,
-            &residual_diagnostics,
-        );
+        let residual_detail = trace_is_read
+            .then(|| {
+                residual_family_detail_trace(
+                    sim,
+                    previous_state,
+                    &state,
+                    &topology,
+                    dt_days,
+                    &residual_diagnostics,
+                )
+            })
+            .flatten();
 
         // Phase 7: OPM-style oscillation detection (sub-phase 7.1). The resulting
         // `relaxation_state.current_relaxation` scalar is folded into `damping` below
@@ -1180,11 +1171,9 @@ pub(crate) fn run_fim_timestep(
         }
 
         // Fix-B Stage 1 probe: upwind-flip snapshot diff against previous iter.
-        // Read-only — emits an UPWIND-SUMMARY trace line per iter (from iter 1 onward).
-        // Runs unconditionally (not gated on options.verbose) because `fim_trace!`
-        // writes to the sim's internal trace buffer which is what the harness
-        // exposes; the verbose flag only controls the stderr eprintln path.
-        {
+        // Read-only — emits an UPWIND-SUMMARY trace line per iter (from iter 1 onward), so it
+        // runs only when the trace is read.
+        if trace_is_read {
             let current_upwind_snapshot = collect_face_upwind_snapshot(sim, &state);
             let hotspot_cells: Vec<usize> = [
                 previous_effective_move_floor_site,
@@ -1367,6 +1356,7 @@ pub(crate) fn run_fim_timestep(
                 &topology,
                 dt_days,
                 options.flow_resv_context,
+                trace_is_read,
             );
             let unchanged_entry_is_effectively_exact = iteration != 0
                 || materially_changed
@@ -1603,6 +1593,7 @@ pub(crate) fn run_fim_timestep(
                     &topology,
                     dt_days,
                     options.flow_resv_context,
+                    trace_is_read,
                 );
                 let gate_status = stagnation_acceptance_gate_status(
                     materially_changed,
@@ -1611,18 +1602,22 @@ pub(crate) fn run_fim_timestep(
                     last_effective_update_inf_norm,
                     options,
                 );
-                let raw_update_peak_trace = last_linear_report
-                    .as_ref()
-                    .map(|report| {
-                        update_peak_trace(scaled_update_peak(
-                            &report.solution,
-                            &assembly.variable_scaling,
-                        ))
-                    })
-                    .unwrap_or_else(|| " raw_upd_peak=[unavailable]".to_string());
-                let effective_update_peak_trace = last_effective_update_peak
-                    .map(|peak| format!(" eff{}", update_peak_trace(peak)))
-                    .unwrap_or_else(|| " eff_upd_peak=[unavailable]".to_string());
+                let raw_update_peak_trace = || {
+                    last_linear_report
+                        .as_ref()
+                        .map(|report| {
+                            update_peak_trace(scaled_update_peak(
+                                &report.solution,
+                                &assembly.variable_scaling,
+                            ))
+                        })
+                        .unwrap_or_else(|| " raw_upd_peak=[unavailable]".to_string())
+                };
+                let effective_update_peak_trace = || {
+                    last_effective_update_peak
+                        .map(|peak| format!(" eff{}", update_peak_trace(peak)))
+                        .unwrap_or_else(|| " eff_upd_peak=[unavailable]".to_string())
+                };
                 if stagnation_acceptance_allows(
                     materially_changed,
                     accepted_diagnostics.residual_inf_norm,
@@ -1646,8 +1641,8 @@ pub(crate) fn run_fim_timestep(
                             last_effective_update_inf_norm,
                             options,
                         ),
-                        raw_update_peak_trace,
-                        effective_update_peak_trace,
+                        raw_update_peak_trace(),
+                        effective_update_peak_trace(),
                         residual_family_trace(&accepted_diagnostics.residual_diagnostics),
                         global_material_balance_trace(
                             &accepted_diagnostics.material_balance_diagnostics
@@ -1716,8 +1711,8 @@ pub(crate) fn run_fim_timestep(
                         last_effective_update_inf_norm,
                         options,
                     ),
-                    raw_update_peak_trace,
-                    effective_update_peak_trace,
+                    raw_update_peak_trace(),
+                    effective_update_peak_trace(),
                     residual_family_trace(&accepted_diagnostics.residual_diagnostics),
                     global_material_balance_trace(
                         &accepted_diagnostics.material_balance_diagnostics
@@ -2108,14 +2103,16 @@ pub(crate) fn run_fim_timestep(
                 // perforations) at the hotspot row so failure characterization doesn't require a
                 // separate repro. Gated on failure_diagnostics being Some (i.e. only this already-
                 // failing branch) so it cannot affect the solve-succeeds path.
-                if let Some(detail) = residual_family_detail_trace(
-                    sim,
-                    previous_state,
-                    &state,
-                    &topology,
-                    dt_days,
-                    &residual_diagnostics,
-                ) {
+                if trace_is_read
+                    && let Some(detail) = residual_family_detail_trace(
+                        sim,
+                        previous_state,
+                        &state,
+                        &topology,
+                        dt_days,
+                        &residual_diagnostics,
+                    )
+                {
                     fim_trace!(
                         sim,
                         options.verbose,
@@ -2404,6 +2401,7 @@ pub(crate) fn run_fim_timestep(
                 &topology,
                 dt_days,
                 options.flow_resv_context,
+                trace_is_read,
             );
             if accepted_state_meets_convergence(
                 &accepted_diagnostics,
@@ -2533,28 +2531,31 @@ pub(crate) fn run_fim_timestep(
                 &linear_report.solution,
                 relaxation_state.current_relaxation,
             );
-            let mut sat_chopped_cells = 0usize;
-            let mut dp_clamped_cells = 0usize;
-            let relax = relaxation_state.current_relaxation;
-            for idx in 0..state.cells.len() {
-                let offset = idx * 3;
-                if (chopped[offset + 1] - relax * linear_report.solution[offset + 1]).abs() > 1e-15
-                {
-                    sat_chopped_cells += 1;
+            if trace_is_read {
+                let mut sat_chopped_cells = 0usize;
+                let mut dp_clamped_cells = 0usize;
+                let relax = relaxation_state.current_relaxation;
+                for idx in 0..state.cells.len() {
+                    let offset = idx * 3;
+                    if (chopped[offset + 1] - relax * linear_report.solution[offset + 1]).abs()
+                        > 1e-15
+                    {
+                        sat_chopped_cells += 1;
+                    }
+                    if (chopped[offset] - relax * linear_report.solution[offset]).abs() > 1e-15 {
+                        dp_clamped_cells += 1;
+                    }
                 }
-                if (chopped[offset] - relax * linear_report.solution[offset]).abs() > 1e-15 {
-                    dp_clamped_cells += 1;
-                }
+                fim_trace!(
+                    sim,
+                    options.verbose,
+                    "    iter {:>2}: PERCELL-CHOP relax={:.2} sat_chopped_cells={} dp_clamped_cells={}",
+                    iteration,
+                    relax,
+                    sat_chopped_cells,
+                    dp_clamped_cells,
+                );
             }
-            fim_trace!(
-                sim,
-                options.verbose,
-                "    iter {:>2}: PERCELL-CHOP relax={:.2} sat_chopped_cells={} dp_clamped_cells={}",
-                iteration,
-                relax,
-                sat_chopped_cells,
-                dp_clamped_cells,
-            );
             Some(chopped)
         } else {
             None
@@ -2748,9 +2749,8 @@ pub(crate) fn run_fim_timestep(
         }
         state_update_ms += state_update_timer.elapsed_ms();
         // Late-window trace diagnostic (`.archive/docs/FIM_BUNDLE_N_DESIGN.md` §10): per-iteration
-        // well/perforation state, window-gated so this never runs unconditionally (unlike
-        // `fim_trace!`'s own `format!()`, which does — see the trace-overhead note on the
-        // `_opm_aligned_no_trace` repro). `relax_dbhp_approx`/`relax_dq_approx` attribute
+        // well/perforation state, window-gated so this never runs unconditionally.
+        // `relax_dbhp_approx`/`relax_dq_approx` attribute
         // `relax_well_state_toward_local_consistency`'s contribution by arithmetic
         // (`candidate − (state + damping·update)`), which ignores `enforce_control_bounds`
         // clamping that can also land in between — a first-order approximation, not exact.
@@ -3070,14 +3070,10 @@ pub(crate) fn run_fim_timestep(
             candidate_pressure_change,
             candidate_saturation_change,
         );
-        let effective_move_trace = effective_move_threshold_trace(
-            sim,
-            &state,
-            &candidate,
-            &topology,
-            &residual_diagnostics,
-            damping,
-        );
+        // A decision, not a diagnostic: `previous_effective_move_floor_site` below steers the
+        // stagnation counter and the Legacy direct-solve bypass, so this is always evaluated.
+        let move_below_floor =
+            hotspot_cell_move_below_floor(&state, &candidate, &residual_diagnostics);
         let candidate_materially_changed = iterate_has_material_change(&state, &candidate);
         // Bundle N checkpoint 5 (N4): confirmed by checkpoint-4 forensics to be the dominant
         // cause of "regression" on `--opm-aligned` runs — 11 of 12 failures on the tracked
@@ -3097,24 +3093,10 @@ pub(crate) fn run_fim_timestep(
             // OpmAligned: the per-cell chop bounds the update by construction (§9.2 limits,
             // not the Legacy max_pressure/saturation_change options this check enforces).
             && (opm_aligned || candidate_respects_update_bounds(&state, &candidate, options));
-        let iteration_suffix = format!(
-            "{}{}",
-            if stagnation_count > 0 {
-                format!(" stag={}", stagnation_count)
-            } else {
-                String::new()
-            },
-            if !candidate_is_valid {
-                " [invalid-step]"
-            } else {
-                ""
-            }
-        );
-
         fim_trace!(
             sim,
             options.verbose,
-            "    iter {:>2}: res={:.3e} upd={:.3e} damp={:.4} step_dP={:.2} step_dS={:.4} linear_iters={}{}{}{}{} fam=[{}]{}",
+            "    iter {:>2}: res={:.3e} upd={:.3e} damp={:.4} step_dP={:.2} step_dS={:.4} linear_iters={}{}{}{}{}{} fam=[{}]{}",
             iteration,
             current_norm,
             final_update_inf_norm,
@@ -3128,24 +3110,39 @@ pub(crate) fn run_fim_timestep(
                 .as_ref()
                 .map(nonlinear_history_stabilization_trace)
                 .unwrap_or_default(),
-            iteration_suffix,
+            if stagnation_count > 0 {
+                format!(" stag={}", stagnation_count)
+            } else {
+                String::new()
+            },
+            if candidate_is_valid {
+                ""
+            } else {
+                " [invalid-step]"
+            },
             residual_family_trace(&residual_diagnostics),
             residual_detail
                 .as_ref()
                 .map(|detail| format!(" detail=[{}]", detail))
                 .unwrap_or_default()
         );
-        if let Some(ref effective_move_trace) = effective_move_trace {
+        if let Some(cell_move) = move_below_floor {
             fim_trace!(
                 sim,
                 options.verbose,
                 "    iter {:>2}: HOTSPOT effective-move floor {}",
                 iteration,
-                effective_move_trace,
+                cell_move_below_floor_trace(
+                    sim,
+                    &candidate,
+                    &topology,
+                    &residual_diagnostics,
+                    damping,
+                    cell_move
+                ),
             );
         }
-        previous_effective_move_floor_site =
-            effective_move_trace.as_ref().map(|_| current_hotspot_site);
+        previous_effective_move_floor_site = move_below_floor.map(|_| current_hotspot_site);
 
         previous_hotspot_site = Some(current_hotspot_site);
 
@@ -3157,6 +3154,7 @@ pub(crate) fn run_fim_timestep(
                 &topology,
                 dt_days,
                 options.flow_resv_context,
+                trace_is_read,
             );
             // Bundle N checkpoint 3: this Legacy rescue has no OPM analog and uses
             // Legacy-scaled thresholds (`NOOP_ENTRY_EXACT_FACTOR`/`ENTRY_RESIDUAL_GUARD_FACTOR`)
@@ -3310,14 +3308,18 @@ pub(crate) fn run_fim_timestep(
     ));
     let final_residual_diagnostics =
         residual_family_diagnostics(&final_assembly.residual, &final_assembly.equation_scaling);
-    let final_residual_detail = residual_family_detail_trace(
-        sim,
-        previous_state,
-        &state,
-        &topology,
-        dt_days,
-        &final_residual_diagnostics,
-    );
+    let final_residual_detail = trace_is_read
+        .then(|| {
+            residual_family_detail_trace(
+                sim,
+                previous_state,
+                &state,
+                &topology,
+                dt_days,
+                &final_residual_diagnostics,
+            )
+        })
+        .flatten();
     let final_material_balance_diagnostics = global_material_balance_diagnostics(
         &final_assembly.residual,
         &final_assembly.equation_scaling,

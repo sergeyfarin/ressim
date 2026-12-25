@@ -278,6 +278,7 @@ pub(super) struct AcceptedStateConvergenceDiagnostics {
     pub(super) state: FimState,
     pub(super) residual_inf_norm: f64,
     pub(super) residual_diagnostics: ResidualFamilyDiagnostics,
+    /// Text for the trace; `None` also when nobody reads the trace.
     pub(super) residual_detail: Option<String>,
     pub(super) material_balance_inf_norm: f64,
     pub(super) material_balance_diagnostics: GlobalMaterialBalanceDiagnostics,
@@ -1086,6 +1087,8 @@ pub(super) fn residual_family_detail_trace(
     dt_days: f64,
     diagnostics: &ResidualFamilyDiagnostics,
 ) -> Option<String> {
+    #[cfg(test)]
+    crate::fim::diagnostic_work::note(crate::fim::diagnostic_work::Kind::ResidualDetail);
     match diagnostics.global.family {
         ResidualRowFamily::Water
         | ResidualRowFamily::OilComponent
@@ -1165,6 +1168,7 @@ pub(super) fn evaluate_accepted_state_convergence(
     topology: &crate::fim::wells::FimWellTopology,
     dt_days: f64,
     flow_resv_context: Option<FlowResvReportStepContext>,
+    trace_is_read: bool,
 ) -> AcceptedStateConvergenceDiagnostics {
     let mut state = candidate_state.clone();
     state.classify_regimes(sim);
@@ -1185,14 +1189,18 @@ pub(super) fn evaluate_accepted_state_convergence(
         scaled_residual_inf_norm(&assembly.residual, &assembly.equation_scaling);
     let residual_diagnostics =
         residual_family_diagnostics(&assembly.residual, &assembly.equation_scaling);
-    let residual_detail = residual_family_detail_trace(
-        sim,
-        previous_state,
-        &state,
-        topology,
-        dt_days,
-        &residual_diagnostics,
-    );
+    let residual_detail = trace_is_read
+        .then(|| {
+            residual_family_detail_trace(
+                sim,
+                previous_state,
+                &state,
+                topology,
+                dt_days,
+                &residual_diagnostics,
+            )
+        })
+        .flatten();
     let material_balance_diagnostics =
         global_material_balance_diagnostics(&assembly.residual, &assembly.equation_scaling);
 

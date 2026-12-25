@@ -1971,6 +1971,8 @@ pub(crate) fn collect_face_upwind_snapshot(
     sim: &ReservoirSimulator,
     state: &FimState,
 ) -> Vec<FaceUpwindSample> {
+    #[cfg(test)]
+    crate::fim::diagnostic_work::note(crate::fim::diagnostic_work::Kind::UpwindSnapshot);
     let n_cells = state.cells.len();
     let derived: Vec<FimCellDerived> = (0..n_cells)
         .map(|idx| state.derive_cell(sim, idx))

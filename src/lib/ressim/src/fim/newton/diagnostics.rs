@@ -49,7 +49,7 @@ pub(super) fn maybe_trace_small_dt_hotspot_neighborhood(
 ) {
     const SMALL_DT_NEIGHBORHOOD_TRACE_THRESHOLD_DAYS: f64 = 1.0e-3;
 
-    if dt_days > SMALL_DT_NEIGHBORHOOD_TRACE_THRESHOLD_DAYS {
+    if dt_days > SMALL_DT_NEIGHBORHOOD_TRACE_THRESHOLD_DAYS || !sim.fim_trace_is_read(verbose) {
         return;
     }
 
