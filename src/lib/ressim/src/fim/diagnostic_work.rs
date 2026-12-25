@@ -11,13 +11,19 @@ pub(crate) enum Kind {
     UpwindSnapshot,
     ResidualDetail,
     BasinEscapeProbe,
+    /// Legacy path only, on steps of 0.001 d and shorter.
+    HotspotNeighbourhood,
+    /// OPM-aligned path only.
+    ChopCount,
 }
 
-pub(crate) const KINDS: [Kind; 4] = [
+pub(crate) const KINDS: [Kind; 6] = [
     Kind::TraceLine,
     Kind::UpwindSnapshot,
     Kind::ResidualDetail,
     Kind::BasinEscapeProbe,
+    Kind::HotspotNeighbourhood,
+    Kind::ChopCount,
 ];
 
 thread_local! {

@@ -57,6 +57,8 @@ pub(super) fn maybe_trace_small_dt_hotspot_neighborhood(
         return;
     };
 
+    #[cfg(test)]
+    crate::fim::diagnostic_work::note(crate::fim::diagnostic_work::Kind::HotspotNeighbourhood);
     let center_i = center_idx % sim.nx;
     let center_j = (center_idx / sim.nx) % sim.ny;
     let center_k = center_idx / (sim.nx * sim.ny);

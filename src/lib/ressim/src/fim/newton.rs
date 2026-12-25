@@ -1085,18 +1085,15 @@ pub(crate) fn run_fim_timestep(
         ));
         let residual_diagnostics =
             residual_family_diagnostics(&assembly.residual, &assembly.equation_scaling);
-        let residual_detail = trace_is_read
-            .then(|| {
-                residual_family_detail_trace(
-                    sim,
-                    previous_state,
-                    &state,
-                    &topology,
-                    dt_days,
-                    &residual_diagnostics,
-                )
-            })
-            .flatten();
+        let residual_detail = residual_family_detail_trace(
+            trace_is_read,
+            sim,
+            previous_state,
+            &state,
+            &topology,
+            dt_days,
+            &residual_diagnostics,
+        );
 
         // Phase 7: OPM-style oscillation detection (sub-phase 7.1). The resulting
         // `relaxation_state.current_relaxation` scalar is folded into `damping` below
@@ -2103,16 +2100,15 @@ pub(crate) fn run_fim_timestep(
                 // perforations) at the hotspot row so failure characterization doesn't require a
                 // separate repro. Gated on failure_diagnostics being Some (i.e. only this already-
                 // failing branch) so it cannot affect the solve-succeeds path.
-                if trace_is_read
-                    && let Some(detail) = residual_family_detail_trace(
-                        sim,
-                        previous_state,
-                        &state,
-                        &topology,
-                        dt_days,
-                        &residual_diagnostics,
-                    )
-                {
+                if let Some(detail) = residual_family_detail_trace(
+                    trace_is_read,
+                    sim,
+                    previous_state,
+                    &state,
+                    &topology,
+                    dt_days,
+                    &residual_diagnostics,
+                ) {
                     fim_trace!(
                         sim,
                         options.verbose,
@@ -2532,6 +2528,8 @@ pub(crate) fn run_fim_timestep(
                 relaxation_state.current_relaxation,
             );
             if trace_is_read {
+                #[cfg(test)]
+                crate::fim::diagnostic_work::note(crate::fim::diagnostic_work::Kind::ChopCount);
                 let mut sat_chopped_cells = 0usize;
                 let mut dp_clamped_cells = 0usize;
                 let relax = relaxation_state.current_relaxation;
@@ -3308,18 +3306,15 @@ pub(crate) fn run_fim_timestep(
     ));
     let final_residual_diagnostics =
         residual_family_diagnostics(&final_assembly.residual, &final_assembly.equation_scaling);
-    let final_residual_detail = trace_is_read
-        .then(|| {
-            residual_family_detail_trace(
-                sim,
-                previous_state,
-                &state,
-                &topology,
-                dt_days,
-                &final_residual_diagnostics,
-            )
-        })
-        .flatten();
+    let final_residual_detail = residual_family_detail_trace(
+        trace_is_read,
+        sim,
+        previous_state,
+        &state,
+        &topology,
+        dt_days,
+        &final_residual_diagnostics,
+    );
     let final_material_balance_diagnostics = global_material_balance_diagnostics(
         &final_assembly.residual,
         &final_assembly.equation_scaling,

@@ -1079,7 +1079,9 @@ pub(super) fn well_constraint_detail_trace(
     ))
 }
 
+/// Trace text for the worst residual row; `None` when nobody reads the trace (#268).
 pub(super) fn residual_family_detail_trace(
+    trace_is_read: bool,
     sim: &ReservoirSimulator,
     previous_state: &FimState,
     state: &FimState,
@@ -1087,6 +1089,9 @@ pub(super) fn residual_family_detail_trace(
     dt_days: f64,
     diagnostics: &ResidualFamilyDiagnostics,
 ) -> Option<String> {
+    if !trace_is_read {
+        return None;
+    }
     #[cfg(test)]
     crate::fim::diagnostic_work::note(crate::fim::diagnostic_work::Kind::ResidualDetail);
     match diagnostics.global.family {
@@ -1189,18 +1194,15 @@ pub(super) fn evaluate_accepted_state_convergence(
         scaled_residual_inf_norm(&assembly.residual, &assembly.equation_scaling);
     let residual_diagnostics =
         residual_family_diagnostics(&assembly.residual, &assembly.equation_scaling);
-    let residual_detail = trace_is_read
-        .then(|| {
-            residual_family_detail_trace(
-                sim,
-                previous_state,
-                &state,
-                topology,
-                dt_days,
-                &residual_diagnostics,
-            )
-        })
-        .flatten();
+    let residual_detail = residual_family_detail_trace(
+        trace_is_read,
+        sim,
+        previous_state,
+        &state,
+        topology,
+        dt_days,
+        &residual_diagnostics,
+    );
     let material_balance_diagnostics =
         global_material_balance_diagnostics(&assembly.residual, &assembly.equation_scaling);
 

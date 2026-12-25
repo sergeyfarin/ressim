@@ -116,28 +116,40 @@ fn outcome(sim: &ReservoirSimulator) -> String {
 
 #[test]
 fn untraced_run_does_no_trace_work() {
-    for fluids in [Fluids::Water, Fluids::Gas] {
-        for opm_aligned in [true, false] {
-            let label = format!("{fluids:?}, opm_aligned={opm_aligned}");
-
-            diagnostic_work::take();
-            run(&mut corner_pair(fluids, 6, 6, opm_aligned), 4, 1.0, false);
-            assert_eq!(
-                diagnostic_work::take(),
-                [0; KINDS.len()],
-                "{label}: step() did work for a trace nobody reads, in {KINDS:?} order"
-            );
-
-            // The same run, traced, does every kind, so the zeros above are not vacuous.
-            run(&mut corner_pair(fluids, 6, 6, opm_aligned), 4, 1.0, true);
-            let traced = diagnostic_work::take();
-            for kind in KINDS {
-                assert!(
-                    traced[kind as usize] > 0,
-                    "{label}: the traced run never reached {kind:?}"
-                );
+    let mut reached = [0; KINDS.len()];
+    for (fluids, opm_aligned, tight_limits, reports, dt_days) in [
+        (Fluids::Water, true, false, 4, 1.0),
+        (Fluids::Water, false, false, 4, 1.0),
+        (Fluids::Gas, true, false, 4, 1.0),
+        (Fluids::Gas, false, false, 4, 1.0),
+        // Limits this tight cut the substep below 0.001 d, where the Legacy path traces the
+        // hotspot's neighbourhood.
+        (Fluids::Water, false, true, 3, 2.0),
+    ] {
+        let label = format!("{fluids:?}, opm_aligned={opm_aligned}, tight_limits={tight_limits}");
+        let work = |traced: bool| {
+            let mut sim = corner_pair(fluids, 6, 6, opm_aligned);
+            if tight_limits {
+                sim.set_stability_params(0.05, 20.0, 5.0);
             }
+            diagnostic_work::take();
+            run(&mut sim, reports, dt_days, traced);
+            diagnostic_work::take()
+        };
+
+        assert_eq!(
+            work(false),
+            [0; KINDS.len()],
+            "{label}: step() did work for a trace nobody reads, in {KINDS:?} order"
+        );
+        for (total, count) in reached.iter_mut().zip(work(true)) {
+            *total += count;
         }
+    }
+
+    // The same runs, traced, do every kind, so the zeros above are not vacuous.
+    for kind in KINDS {
+        assert!(reached[kind as usize] > 0, "no traced run reached {kind:?}");
     }
 }
 
