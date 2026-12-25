@@ -655,8 +655,9 @@ switch, same engine apart from #97):
   condensate is 1.9020 against 1.9015 MMSTB (+0.03 %). Separator gas is on target in both runs.
 - **The solve costs more during cycling**: 200 steps, 21 failed attempts and 1,494 Newton
   iterations against 184, 4 and 1,293. All 21 failed attempts are in years 4–10, while the
-  injector is open (1, 4, 5, 0, 3, 4 and 4 a year); the blowdown years have none in either run. Each costs a step cut, not the run, and they are not classified yet
-  ([#191](https://github.com/sergeyfarin/ressim/issues/191)).
+  injector is open (1, 4, 5, 0, 3, 4 and 4 a year); the blowdown years have none in either run. Each costs a step cut, not the run. All 21 had
+  one cause and are gone since #273: see
+  [Dependent-row rounding (#273)](#dependent-row-rounding-273), which is the current record.
 
 The recycle has no independent reference yet: the 3-D JutulDarcy run #52 needs would have to
 recycle the same way. The ledger oracle in `comp_spe3_gas_recycle_*` checks the mechanism on a
@@ -817,11 +818,74 @@ Rows are a selection; the records hold every report. Over all fifteen year-ends,
   at k = 1, 2, 4 and 8, a 0.22 % change against the lag's 0.00049 %. The year-10 datum is 2609.15
   against 2609.26 psia.
 
+### Dependent-row rounding (#273)
+
+**Cause of the 21 failed attempts.** SPE3's last component is computed as `1 - sum(z)`, so it carries
+an absolute error of a few units of `f64::EPSILON`. It is a trace in the cells swept by recycled gas
+(the recycled stream holds 4e-10 of it at year 5), and there the convergence test asked its balance for less than that error. Newton reached the
+rounding floor just above 1e-8 and hovered until its budget ran out. The test now leaves out of that
+one row what rounding alone can put there
+([C10 / #273](COMPOSITIONAL_VALIDATION.md#c10--273--rounding-in-the-dependent-row-2026-12-24)).
+The 1e-8 tolerance, the row scaling, the flash and the timestep ladder are unchanged.
+
+**Record.** The replay on `421e7fa`, against its parent `a1d0e4f`, which gives the `9e05ecb0` record
+above. Same machine and command; release, one thread, Intel Xeon at 2.30 GHz, rustc 1.97.0:
+
+| | `a1d0e4f` | `421e7fa` |
+|---|---:|---:|
+| Accepted steps | 200 | 180 |
+| Failed attempts | 21 | **0** |
+| Newton iterations in accepted attempts | 1,494 | 1,054 |
+| Worst relative component balance, any report | 2.6e-11 | 9.7e-11 |
+| Separator switch | 3804.6875 d, 2476.27 psia | 3804.6875 d, 2476.25 psia |
+| Condensate produced (MMSTB) | 1.9020 | 1.9017 |
+| Wall time, with other jobs running (s) | 383 | 231 |
+
+Year-end values, and steps / failed attempts / Newton iterations in the year:
+
+| Year | Datum before (psia) | Datum now (psia) | Condensate before (STB/d) | Condensate now (STB/d) | Solve before | Solve now |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 3410.94 | 3410.94 | 671.67 | 671.67 | 12 / 0 / 65 | 12 / 0 / 65 |
+| 2 | 3302.56 | 3302.56 | 616.11 | 616.11 | 12 / 0 / 95 | 12 / 0 / 84 |
+| 3 | 3202.02 | 3202.02 | 567.04 | 567.04 | 12 / 0 / 128 | 12 / 0 / 84 |
+| 4 | 3107.41 | 3107.41 | 517.16 | 517.14 | 13 / 1 / 94 | 12 / 0 / 73 |
+| 5 | 3017.50 | 3017.48 | 458.84 | 458.81 | 16 / 4 / 120 | 12 / 0 / 72 |
+| 6 | 2931.14 | 2931.12 | 399.08 | 399.12 | 16 / 5 / 134 | 12 / 0 / 73 |
+| 7 | 2847.62 | 2847.60 | 343.31 | 343.40 | 12 / 0 / 111 | 12 / 0 / 72 |
+| 8 | 2766.38 | 2766.37 | 291.03 | 291.23 | 15 / 3 / 146 | 12 / 0 / 72 |
+| 9 | 2686.97 | 2686.95 | 247.99 | 248.23 | 16 / 4 / 119 | 12 / 0 / 72 |
+| 10 | 2609.12 | 2609.10 | 215.56 | 215.75 | 16 / 4 / 150 | 12 / 0 / 68 |
+| 11 | 2296.93 | 2296.92 | 173.47 | 173.57 | 12 / 0 / 77 | 12 / 0 / 72 |
+| 12 | 2002.37 | 2002.37 | 139.27 | 139.33 | 12 / 0 / 68 | 12 / 0 / 67 |
+| 13 | 1717.92 | 1717.92 | 113.13 | 113.17 | 12 / 0 / 65 | 12 / 0 / 60 |
+| 14 | 1437.90 | 1437.89 | 93.94 | 93.97 | 12 / 0 / 62 | 12 / 0 / 60 |
+| 15 | 1157.35 | 1157.35 | 81.07 | 81.09 | 12 / 0 / 60 | 12 / 0 / 60 |
+
+Every report is now one step. **What moved, and why:**
+
+- **The answer moves because the steps are longer, not because the test is looser.** Over all
+  reports the datum moves by at most 0.016 psi and the condensate rate by at most 0.10 %. Up to the
+  first step the parent had to cut (report 48) the two runs take the same steps, and the datum agrees
+  to 2e-12 relative and the condensate rate to 2e-9.
+- **On one step sequence the two agree.** A scratch probe (not committed) ran both tests in lockstep
+  over the 200 steps the old test accepted: the old one failed 21 attempts and the new one none. The
+  datum never differed by more than 1.8e-9 bar, and the producer's gas and condensate rates by no
+  more than 7.4e-9 relative.
+- **The component balance is looser by a factor of about four**, 9.7e-11 at worst. That is ten times
+  inside the replay's 1e-9 bound. The parent often took further iterations only to chase the
+  dependent row, and these also tightened the other rows below the 1e-8 they are asked for.
+- Both wells hold their targets on every step, as before. Separator gas is on target in both runs.
+
+The bands elsewhere on this page (the recycle lag, the depletion comparisons) were measured on the
+earlier step sequence and are not re-measured here; the movement above is inside them (1 psi on the datum and 0.5 % on
+the condensate rate for the lag).
+
 ### Reproducers
 
 ```bash
-# The replay (32-35 min); writes the record and, on a failure, the failing call's starting
-# checkpoint (the record gives that call's request). SPE3_LAST_DAY=<day> runs to that report and
+# The replay (about 4 min on a 2.30 GHz Xeon; 32-35 min on an EPYC 3251 before #263 and #273);
+# writes the record and, on a failure, the failing call's starting checkpoint (the record gives
+# that call's request). SPE3_LAST_DAY=<day> runs to that report and
 # fails unless it gets there:
 SPE3_REPLAY_OUT=replay.json SPE3_SEED_OUT=seed.json \
   cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_full_horizon_replay -- --ignored --nocapture

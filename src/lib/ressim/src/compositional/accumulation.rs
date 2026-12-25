@@ -587,7 +587,12 @@ impl EquationScaling {
             .collect()
     }
 
-    /// Infinity norm of the scaled residual — the quantity a convergence test compares.
+    /// Raw infinity norm of the scaled residual.
+    ///
+    /// Not what Newton's convergence test compares: that is
+    /// [`AssemblyResult::cell_scaled_residual_norm`](super::assembly::AssemblyResult::cell_scaled_residual_norm),
+    /// which first takes the dependent row's rounding allowance off and rejects non-finite values.
+    /// This norm can exceed the tolerance in a cell Newton accepted.
     pub fn scaled_residual_norm(&self, residual: &[f64]) -> f64 {
         self.scale_residual(residual)
             .into_iter()
