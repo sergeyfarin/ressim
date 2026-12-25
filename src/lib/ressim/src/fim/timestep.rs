@@ -14,18 +14,6 @@ use crate::fim::state::{FimCellState, FimState, HydrocarbonState};
 use crate::fim::wells::{FimWellTopology, build_well_topology};
 use crate::reporting::{FimAcceptedRungStats, FimRetryRungStats, FimStepStats};
 
-/// Diagnostic trace macro — persists lines for wasm diagnostics and optionally prints on native.
-macro_rules! fim_trace {
-    ($sim:expr, $verbose:expr, $($arg:tt)*) => {{
-        let line = format!($($arg)*);
-        $sim.append_fim_trace_line(&line);
-        #[cfg(not(target_arch = "wasm32"))]
-        if $verbose {
-            eprintln!("{}", line);
-        }
-    }};
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct FimGrowthCooldown {
     cap_dt_days: Option<f64>,
@@ -934,6 +922,35 @@ fn fim_linear_report_step_suffix(linear_report: Option<&FimLinearSolveReport>) -
         .unwrap_or_default()
 }
 
+/// Trace text for the clamps and cooldown behind a substep's first trial. `carryover` is the gas
+/// outer-step cap, which applies to the first substep only.
+fn initial_trial_trace(
+    growth_cooldown: FimGrowthCooldown,
+    carryover: Option<GasOuterStepTrialCarryover>,
+    proposed_trial: f64,
+    cooldown_clamped_trial: f64,
+) -> String {
+    let gas_carryover_trace = carryover
+        .filter(|carryover| carryover.cap_dt_days + 1e-12 < cooldown_clamped_trial)
+        .map(|carryover| {
+            format!(
+                " [gas-carryover-clamped from {:.6} persist_left={}]",
+                cooldown_clamped_trial, carryover.clean_steps_remaining,
+            )
+        })
+        .unwrap_or_default();
+    if cooldown_clamped_trial + 1e-12 < proposed_trial {
+        format!(
+            " [cooldown-clamped from {:.6}{}]{}",
+            proposed_trial,
+            growth_cooldown.trace_suffix(),
+            gas_carryover_trace,
+        )
+    } else {
+        format!("{}{}", growth_cooldown.trace_suffix(), gas_carryover_trace)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn store_fim_outer_step_stats(
     sim: &mut ReservoirSimulator,
@@ -1107,6 +1124,8 @@ pub(crate) fn evaluate_basin_escape_residual(
     dt_days: f64,
     flow_resv_context: Option<crate::fim::flow_resv::FlowResvReportStepContext>,
 ) -> BasinEscapeProbeResult {
+    #[cfg(test)]
+    crate::fim::diagnostic_work::note(crate::fim::diagnostic_work::Kind::BasinEscapeProbe);
     let assembly = assemble_fim_system(
         sim,
         previous_state,
@@ -1162,6 +1181,17 @@ impl ReservoirSimulator {
     #[cfg(test)]
     pub(crate) fn set_fim_force_direct_linear(&mut self, enabled: bool) {
         self.fim_force_direct_linear = enabled;
+    }
+
+    /// Whether anyone reads the FIM trace now: `stepWithDiagnostics` captures it, the native
+    /// `FIM_TRACE_FILE` window is open, or `verbose` prints it. `fim_trace!` formats nothing
+    /// otherwise, and work whose only product is a trace line is skipped (#268).
+    pub(crate) fn fim_trace_is_read(&self, verbose: bool) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.fim_trace_window_active {
+            return true;
+        }
+        self.capture_fim_trace || verbose
     }
 
     pub(crate) fn append_fim_trace_line(&mut self, line: &str) {
@@ -1238,7 +1268,17 @@ impl ReservoirSimulator {
         let mut linear_preconditioner_ms = 0.0;
         let mut state_update_ms = 0.0;
         // Basin-escape probe history: last two clean-accepted, materially-changed
-        // snapshots with the dt that produced each one. Diagnostic only.
+        // snapshots with the dt that produced each one. Diagnostic only, so they are kept only
+        // when a probe line can still be read in this outer step. That includes a configured
+        // `FIM_TRACE_FILE` whose window has not opened: its first probe line needs the two
+        // accepts before the opening.
+        let keep_basin_escape_history = {
+            #[cfg(not(target_arch = "wasm32"))]
+            let window_can_open = crate::fim::trace_sink::sink_enabled();
+            #[cfg(target_arch = "wasm32")]
+            let window_can_open = false;
+            window_can_open || self.fim_trace_is_read(verbose)
+        };
         let mut basin_escape_prev_prev: Option<(FimState, f64)> = None;
         let mut basin_escape_prev: Option<(FimState, f64)> = None;
 
@@ -1323,28 +1363,6 @@ impl ReservoirSimulator {
                 cooldown_clamped_trial
             };
             let initial_trial = gas_carryover_clamped_trial;
-            let gas_carryover_trace = if substeps == 0
-                && carried_gas_outer_step_trial_carryover
-                    .is_some_and(|carryover| carryover.cap_dt_days + 1e-12 < cooldown_clamped_trial)
-            {
-                let carryover = carried_gas_outer_step_trial_carryover.expect("checked above");
-                format!(
-                    " [gas-carryover-clamped from {:.6} persist_left={}]",
-                    cooldown_clamped_trial, carryover.clean_steps_remaining,
-                )
-            } else {
-                String::new()
-            };
-            let cooldown_trace = if cooldown_clamped_trial + 1e-12 < proposed_trial {
-                format!(
-                    " [cooldown-clamped from {:.6}{}]{}",
-                    proposed_trial,
-                    growth_cooldown.trace_suffix(),
-                    gas_carryover_trace,
-                )
-            } else {
-                format!("{}{}", growth_cooldown.trace_suffix(), gas_carryover_trace)
-            };
             let mut trial_dt = initial_trial;
             let mut retry_count = 0;
             // Limit rejections are counted apart from `retry_count`: a step that converged but
@@ -1391,10 +1409,17 @@ impl ReservoirSimulator {
                     substeps,
                     trial_dt,
                     retry_count,
+                    // Only failed solves change the cooldown, and they raise `retry_count`, so
+                    // this is still the state the trial was derived from.
                     if retry_count == 0 {
-                        cooldown_trace.as_str()
+                        initial_trial_trace(
+                            growth_cooldown,
+                            carried_gas_outer_step_trial_carryover.filter(|_| substeps == 0),
+                            proposed_trial,
+                            cooldown_clamped_trial,
+                        )
                     } else {
-                        ""
+                        String::new()
                     }
                 );
 
@@ -1724,11 +1749,12 @@ impl ReservoirSimulator {
                     // materially-changed accepts (no retries, no replay) and
                     // only once we have two prior such accepts to extrapolate
                     // from. Pure diagnostic — does not touch controller state.
-                    if retry_count == 0 && materially_changed {
-                        if let (
-                            Some((prev_prev_state, _prev_prev_dt)),
-                            Some((prev_state, prev_dt)),
-                        ) = (basin_escape_prev_prev.as_ref(), basin_escape_prev.as_ref())
+                    if keep_basin_escape_history && retry_count == 0 && materially_changed {
+                        if self.fim_trace_is_read(verbose)
+                            && let (
+                                Some((prev_prev_state, _prev_prev_dt)),
+                                Some((prev_state, prev_dt)),
+                            ) = (basin_escape_prev_prev.as_ref(), basin_escape_prev.as_ref())
                         {
                             let dt_ratio = if *prev_dt > 0.0 {
                                 trial_dt / *prev_dt
@@ -1829,19 +1855,6 @@ impl ReservoirSimulator {
                         }
 
                         let replayed_dt_days = trial_dt * replayable_accepts as f64;
-                        let replay_trace_suffix = if unchanged_retry_accept {
-                            format!(
-                                " [replayed unchanged accepts cooldown={} hotspot-plateau={}]",
-                                replayed_cooldown, replayed_plateau
-                            )
-                        } else if unchanged_hotspot_plateau_accept {
-                            format!(
-                                " [replayed unchanged hotspot plateau accepts count={}]",
-                                replayed_plateau
-                            )
-                        } else {
-                            String::new()
-                        };
                         fim_trace!(
                             self,
                             verbose,
@@ -1857,7 +1870,19 @@ impl ReservoirSimulator {
                             last_growth_factor,
                             growth_cooldown.trace_suffix(),
                             fim_linear_report_step_suffix(report.last_linear_report.as_ref()),
-                            replay_trace_suffix
+                            if unchanged_retry_accept {
+                                format!(
+                                    " [replayed unchanged accepts cooldown={} hotspot-plateau={}]",
+                                    replayed_cooldown, replayed_plateau
+                                )
+                            } else if unchanged_hotspot_plateau_accept {
+                                format!(
+                                    " [replayed unchanged hotspot plateau accepts count={}]",
+                                    replayed_plateau
+                                )
+                            } else {
+                                String::new()
+                            }
                         );
                         self.record_fim_step_report(
                             &report.accepted_state,
@@ -3685,12 +3710,9 @@ mod phase5_repro {
     /// Bundle N §5 follow-up: isolate genuine solver cost from trace overhead. The
     /// `_opm_aligned` repro above used `step_with_diagnostics` (`capture_fim_trace=true`),
     /// which stores every `fim_trace!` line into a growing `String` across all 18,002
-    /// substeps it took (176 real minutes). `fim_trace!`'s `format!()` call — and any
-    /// function calls embedded in its arguments (e.g. `residual_family_detail_trace`) — run
-    /// unconditionally regardless of `capture_fim_trace`, so this does NOT isolate all
-    /// per-iteration overhead, only the string-storage/growth cost. Uses the production
-    /// `step()` path (`capture_fim_trace=false`) and reads the compact `FimStepStats` summary
-    /// instead of the full text trace. Run with:
+    /// substeps it took (176 real minutes). Uses the production `step()` path
+    /// (`capture_fim_trace=false`), which since #268 does no trace work at all, and reads the
+    /// compact `FimStepStats` summary instead of the full text trace. Run with:
     /// `cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib repro_water_pressure_12x12x3_opm_aligned_no_trace -- --ignored --nocapture`
     ///
     /// Late-window trace diagnostic (`.archive/docs/FIM_BUNDLE_N_DESIGN.md` §10, `fim::trace_sink`):

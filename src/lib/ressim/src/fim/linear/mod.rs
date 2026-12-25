@@ -229,6 +229,7 @@ impl FimLinearBlockLayout {
     ///
     /// Splits a matrix column into `(cell_idx, local_var)`, or `None` when it addresses the
     /// well-BHP / perforation tail rather than a cell block.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // read by the native-only Flow route
     pub(crate) const fn split_cell_unknown(self, unknown_idx: usize) -> Option<(usize, usize)> {
         if unknown_idx >= self.cell_unknown_count() {
             return None;
@@ -240,6 +241,7 @@ impl FimLinearBlockLayout {
     }
 
     /// Matrix column of a cell's local primary. Inverse of [`Self::split_cell_unknown`].
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // read by the native-only Flow route
     pub(crate) const fn cell_unknown(self, cell_idx: usize, local_var: usize) -> usize {
         cell_idx * self.cell_block_size + local_var
     }
@@ -247,6 +249,7 @@ impl FimLinearBlockLayout {
     /// True when `column` is a cell's pressure column — the column the CPR coarse system is
     /// restricted onto. Answers "what does this column mean?" without positional arithmetic at
     /// the call site.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // read by the native-only Flow route
     pub(crate) fn is_cell_pressure_column(self, column: usize) -> bool {
         matches!(
             self.split_cell_unknown(column),

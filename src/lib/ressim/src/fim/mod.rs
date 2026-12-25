@@ -1,5 +1,28 @@
+/// Writes one FIM diagnostic trace line, and formats it only when
+/// [`ReservoirSimulator::fim_trace_is_read`](crate::ReservoirSimulator::fim_trace_is_read) says
+/// someone reads it: the arguments of an unread line are not evaluated, so they must not have side
+/// effects. Work done only to feed a line, outside its arguments, needs the same guard (#268).
+///
+/// Defined before the module declarations, so every module under `fim` sees it.
+macro_rules! fim_trace {
+    ($sim:expr, $verbose:expr, $($arg:tt)*) => {
+        if $sim.fim_trace_is_read($verbose) {
+            #[cfg(test)]
+            crate::fim::diagnostic_work::note(crate::fim::diagnostic_work::Kind::TraceLine);
+            let line = format!($($arg)*);
+            $sim.append_fim_trace_line(&line);
+            #[cfg(not(target_arch = "wasm32"))]
+            if $verbose {
+                eprintln!("{}", line);
+            }
+        }
+    };
+}
+
 pub(crate) mod assembly;
 pub(crate) mod assembly_ad;
+#[cfg(test)]
+pub(crate) mod diagnostic_work;
 pub(crate) mod flash;
 pub(crate) mod flash_ad;
 pub(crate) mod flow_resv;

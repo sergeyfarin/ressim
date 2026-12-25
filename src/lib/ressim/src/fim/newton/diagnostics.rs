@@ -49,7 +49,7 @@ pub(super) fn maybe_trace_small_dt_hotspot_neighborhood(
 ) {
     const SMALL_DT_NEIGHBORHOOD_TRACE_THRESHOLD_DAYS: f64 = 1.0e-3;
 
-    if dt_days > SMALL_DT_NEIGHBORHOOD_TRACE_THRESHOLD_DAYS {
+    if dt_days > SMALL_DT_NEIGHBORHOOD_TRACE_THRESHOLD_DAYS || !sim.fim_trace_is_read(verbose) {
         return;
     }
 
@@ -57,6 +57,8 @@ pub(super) fn maybe_trace_small_dt_hotspot_neighborhood(
         return;
     };
 
+    #[cfg(test)]
+    crate::fim::diagnostic_work::note(crate::fim::diagnostic_work::Kind::HotspotNeighbourhood);
     let center_i = center_idx % sim.nx;
     let center_j = (center_idx / sim.nx) % sim.ny;
     let center_k = center_idx / (sim.nx * sim.ny);
