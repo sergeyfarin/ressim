@@ -1,7 +1,7 @@
 //! #268: a FIM run nobody traces does no trace work, and reading the trace changes no result.
 
 use crate::ReservoirSimulator;
-use crate::fim::diagnostic_work::{self, KINDS};
+use crate::fim::diagnostic_work::{self, KINDS, Kind};
 use crate::pvt::{PvtRow, PvtTable};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -116,15 +116,31 @@ fn outcome(sim: &ReservoirSimulator) -> String {
 
 #[test]
 fn untraced_run_does_no_trace_work() {
-    let mut reached = [0; KINDS.len()];
-    for (fluids, opm_aligned, tight_limits, reports, dt_days) in [
-        (Fluids::Water, true, false, 4, 1.0),
-        (Fluids::Water, false, false, 4, 1.0),
-        (Fluids::Gas, true, false, 4, 1.0),
-        (Fluids::Gas, false, false, 4, 1.0),
+    use Kind::*;
+    // The kinds each traced run must reach, so its zeros below are not vacuous.
+    let opm_kinds = &[
+        TraceLine,
+        UpwindSnapshot,
+        ResidualDetail,
+        BasinEscapeProbe,
+        ChopCount,
+    ][..];
+    let legacy_kinds = &[TraceLine, UpwindSnapshot, ResidualDetail, BasinEscapeProbe][..];
+    for (fluids, opm_aligned, tight_limits, reports, dt_days, expected) in [
+        (Fluids::Water, true, false, 4, 1.0, opm_kinds),
+        (Fluids::Water, false, false, 4, 1.0, legacy_kinds),
+        (Fluids::Gas, true, false, 4, 1.0, opm_kinds),
+        (Fluids::Gas, false, false, 4, 1.0, legacy_kinds),
         // Limits this tight cut the substep below 0.001 d, where the Legacy path traces the
         // hotspot's neighbourhood.
-        (Fluids::Water, false, true, 3, 2.0),
+        (
+            Fluids::Water,
+            false,
+            true,
+            3,
+            2.0,
+            &[HotspotNeighbourhood][..],
+        ),
     ] {
         let label = format!("{fluids:?}, opm_aligned={opm_aligned}, tight_limits={tight_limits}");
         let work = |traced: bool| {
@@ -142,14 +158,13 @@ fn untraced_run_does_no_trace_work() {
             [0; KINDS.len()],
             "{label}: step() did work for a trace nobody reads, in {KINDS:?} order"
         );
-        for (total, count) in reached.iter_mut().zip(work(true)) {
-            *total += count;
+        let traced = work(true);
+        for &kind in expected {
+            assert!(
+                traced[kind as usize] > 0,
+                "{label}: the traced run never reached {kind:?}"
+            );
         }
-    }
-
-    // The same runs, traced, do every kind, so the zeros above are not vacuous.
-    for kind in KINDS {
-        assert!(reached[kind as usize] > 0, "no traced run reached {kind:?}");
     }
 }
 
