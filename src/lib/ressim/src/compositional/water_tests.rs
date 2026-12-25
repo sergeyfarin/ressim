@@ -459,6 +459,12 @@ fn comp_water_zero_water_reduces_to_the_water_free_system() {
                 }
             }
         }
+        // The rounding allowance (#273) belongs to the last hydrocarbon row, not the water row.
+        let wet_allowance = a_wet.dependent_row_roundoff_moles(&wet.layout, cell);
+        let dry_allowance = a_dry.dependent_row_roundoff_moles(&dry_layout, cell);
+        assert!(dry_allowance > 0.0);
+        assert!((wet_allowance - dry_allowance).abs() < 1e-12 * dry_allowance);
+
         // No water anywhere: the water row is exactly zero.
         let water_row = wet
             .layout

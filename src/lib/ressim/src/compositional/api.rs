@@ -1800,11 +1800,9 @@ impl CompositionalCase {
             let assembled = super::newton::assemble_for_test(&problem, self.run.state(), bhp)
                 .expect("assembly at the accepted state");
             let norm = assembled.scaled_residual_norm(&self.layout);
-            let n = self.layout.cell_block_size();
             let cells = (0..self.layout.cell_count())
                 .filter_map(|cell| {
-                    let scaled = assembled.scaling[cell]
-                        .scaled_residual_norm(&assembled.residual[cell * n..(cell + 1) * n]);
+                    let scaled = assembled.cell_scaled_residual_norm(&self.layout, cell);
                     (scaled > 1e-8).then_some((cell, scaled))
                 })
                 .collect();
@@ -1894,6 +1892,17 @@ impl CompositionalCase {
     #[cfg(test)]
     pub(crate) fn spec_for_test(&self) -> &FluidSpecification {
         &self.spec
+    }
+
+    /// Test-only (#218): run this case on another fluid with the same component count, for one the
+    /// payload cannot name. Only valid before the first step.
+    #[cfg(test)]
+    pub(crate) fn set_spec_for_test(&mut self, spec: FluidSpecification) {
+        assert_eq!(spec.component_count(), self.spec.component_count());
+        assert_eq!(self.run.time_days(), 0.0, "the run has already started");
+        self.spec = spec;
+        self.run
+            .seed_surface_reporting(&self.spec, &self.relperm, self.wells.len());
     }
 
     /// The accepted state, as the UI needs it.

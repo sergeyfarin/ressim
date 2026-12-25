@@ -7,10 +7,11 @@ set -euo pipefail
 #   thermo   the standalone thermodynamics: specification, units, EOS, stability, flash,
 #            derivatives, transport, surface separation, and the domain sweep. ~20 s.
 #   fixture  rebuild the C0 thermodynamic fixture and verify it reproduces byte for byte.
-#            Needs the OPM headers and a C++20 compiler. ~15 s.
+#            Also #218's saturation pressures. Needs the OPM headers and a C++20 compiler. ~20 s.
 #   reference re-run every compositional case through flowexp_comp and verify its fixture: the
 #            1D displacement, its three refinements, the skin variant, both single-cell
-#            depletions and #47's 2-D quarter five spot. Also remeasures the convergence census -
+#            depletions, #218's 40 phase-appearance runs (~2.5 min; its JutulDarcy fallback needs
+#            Julia and stays manual) and #47's 2-D quarter five spot. Also remeasures the convergence census -
 #            how far each reference is from timestep-converged - because C12 once assumed that and
 #            was wrong.
 #            Then writes every committed trajectory fixture's ResSim counterpart as
@@ -121,13 +122,13 @@ run_thermo() {
     run_filter comp_assembly_    10   # C9 global residual and Jacobian assembly; #263 one flash per cell
     run_filter comp_gravity_      9   # C9 gravity subtask
     run_filter comp_relperm_      8   # relative permeability models
-    run_filter comp_newton_      40   # C10 Newton solve and update policy; #170 numerically zero direction on a zero coordinate; #172 step-bound site; #163/#175 rate-well BHP update; #179/#200 step-bound rounding; #174 dependent re-anchoring; #284 starting evaluations
+    run_filter comp_newton_      44   # C10 Newton solve and update policy; #170 numerically zero direction on a zero coordinate; #172 step-bound site; #163/#175 rate-well BHP update; #179/#200 step-bound rounding; #174 dependent re-anchoring; #273 dependent-row rounding; #284 starting evaluations
     run_filter comp_rollback_    14   # C10 timestep lifecycle, retry and commit; #263 accepted flashes, fluid-property failure kind; #284 their reuse
     run_filter comp_linear_      11   # C10 block-sparse Jacobian, sparse LU and CPR (#49)
     run_filter comp_well_        48   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern; #208 zero and small rate targets, multi-completion start
     run_filter comp_reference_   11   # C12 on 1D_COMP and #47's 2-D quarter five spot, against OPM
     run_filter comp_skin_         3   # C12's well-conditioned 1D variant: the cumulative target
-    run_filter comp_depletion_    9   # C12's second fixture: single-cell depletion, rate and BHP
+    run_filter comp_depletion_   14   # C12's second fixture: single-cell depletion, rate and BHP; #218 phase appearance across a BHP bracket
     run_filter comp_matched_      1   # C12 at the reference's own timestep - see the forensics doc
     run_filter comp_oracle_       3   # the oracle convergence census, and the band rule it enforces
     run_filter comp_injection_    1   # surface-rate control on a MIXTURE, against OPM's own flash
@@ -150,6 +151,7 @@ run_fixture() {
     opm_require_prefix || exit 1
     bash "$repo_root/tools/opm_compositional/generate.sh" --check
     bash "$repo_root/tools/opm_compositional/run-spe3.sh" --check --opm-only
+    python3 "$repo_root/tools/compositional_phase_appearance/saturation.py" --check
     echo "gate ok: the committed fixture reproduces from the pinned OPM ${OPM_RELEASE} headers"
 }
 
@@ -242,6 +244,7 @@ run_reference() {
         bash "$repo_root/tools/opm_compositional/run-1d-comp.sh" --check
         bash "$repo_root/tools/opm_compositional/run-refinement.sh" --check
         bash "$repo_root/tools/opm_compositional/run-depletion.sh" --check
+        python3 "$repo_root/tools/compositional_phase_appearance/reference.py" --check
         bash "$repo_root/tools/opm_compositional/run-injection.sh" --check
         bash "$repo_root/tools/opm_compositional/run-quarter-five-spot.sh" --check
         bash "$repo_root/tools/opm_compositional/check-reference-convergence.sh" --check

@@ -3335,8 +3335,8 @@ fn solver_lab_compare_well_elimination() {
 /// Bundle P (`FIM-BUNDLE-P`) P0.1: per-phase CPR preconditioner build-cost breakdown over a
 /// captured corpus, using the exact production entry point (`solve_linearized_system`, default
 /// options — well elimination included, matching `eliminate_wells: true`) so the timings
-/// reflect what the live path actually builds against. Decides whether P2 (LU factorization
-/// instead of an explicit dense inverse for the coarse pressure operator) matters independently
+/// reflect what the live path actually builds against. It decided whether P2 (LU factorization
+/// instead of an explicit dense inverse for the coarse pressure operator) mattered independently
 /// of P1 (setup reuse) — see `.archive/docs/FIM_BUNDLE_P_PLAN.md`.
 ///
 /// Manual lab entry point; requires `FIM_CAPTURE_DIR` pointing at a captured corpus.
@@ -3360,7 +3360,7 @@ fn solver_lab_cpr_build_cost_breakdown() {
 
     let mut weights_ms = Vec::with_capacity(systems.len());
     let mut coarse_assembly_ms = Vec::with_capacity(systems.len());
-    let mut dense_inverse_ms = Vec::with_capacity(systems.len());
+    let mut coarse_lu_ms = Vec::with_capacity(systems.len());
     let mut coarse_ilu0_ms = Vec::with_capacity(systems.len());
     let mut fine_smoother_ms = Vec::with_capacity(systems.len());
     let mut block_inverses_ms = Vec::with_capacity(systems.len());
@@ -3386,7 +3386,7 @@ fn solver_lab_cpr_build_cost_breakdown() {
         with_timing += 1;
         weights_ms.push(timing.weights_ms);
         coarse_assembly_ms.push(timing.coarse_assembly_ms);
-        dense_inverse_ms.push(timing.dense_inverse_ms);
+        coarse_lu_ms.push(timing.coarse_lu_ms);
         coarse_ilu0_ms.push(timing.coarse_ilu0_ms);
         fine_smoother_ms.push(timing.fine_smoother_ms);
         block_inverses_ms.push(timing.block_inverses_ms);
@@ -3417,8 +3417,8 @@ fn solver_lab_cpr_build_cost_breakdown() {
         median(&mut coarse_assembly_ms)
     );
     println!(
-        "dense_inverse_ms        median={:.4}",
-        median(&mut dense_inverse_ms)
+        "coarse_lu_ms            median={:.4}",
+        median(&mut coarse_lu_ms)
     );
     println!(
         "coarse_ilu0_ms          median={:.4}",
@@ -3440,13 +3440,10 @@ fn solver_lab_cpr_build_cost_breakdown() {
     }
 }
 
-/// Coarse-factorization cost lever (2026-07-10 follow-up to `FIM-BUNDLE-P`'s P0, which found
-/// `dense_inverse_ms` alone — not the ILU0 setup running alongside it — is 97.5% of build cost
-/// on the heavy corpus, ~400x the coarse ILU0 factorization on the identical system). Offline
-/// 3-way comparison on both captured corpora: today's explicit dense inverse (production
-/// baseline when coarse rows are within threshold) vs. an LU factorization of the same coarse
-/// operator vs. today's BiCGStab+ILU0 coarse solve (production baseline when coarse rows are
-/// over threshold — already used by the bounded corpus, forced here on the heavy corpus too).
+/// Coarse-factorization cost lever (`FIM-LINEAR-011`, extended by `FIM-LINEAR-016`). Offline
+/// 3-way comparison on a captured corpus: an explicit dense inverse (production at or below the
+/// threshold until #264) vs. sparse LU of the same coarse operator (production there since) vs.
+/// BiCGStab+ILU0 (production over the threshold, forced here on smaller systems too).
 /// Correctness (LU must reproduce the inverse's solution) and BiCGStab's residual reduction are
 /// both measured, not assumed — a build-time win that changes the answer is not a win.
 #[test]
@@ -3468,7 +3465,7 @@ fn solver_lab_coarse_factorization_comparison() {
     let mut lu_diff_norms = Vec::new();
     let mut bicgstab_reductions = Vec::new();
     let mut bicgstab_failures = 0usize;
-    let mut dense_inverse_unavailable = 0usize;
+    let mut lu_comparison_unavailable = 0usize;
 
     for system in &systems {
         let Some((jacobian, _rhs, layout)) = reduced_system_for_lab(system) else {
@@ -3483,7 +3480,7 @@ fn solver_lab_coarse_factorization_comparison() {
         bicgstab_ms.push(result.bicgstab_ms);
         match result.lu_vs_inverse_solution_diff_norm {
             Some(diff) => lu_diff_norms.push(diff),
-            None => dense_inverse_unavailable += 1,
+            None => lu_comparison_unavailable += 1,
         }
         bicgstab_reductions.push(result.bicgstab_reduction_ratio);
         if result.bicgstab_reduction_ratio > 1e-4 {
@@ -3510,9 +3507,9 @@ fn solver_lab_coarse_factorization_comparison() {
         coarse_rows_seen
     );
     println!(
-        "dense_inverse_ms      median={:.4} (unavailable on {} systems, over threshold)",
+        "dense_inverse_ms      median={:.4} (no LU comparison on {} singular systems)",
         median(&mut dense_inverse_ms),
-        dense_inverse_unavailable
+        lu_comparison_unavailable
     );
     println!(
         "lu_factorization_ms   median={:.4}",

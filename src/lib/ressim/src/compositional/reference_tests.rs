@@ -99,7 +99,7 @@ fn reference() -> Reference {
 /// Every value is the deck's, including the ones that differ from OPM's hard-coded
 /// `ThreeComponentFluidSystem`. `PCRIT` is in bar in the deck (METRIC) and `MW` in g/mol;
 /// both are converted here, at the boundary, exactly once.
-fn deck_fluid() -> FluidSpecification {
+pub(super) fn deck_fluid() -> FluidSpecification {
     let component =
         |id: &str, mw_g_per_mol: f64, tc_k: f64, pc_bar: f64, vc: f64, acf: f64| Component {
             id: id.to_string(),
@@ -584,7 +584,7 @@ mod deck {
 /// the rows are reversed and `S_L = 1 - S_g`. The table is Corey-squared — `krg = Sg^2`,
 /// `kro = (1-Sg)^2` — but it is transcribed as a table rather than recognised as a Corey curve,
 /// because what the deck supplies is a table and the reference interpolated it.
-fn deck_relperm_columns() -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+pub(super) fn deck_relperm_columns() -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let mut liquid_saturation = Vec::new();
     let mut kr_liquid = Vec::new();
     let mut kr_vapour = Vec::new();

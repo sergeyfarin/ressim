@@ -3,6 +3,7 @@ use sprs::CsMat;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod capture;
+mod coarse_lu;
 mod dense_lu_debug;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod flow_lifecycle;
@@ -133,7 +134,7 @@ fn solve_small_direct(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FimPressureCoarseSolverKind {
-    ExactDense,
+    SparseLu,
     BiCgStab,
 }
 

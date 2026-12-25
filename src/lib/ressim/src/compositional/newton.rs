@@ -348,7 +348,8 @@ pub struct NewtonReport {
 /// Convergence and iteration settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NewtonOptions {
-    /// Scaled residual below which the step is accepted.
+    /// Scaled residual below which the step is accepted; see
+    /// [`AssemblyResult::scaled_residual_norm`] for what it counts.
     pub tolerance: f64,
     pub max_iterations: usize,
     /// Which linear solve each iteration uses, and its settings.

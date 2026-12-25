@@ -575,7 +575,7 @@ oracle's own quality, which bounds any target a test can hold ResSim to.
 | Tiny assembled Jacobian | ≤ 1e-5 scaled entrywise vs FD at smooth states | Deferred to C8/C9 | Not yet |
 | Tiny direct linear oracle | ≤ 1e-10 full-system relative residual | Dense and sparse LU both reported on the true full-system residual (`LinearSolveReport`); asserted ≤ 1e-10 on both by `comp_linear_routes_agree_with_the_dense_oracle`; measured ≤ 1.3e-14 at 882 rows and 2.5e-15 at 3,240 (#49) | **Met** |
 | Local conservative face exchange | Cancellation to roundoff | Deferred to C9 | Not yet |
-| Global closed/source balance | ≤ 1e-8 relative accumulated mole error per component | Deferred to C9/C10 | Not yet |
+| Global closed/source balance | ≤ 1e-8 relative accumulated mole error per component | First long-run measurement (#218): up to **1.8e-6** over 944 steps on a one-cell depletion, growing with the step count because Newton accepts a residual up to 1e-8 on every step | **Not met** — [#254](https://github.com/sergeyfarin/ressim/issues/254) |
 | Refined external trajectories | ≤ 1% on cumulative quantities, per-observable tolerances in C12 | **Study done.** Sub-step halved four times (first-order convergence confirmed; the comparison step is on the converged part of the curve) and the grid refined 5 → 10 → 20 → 40 with the reference re-solved on each. Per-observable bands frozen from those measurements (rows above). The cumulative target is **not met** — see the C12 record | Partial — the study is complete, the cumulative target is not |
 | Newton acceptance | Derived and frozen in C8/C11 | Deferred | Not yet |
 
@@ -720,6 +720,206 @@ run, an accepted step, a failed step and a cut step.
 `comp_newton_starting_evaluations_save_flashes_and_change_nothing` compares a solve with and without
 the kept evaluations. `comp_rollback_a_starting_state_that_cannot_be_evaluated_keeps_its_failure`
 pins what a run reports when its starting state cannot be flashed or differentiated.
+
+### #218 — phase appearance across a producer-BHP bracket (2026-12-22)
+
+Slice C of the #212 sensitivity audit. **Question:** on a one-cell compositional depletion, does
+the second phase appear at the right pressure and time as the producer BHP is moved across the
+saturation pressure, natively and through the production worker?
+
+**Answer.** Yes. On all 40 runs the pressure, the time and the trajectory agree with an independent
+reference. `flowexp_comp` referees the 31 runs it completes at a Newton tolerance of 1e-10. It aborts
+on the other 9 just above the saturation pressure, and JutulDarcy referees those. The component balance misses the proposed band at
+every BHP, and at 112 and 109 bar that drift stops the late production totals from refining, so those
+rows are *inconclusive* on refinement.
+
+**Revision and environment.** Runs recorded on master `ec3004f`'s engine and again after merging
+`47b6b8a` (#263's assembly change): the 40 native and 20 worker records are identical but for wall time. Node v22.24.0 driving the shipped wasm bundle through
+`src/lib/workers/sim.worker.ts`; rustc 1.97.0; `flowexp_comp` and PTFlash from the pinned OPM
+2026.04 build; JutulDarcy 0.3.7 on Julia 1.12.7. Commands: [`tools/compositional_phase_appearance`](../tools/compositional_phase_appearance/README.md).
+
+#### The study
+
+The case is `opm/compositional/depletion/bhp/DEPLETION.DATA`: a 10 000 m³ closed cell of liquid at
+150 bar and 150 °C, `z = [0.1, 0.3, 0.6]` of CO₂, methane and decane. Only the producer BHP (112, 109,
+100, 80 bar) and the timestep vary. The first day is 40 steps of 0.025 d and the next 19 are 1 d each;
+levels /1, /2, /4, /8 and /16 split every step that many ways.
+
+Each BHP runs on **two fluids**. `deck` is the deck's own. `pinned` is `pinned-ternary`, the only
+ternary the worker accepts, whose critical constants are rounder and match the ones hard-coded in
+OPM's `ThreeComponentFluidSystem`. Their saturation pressures differ by 0.23 bar, nearly five times
+the 0.05 bar band, so each fluid is judged against its own.
+
+- **Oracle 1, saturation pressure.** Until a second phase appears the cell's composition cannot
+  change, so it must appear at the initial mixture's saturation pressure whatever the BHP. OPM's
+  PTFlash stability test, bisected to 1e-8 bar, gives **109.5226037 bar** (`deck`) and
+  **109.2892306 bar** (`pinned`). ResSim's own stability test gives the same values to 1e-6 bar.
+  PTFlash calls a mixture unstable only once its trial sum exceeds 1 + 1e-5, so its *verdict* flips
+  0.0018 bar lower; the thermodynamic value is the one used.
+- **Oracle 2, trajectory.** `flowexp_comp` on the same deck at the same timesteps. Neither side is
+  converged in time, so they are compared level by level and never across levels. A run referees only
+  if it completes at a Newton tolerance of 1e-10 with one accepted timestep per step asked for.
+- **Oracle 2's fallback.** JutulDarcy, which shares no code with OPM or ResSim, on the same ladder.
+  It completes all 40 runs without cutting a step. On the 31 runs `flowexp_comp` completes
+  the two agree within 0.00023 bar, 8e-7 in saturation and 4e-7 in composition, with the onset in
+  the same step. It judges the other 9. Its surface liquid is PTFlash at
+  `STCOND` of what its cell lost, the step `flowexp_comp`'s own production goes through.
+
+#### Verdicts
+
+Bands are #218's **proposed** ones; the owner has not approved them. The five questions are judged
+separately because they have different oracles.
+
+| Question | Band |
+|---|---|
+| Transition | Appears only below `p_sat`, within 0.05 bar or one step's pressure change; reconstructs to 1e-12; fugacity residual ≤ 1e-11 |
+| Time | Inside the reference's bracketing step |
+| Trajectory | p 0.02 bar, Sg 5e-4, z 1e-4, each component's cumulative and the surface liquid 1% |
+| Closure | Each component ≤ 1e-8 of its initial moles, at every step |
+| Refinement | Every ResSim observable contracts over /4, /8, /16 (monotone, ratio ≤ 0.8). One that does not has no error estimate, so the row is *inconclusive*: the rule the owner approved for #217, applied here so that #212's table means one thing |
+
+| Fluid | BHP (bar) | Pressure before → at appearance, /16 (bar) | Appears at, ResSim / reference step (d) | Worst p (bar) | Worst Sg | Worst z | Worst cumulative | Closure, /1 → /16 | Transition | Time | Trajectory | Closure | Refinement |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `deck` | 112 | never | never / never | 0.0002 | 0 | 2.0e-8 | 0.008% | 8.7e-8 → 1.8e-6 | supported | supported | supported | **contradicted** | *inconclusive* |
+| `deck` | 109 | 109.5262 → 109.5222 | 0.49531 / (0.49375, 0.49531]† | 0.0003 | 2.2e-7 | 5.8e-8 | 0.003% | 4.8e-8 → 9.0e-7 | supported | supported | supported | **contradicted** | *inconclusive* |
+| `deck` | 100 | 109.6434 → 109.5218 | 0.18438 / (0.18281, 0.18438]† | 0.0001 | 9.6e-7 | 1.3e-7 | 0.001% | 1.3e-8 → 1.2e-6 | supported | supported | supported | **contradicted** | supported |
+| `deck` | 80 | 109.8811 → 109.5182 | 0.09531 / (0.09375, 0.09531] | 0.0002 | 6.6e-7 | 1.8e-7 | 0.001% | 6.5e-9 → 1.3e-6 | supported | supported | supported | **contradicted** | supported |
+| `pinned` | 112 | never | never / never | 0.0002 | 0 | 2.0e-8 | 0.007% | 8.2e-8 → 1.7e-6 | supported | supported | supported | **contradicted** | *inconclusive* |
+| `pinned` | 109 | 109.2921 → 109.2891 | 0.56094 / (0.55938, 0.56094]† | 0.0003 | 2.2e-7 | 3.6e-8 | 0.003% | 2.8e-8 → 1.1e-6 | supported | supported | supported | **contradicted** | *inconclusive* |
+| `pinned` | 100 | 109.3051 → 109.2770 | 0.18750 / (0.18594, 0.18750] | 0.0001 | 1.0e-6 | 9.6e-8 | 0.001% | 1.3e-8 → 1.2e-6 | supported | supported | supported | **contradicted** | supported |
+| `pinned` | 80 | 109.3478 → 109.2517 | 0.09688 / (0.09531, 0.09688] | 0.0002 | 6.7e-7 | 3.2e-7 | 0.001% | 6.2e-9 → 1.3e-6 | supported | supported | supported | **contradicted** | supported |
+
+† JutulDarcy at /16. It also referees `deck` 109 bar /4 and /8, and `pinned` 109 bar /2, /4, /8 and
+100 bar /8. "Worst" covers every level and every shared report. The surface liquid,
+reported on `deck` only because `pinned-ternary` pins no surface conditions, is compared on all 20
+`deck` runs and is never worse than 0.008%. All 40 native runs reached the requested 20 d with no retries. All 20
+`pinned` runs completed through the worker **bit for bit equal** to native, so this study adds no
+native/WASM difference to [#156](https://github.com/sergeyfarin/ressim/issues/156). The worker does
+not accept the `deck` fluid. `p_sat` is Oracle 1's in every row: 109.5226 or 109.2892 bar.
+
+#### Refinement and sensitivity
+
+Transient quantities converge at first order: their contraction ratio is 0.45–0.51 at 1 d on every
+row that becomes two-phase. A change between neighbouring BHPs counts as resolved when it exceeds
+twice the larger Richardson error.
+
+Each cell is the change ± the larger Richardson error of its two rows; *n/e* is not estimable.
+
+| Fluid | BHP change (bar) | p at 1 d (bar) | Sg at 1 d | Moles by 1 d | Moles by 5 d | Moles by 20 d |
+|---|---|---|---|---|---|---|
+| `deck` | 112 → 109 | −2.6837 ± 0.0011 | 0.001714 ± 1e-5 | 1.694e5 ± 4e2 | 2.815e5, *n/e* | 2.844e5, *n/e* |
+| `deck` | 109 → 100 | −4.6761 ± 0.0070 | 0.040393 ± 6e-5 | 1.709e6 ± 3e3 | 3.272e6 ± 6e3 | 3.364e6, *n/e* |
+| `deck` | 100 → 80 | −9.7101 ± 0.0139 | 0.084553 ± 1e-4 | 3.757e6 ± 5e3 | 7.408e6 ± 3e4 | 7.893e6 ± 5e3 |
+| `pinned` | 112 → 109 | −2.8161 ± 0.0008 | 0.000855 ± 6e-6 | 1.427e5 ± 2e2 | 2.086e5, *n/e* | 2.103e5, *n/e* |
+| `pinned` | 109 → 100 | −4.6666 ± 0.0071 | 0.040418 ± 6e-5 | 1.707e6 ± 3e3 | 3.276e6 ± 6e3 | 3.364e6, *n/e* |
+| `pinned` | 100 → 80 | −9.7395 ± 0.0139 | 0.085090 ± 1e-4 | 3.774e6 ± 5e3 | 7.427e6 ± 3e4 | 7.909e6 ± 5e3 |
+
+The reference gives the same change to within 5e-5 of its size at 1 d in every row, and to 3e-4 at
+5 d and 20 d. Every change with an estimate is resolved. The time at which the pressure crosses
+`p_sat` is resolved everywhere: 0.494, 0.184 and 0.095 d at 109, 100 and 80 bar on `deck`.
+
+The sequences that do not contract:
+
+| BHP (bar) | Observable | ResSim, `deck` / `pinned` | Reference, `deck` / `pinned` |
+|---|---|---|---|
+| 112 | moles by 5 d | 4.87 / 0.77, not monotone | 0 / 0 (the same at every level) |
+| 112 | moles by 20 d | 2.10 / 17.8 | 0 / 0 |
+| 109 | moles by 20 d | 4.79 / 2.75 | 0.50 / 0.62 |
+
+The surface liquid by 20 d on `deck` follows the moles: 2.10 at 112 bar and 10.4 at 109 bar. The cause is the
+balance drift of finding 1: it grows with the step count while the timestep error shrinks. In the
+scratch run of finding 1, at a Newton tolerance of 1e-10, both 109 bar rows contract on everything
+(0.38 and 0.55 by 20 d). The 112 bar rows still do not: the reference's totals no longer depend on
+the timestep there, so what is left is drift alone, about 1e-6 of the total. The totals
+still agree with the reference within 0.008%, and the unestimated changes are at least 1500 times the
+drift. `judge.py --markdown` prints every observable with its error and contraction, the first-day
+average rate and the end-of-step rate as separate columns, and the solver work.
+
+#### Findings
+
+1. **The component balance drifts by up to Newton's tolerance on every step**
+   ([#254](https://github.com/sergeyfarin/ressim/issues/254)). A step is accepted once its residual is
+   below 1e-8 of each component's inventory. The well ledger books the whole production, and near
+   equilibrium the residual keeps one sign, so more steps mean more drift. Tested in a scratch
+   worktree: a tolerance of 1e-10 cuts the drift by 25 to 1300 times (worst 1.8e-6 → 2.4e-8) for 11–16%
+   more Newton iterations. No tolerance is changed here.
+2. **`flowexp_comp`'s default Newton tolerance is too loose for these bands**
+   ([#256](https://github.com/sergeyfarin/ressim/issues/256)). At its default 1e-7 it moves by up to
+   0.015 bar and 1.3e-4 in composition from its own answer at 1e-10. The first pass of this study used
+   the default and found an apparent composition failure of 1.3e-4 at 80 bar. At 1e-10 the same
+   comparison is below 1e-6. A run at the
+   default therefore never referees. Two runs complete only there, `pinned` 109 bar /2 and 100 bar /8.
+   On the second, ResSim is 0.0074 bar from `flowexp_comp` at the default and 0.00012 bar from JutulDarcy.
+   The same error explains the composition drift in C12's committed BHP fixture.
+3. **The reference aborts near `p_sat`** on `deck` 109 bar /4, /8, /16 and 100 bar /16, and on
+   `pinned` 109 bar /2, /4, /8, /16 and 100 bar /8. Its Newton stops converging just above the
+   saturation pressure and gives up after ten step cuts. No tolerance between 1e-10 and the default
+   helps: 1e-9 and 1e-8 abort on all nine at the same report as 1e-10, and so do 3e-10, 3e-9, 3e-8 and
+   5e-8 on `pinned` 100 bar /8, the only run they were tried on. Loosening to 1e-6 lets most finish but moves the
+   pressure by up to 0.08 bar, so it cannot judge a 0.02 bar band. ResSim and JutulDarcy complete all
+   of them, and agree within 0.0003 bar.
+4. **At its default tolerance `flowexp_comp` places one onset a step late.** On `pinned` 109 bar /2
+   ResSim and JutulDarcy appear at 0.5875 d and `flowexp_comp` at 0.6 d, from a single-phase state at
+   109.28889 bar: 0.0003 bar *below* its own saturation pressure, inside PTFlash's 1e-5 margin. The
+   run aborts at 1e-10, so it does not referee.
+
+**The 1e-10 rule was set after seeing results**, with the owner's agreement (2026-12-23). It replaces a
+rule for the late onset alone and a fallback to the default tolerance. It changes no verdict except
+that, against `flowexp_comp` at its default, `pinned` 109 bar's *time* would be contradicted.
+
+**What this does not cover:** rate control, water, more than one cell, other mixtures.
+
+### C10 / #273 — rounding in the dependent row (2026-12-24)
+
+**Defect.** `z_(N-1) = 1 - sum(z)` is not stored, so it carries an absolute error of up to
+`(N-1) eps` however small it is. A component's row is scaled by its previous inventory, floored at
+1e-8 of the cell's moles. For a trace dependent component the 1e-8 tolerance therefore asked for a
+balance to 1e-16 of the cell's moles, below that error. Newton stopped improving just above the
+tolerance and ran out of iterations.
+
+**The floor grows with throughput.** Measured in a scratch probe (not committed) on a three-cell
+column with a trace of 1e-10 and 1e-8, 24 iterations, no convergence test, 12 compositions a row.
+Floor in units of `eps` times the cell's hydrocarbon moles, ternary fluid:
+
+| Cell volumes through the cell per step | 0.01 | 1 | 10 | 100 | 1000 |
+|---|---:|---:|---:|---:|---:|
+| Worst dependent-row residual | 0.9 | 1.6 | 11 | 95 | 1,014 |
+| Diagonal `dR/dz` over the cell's moles | 1.03 | 2.03 | 11.1 | 102 | 1,008 |
+
+So the residual cannot settle below about one `eps` times how much the row responds to composition.
+An allowance fixed at a few `eps` of the cell's moles, which #273 first proposed, covers SPE3 but
+not a step of 100 cell volumes.
+
+**Change.** The convergence test reduces the dependent row, and only that row, by
+`(N-1) eps · sum_c max_v |dR_(N-1) / dz_v,c|`, over the cell and each cell coupled to it
+(`AssemblyResult::dependent_row_roundoff_moles`). The probe's floors are at most 0.43 of it for the
+ternary, 0.14 for SPE3 and 0.20 for SPE5. That leaves out the SPE3 and SPE5 cases (0.01 volumes, and
+10 for SPE3) where the probe's solve did not converge for another reason: Newton cycles across the
+BHP at which the producer shuts off, with or without the allowance
+([#291](https://github.com/sergeyfarin/ressim/issues/291)).
+
+The allowance applies whether or not the dependent component is a trace, but it only matters for a
+trace. Its largest value in the SPE3 replay is 1.2e-13 of a cell's moles, where the row responds with
+67 times those moles. At SPE3's original C7+3 fraction of 0.0034 that is 0.4 % of what the 1e-8
+tolerance already allows. The Jacobian, the row scaling, the update, the tolerance and the timestep
+ladder are unchanged.
+
+A residual, or an allowance, that is not finite now counts as unconverged. The norm is a maximum, and
+a maximum drops a NaN, so such a row used to count as zero. No case is known to produce one.
+
+**What the replays show.** SPE3 to 15 years: 21 failed attempts become 0, see
+[SPE3](SPE3_VALIDATION.md#dependent-row-rounding-273). SPE5 Case 1 to its shut-in keeps its 1,239
+steps with no failed attempt and stops on the same day. The first 862 steps are identical. Step 863
+then converges one iteration earlier (7 instead of 8), and steps 865 and 866 take 6 instead of 5,
+so the total is 6,228 against 6,227 Newton iterations. From there the values differ in the last
+digits: pressures by at most 6e-9 bar, saturations by 2e-10 and the watercut by 4e-11.
+
+**Gates.** `comp_newton_a_trace_dependent_component_does_not_hover_at_its_rounding_floor` (1, 10,
+100 and 1,000 cell volumes; it fails without the allowance and with a fixed one),
+`comp_newton_a_material_imbalance_in_a_trace_dependent_component_is_rejected` (ten times the
+allowance, still under 1e-12 of the cell's moles),
+`comp_newton_the_rounding_allowance_is_nothing_to_a_present_dependent_component` and
+`comp_newton_a_non_finite_row_never_reads_as_converged`.
 
 ### C14 / #263 — one flash per cell per assembly (2026-12-23)
 
