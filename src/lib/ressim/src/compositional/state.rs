@@ -7,9 +7,10 @@
 //! separate types, and the only way from one to the other is [`TrialState::commit`].
 //!
 //! That is deliberate. The plan requires that a rejected step mutate nothing — not time, not
-//! inventory, not well cumulatives — and the reliable way to guarantee that is to make the accepted state unreachable from a trial without an explicit commit. A single
-//! mutable state that a solver edits in place and rolls back on failure is the design where
-//! "rolled back everything" is a claim rather than a property.
+//! inventory, not well cumulatives — and the reliable way to guarantee that is to make the
+//! accepted state unreachable from a trial without an explicit commit. A single mutable state that
+//! a solver edits in place and rolls back on failure is the design where "rolled back everything"
+//! is a claim rather than a property.
 //!
 //! # Composition is stored with one fewer entry than it has components
 //!

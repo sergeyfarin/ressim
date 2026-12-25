@@ -134,9 +134,9 @@
 //! `docs/SPE5_VALIDATION.md`). A run is bit-identical only if no iteration of it activated any of
 //! these bounds.
 
-use crate::fluid::flash::FlashState;
 use crate::fluid::specification::FluidSpecification;
 
+use super::accumulation::CellEvaluation;
 use super::assembly::{AssemblyError, AssemblyResult, Face, assemble_with_well_bhp};
 use super::layout::{CellPrimary, CompositionalLayout};
 use super::linear::{self, LinearFailure, LinearOptions, LinearSolveReport};
@@ -326,10 +326,10 @@ pub struct NewtonReport {
     pub min_pivot: f64,
     /// One report per linear solve, in iteration order.
     pub linear_history: Vec<LinearSolveReport>,
-    /// Every cell's flash at the accepted state, from the assembly that accepted it. Empty when the
-    /// solve failed. [`super::timestep::CompositionalRun`] moves it out on commit, so a step report
-    /// does not carry it.
-    pub accepted_flashes: Vec<FlashState>,
+    /// Every cell's evaluation at the accepted state, from the assembly that accepted it. Empty when
+    /// the solve failed. [`super::timestep::CompositionalRun`] moves it out on commit, so a step
+    /// report does not carry it.
+    pub accepted_evaluations: Vec<CellEvaluation>,
     /// Each well's component rate [mol/day] at the **accepted** state, in the order the wells were
     /// given.
     ///
@@ -886,7 +886,7 @@ fn line_search(
                     tau,
                     state.cells(),
                 );
-                assemble_at(problem, &state, &bhp).ok().map(|trial| {
+                assemble_at(problem, &state, &bhp, None).ok().map(|trial| {
                     let norm = trial.scaled_residual_norm(problem.layout);
                     (state, bhp, norm, trial)
                 })
@@ -1097,7 +1097,7 @@ pub fn solve_newton(
     state: &CompositionalState,
     options: NewtonOptions,
 ) -> (Result<CompositionalState, NewtonError>, NewtonReport) {
-    solve_newton_observed(problem, state, options, None)
+    solve_newton_observed(problem, state, None, options, None)
 }
 
 /// One Newton iterate as [`solve_newton_observed`] hands it to an observer: the iterate and its
@@ -1161,13 +1161,17 @@ pub(crate) fn scaled_residual_vector_difference(
     Some(worst)
 }
 
-/// [`solve_newton`], calling `observer` with every assembled iterate.
+/// [`solve_newton`], with what a caller can add to it.
 ///
-/// Diagnostic only (#116): the observer reads, it cannot change the iteration, so a run with an
-/// observer is bit-identical to one without.
+/// `evaluations` is every cell's evaluation at exactly `state`, when the caller already has them:
+/// the first assembly then flashes no cell (#284). They cannot change the iteration.
+///
+/// `observer` is called with every assembled iterate. Diagnostic only (#116): it reads, it cannot
+/// change the iteration, so a run with an observer is bit-identical to one without.
 pub(crate) fn solve_newton_observed(
     problem: &NewtonProblem<'_>,
     state: &CompositionalState,
+    evaluations: Option<&[CellEvaluation]>,
     options: NewtonOptions,
     mut observer: Option<&mut dyn FnMut(&NewtonIterate<'_>)>,
 ) -> (Result<CompositionalState, NewtonError>, NewtonReport) {
@@ -1180,7 +1184,7 @@ pub(crate) fn solve_newton_observed(
         failed_line_search: None,
         min_pivot: f64::INFINITY,
         linear_history: Vec::new(),
-        accepted_flashes: Vec::new(),
+        accepted_evaluations: Vec::new(),
         accepted_well_rates: Vec::new(),
         accepted_well_bhp: Vec::new(),
         accepted_well_on_bhp_limit: Vec::new(),
@@ -1207,6 +1211,15 @@ pub(crate) fn solve_newton_observed(
             crate::fluid::flash::commit_flash_round_for_test();
         }
     }
+    // The evaluations hold for `state` alone, so the first assembly takes them and no other sees
+    // them.
+    let mut starting_evaluations = evaluations;
+    // Test-only (#116): a carried-K flash depends on the attempt's hint, so an evaluation made
+    // without it does not stand in for one.
+    #[cfg(test)]
+    if crate::fluid::flash::seed_recovery_enabled_for_test() {
+        starting_evaluations = None;
+    }
     let mut current = state.clone();
     let mut current_bhp = starting_well_bhp(problem, &current, options.well_bhp_start);
     // Test-only (#116): the winning line-search trial was assembled before the step, so reuse
@@ -1224,7 +1237,8 @@ pub(crate) fn solve_newton_observed(
         let (assembled, norm) = match pending {
             Some((assembled, norm)) => (assembled, norm),
             None => {
-                let assembled = match assemble_at(problem, &current, &current_bhp) {
+                let known = starting_evaluations.take();
+                let assembled = match assemble_at(problem, &current, &current_bhp, known) {
                     Ok(a) => a,
                     Err(e) => return (Err(NewtonError::Assembly(e)), report),
                 };
@@ -1249,7 +1263,7 @@ pub(crate) fn solve_newton_observed(
             #[cfg(test)]
             if crate::fluid::flash::seed_recovery_enabled_for_test() {
                 let cold = crate::fluid::flash::with_seed_recovery_for_test(false, || {
-                    assemble_at(problem, &current, &current_bhp)
+                    assemble_at(problem, &current, &current_bhp, None)
                 });
                 match cold {
                     Ok(cold) => {
@@ -1285,11 +1299,7 @@ pub(crate) fn solve_newton_observed(
                     Err(error) => return (Err(NewtonError::Assembly(error)), report),
                 }
             }
-            report.accepted_flashes = assembled
-                .evaluations
-                .into_iter()
-                .map(|evaluation| evaluation.flash)
-                .collect();
+            report.accepted_evaluations = assembled.evaluations;
             report.accepted_well_rates = assembled.well_rates;
             report.accepted_well_bhp = assembled.well_bhp;
             report.accepted_well_on_bhp_limit = assembled.well_on_bhp_limit;
@@ -1359,7 +1369,9 @@ pub(crate) fn solve_newton_observed(
                 wells: &held_wells,
                 ..*problem
             };
-            match assemble_at(&held_problem, &current, &current_bhp) {
+            // Only the well controls differ, so the cells are not flashed again.
+            let known = Some(assembled.evaluations.as_slice());
+            match assemble_at(&held_problem, &current, &current_bhp, known) {
                 Ok(system) => held_assembly = Some(system),
                 Err(e) => return (Err(NewtonError::Assembly(e)), report),
             }
@@ -1604,13 +1616,14 @@ pub(crate) fn assemble_for_test(
     state: &CompositionalState,
     well_bhp: &[f64],
 ) -> Result<AssemblyResult, AssemblyError> {
-    assemble_at(problem, state, well_bhp)
+    assemble_at(problem, state, well_bhp, None)
 }
 
 fn assemble_at(
     problem: &NewtonProblem<'_>,
     state: &CompositionalState,
     well_bhp: &[f64],
+    evaluations: Option<&[CellEvaluation]>,
 ) -> Result<AssemblyResult, AssemblyError> {
     assemble_with_well_bhp(
         problem.spec,
@@ -1624,6 +1637,7 @@ fn assemble_at(
         problem.sources,
         problem.dt_days,
         well_bhp,
+        evaluations,
     )
 }
 

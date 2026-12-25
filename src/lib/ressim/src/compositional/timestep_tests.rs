@@ -10,10 +10,14 @@ use super::state::{CompositionalCellState, CompositionalState, RockView};
 use super::timestep::{CompositionalRun, FailureKind, TimestepOptions, classify};
 use super::wells::{CompositionalWell, WellControl, WellError};
 use crate::fluid::derivatives::DerivativeError;
-use crate::fluid::flash::{FlashCounts, FlashError, FlashState, count_flashes_for_test};
+use crate::fluid::flash::{
+    FlashCounts, FlashError, FlashState, PhaseState, count_flashes_for_test,
+    with_equilibrium_tolerance_for_test, with_forced_states_for_test,
+};
 use crate::fluid::pinned;
 use crate::fluid::specification::FluidSpecification;
 use crate::fluid::transport::TransportError;
+use crate::fluid::units::bar_to_pa;
 
 fn relperm() -> RelativePermeabilityModel {
     RelativePermeabilityModel::Linear
@@ -637,6 +641,128 @@ fn comp_rollback_accepted_flashes_belong_to_the_accepted_state() {
         })
         .collect();
     assert_eq!(inventory, expected);
+}
+
+/// No attempt evaluates the accepted state's cells again (#284): not after an accepted step, not on
+/// a retry, and not after a step that failed. A new run evaluates them once, for its previous
+/// inventory and its first assembly together.
+#[test]
+fn comp_rollback_no_attempt_evaluates_the_accepted_state_again() {
+    const CELLS: usize = 2;
+    let (spec, layout, faces, mut run) = setup(CELLS, 200.0);
+    let rock = rock();
+    let previous = run.accepted_inventory(&spec, &rock).unwrap();
+    let total: f64 = previous[0].iter().sum();
+    let cutting = |max_attempts| TimestepOptions {
+        max_attempts,
+        newton: NewtonOptions {
+            max_iterations: 8,
+            ..NewtonOptions::default()
+        },
+        ..TimestepOptions::default()
+    };
+    // Every cell flash of a step, and the ones its assemblies need when none repeats the first.
+    let step = |run: &mut CompositionalRun, fraction: f64, options| {
+        let sources = vec![vec![-total * fraction; 3]; CELLS];
+        let (report, counts) = count_flashes_for_test(|| {
+            run.step(
+                &spec,
+                &layout,
+                &rock,
+                &relperm(),
+                &faces,
+                &[],
+                &sources,
+                1.0,
+                options,
+            )
+        });
+        let later_assemblies: usize = report
+            .attempts
+            .iter()
+            .map(|attempt| attempt.newton.iterations - 1)
+            .sum();
+        (report, counts.cell, CELLS * later_assemblies)
+    };
+
+    // Accepted at its first assembly: nothing to solve, but the evaluations are handed on.
+    let (report, flashes, later) = step(&mut run, 0.0, TimestepOptions::default());
+    assert!(report.succeeded());
+    assert_eq!((flashes, later), (CELLS, 0));
+    let (report, flashes, later) = step(&mut run, 0.0, TimestepOptions::default());
+    assert!(report.succeeded());
+    assert_eq!((flashes, later), (0, 0));
+
+    let (report, flashes, later) = step(&mut run, 1e-3, TimestepOptions::default());
+    assert!(report.succeeded());
+    assert!(later > 0);
+    assert_eq!(flashes, later);
+
+    // Fails outright, then the same step cut until it succeeds.
+    let (report, flashes, later) = step(&mut run, 0.4, cutting(1));
+    assert!(!report.succeeded());
+    assert_eq!(flashes, later);
+    let (report, flashes, later) = step(&mut run, 0.4, cutting(8));
+    assert!(report.succeeded() && report.retries() > 0, "{report:?}");
+    assert_eq!(flashes, later);
+}
+
+/// A run whose starting state flashes but cannot be differentiated fails in its attempts, not
+/// before them, and a state that does not flash fails before any attempt. Evaluating the starting
+/// state up front (#284) keeps both.
+#[test]
+fn comp_rollback_a_starting_state_that_cannot_be_evaluated_keeps_its_failure() {
+    let (spec, layout, faces, run) = setup(2, 150.0);
+    let state = run.state().clone();
+    let rock = rock();
+    let options = TimestepOptions {
+        max_attempts: 3,
+        ..TimestepOptions::default()
+    };
+    let step = || {
+        CompositionalRun::new(state.clone()).step(
+            &spec,
+            &layout,
+            &rock,
+            &relperm(),
+            &faces,
+            &[],
+            &zero_sources(2),
+            1.0,
+            options,
+        )
+    };
+
+    // A split that is not at equilibrium: it has an inventory, but no derivatives.
+    let cell = state.cell(0);
+    let mut unconverged = flash_cell(&spec, 0, cell).unwrap();
+    assert_eq!(unconverged.phase_state, PhaseState::TwoPhase);
+    unconverged.beta *= 0.9;
+    let forced = [(
+        bar_to_pa(cell.pressure_bar),
+        spec.reservoir_temperature_k(),
+        cell.overall_composition(),
+        unconverged,
+    )];
+    let report = with_forced_states_for_test(&forced, step);
+    assert_eq!(report.attempts.len(), 3);
+    for attempt in &report.attempts {
+        assert_eq!(attempt.newton.iterations, 1);
+        let (kind, message) = attempt.failure.as_ref().unwrap();
+        assert_eq!(*kind, FailureKind::Flash);
+        assert!(message.contains("derivatives failed"), "{message}");
+    }
+    assert_eq!(report.failure.unwrap().0, FailureKind::Budget);
+
+    // No flash meets a negative equilibrium tolerance.
+    let report = with_equilibrium_tolerance_for_test(-1.0, step);
+    assert!(report.attempts.is_empty());
+    let (kind, message) = report.failure.unwrap();
+    assert_eq!(kind, FailureKind::Flash);
+    assert!(
+        message.starts_with("previous inventory: flash failed"),
+        "{message}"
+    );
 }
 
 /// Restart: a checkpoint taken mid-run restores the exact state, and stepping from the restored

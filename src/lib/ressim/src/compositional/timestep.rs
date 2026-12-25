@@ -2,16 +2,18 @@
 //!
 //! # What "nothing is committed before acceptance" means here
 //!
-//! Time, inventory, the accepted state and its flashes all advance in exactly one place —
+//! Time, inventory, the accepted state and its evaluations all advance in exactly one place —
 //! [`CompositionalRun::step`]'s success path. A rejected attempt returns a report and changes
 //! nothing, and that is structural rather than careful: the attempt works on a clone, and the only
 //! route from a candidate to the accepted state is [`super::state::TrialState::commit`], which
 //! [`super::newton::solve_newton`] performs on its own copy.
 //!
-//! The accepted state's flashes are kept from the assembly that accepted it, so the next step's
-//! previous inventory and a snapshot do not flash the same cells again (#263). They are replaced
-//! together with the state and nowhere else. A new or restored run has none and flashes on demand;
-//! a flash depends only on the cell's primaries, so the result is the same to the last bit.
+//! The accepted state's cell evaluations (flash and derivatives) are kept from the assembly that
+//! accepted it, so the next step's previous inventory, a snapshot (#263) and the first assembly of
+//! every attempt (#284) do not evaluate the same cells again. They describe the accepted state and
+//! nothing else: a commit replaces both together, and a rejected attempt changes neither. A new or
+//! restored run has none until its first step makes them; an evaluation depends only on the cell's
+//! primaries, so the result is the same to the last bit.
 //!
 //! # The retry ladder
 //!
@@ -27,11 +29,15 @@ use std::borrow::Cow;
 use crate::fluid::flash::{FlashError, FlashState};
 use crate::fluid::specification::FluidSpecification;
 
-use super::accumulation::{AccumulationError, cell_inventory_from_flash, flash_cell};
+use super::accumulation::{
+    AccumulationError, CellEvaluation, cell_inventory_from_flash, evaluate_cell, flash_cell,
+};
 use super::assembly::AssemblyError;
 use super::flux::FluxError;
 use super::layout::CompositionalLayout;
-use super::newton::{NewtonError, NewtonOptions, NewtonProblem, NewtonReport, solve_newton};
+use super::newton::{
+    NewtonError, NewtonOptions, NewtonProblem, NewtonReport, solve_newton_observed,
+};
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalState, RockView};
 use super::water::WaterProperties;
@@ -144,15 +150,16 @@ pub(super) fn classify(error: &NewtonError) -> (FailureKind, String) {
     (kind, message)
 }
 
-/// A compositional run: the accepted state, its flashes, and the simulated time.
+/// A compositional run: the accepted state, its evaluations, and the simulated time.
 ///
 /// Owns the only mutable simulation state there is, and advances it in exactly one place.
 pub struct CompositionalRun {
     state: CompositionalState,
     time_days: f64,
-    /// The flash of every cell at [`Self::state`], from the assembly that accepted it. `None`
-    /// before the first accepted step. Only ever replaced together with the state.
-    accepted_flashes: Option<Vec<FlashState>>,
+    /// Every cell's evaluation at [`Self::state`], from the assembly that accepted it or, for a
+    /// state no step here has accepted, from the first step taken from it. `None` before that, or
+    /// when a cell of that state cannot be evaluated.
+    accepted_evaluations: Option<Vec<CellEvaluation>>,
     /// Cumulative moles produced (negative) or injected (positive) per component through imposed
     /// **sources**, over accepted steps only. Water-enabled configured cases start with `N+1`
     /// entries, water last. Low-level runs grow to that width on their first accepted
@@ -205,7 +212,7 @@ impl CompositionalRun {
         Self {
             state,
             time_days: 0.0,
-            accepted_flashes: None,
+            accepted_evaluations: None,
             cumulative_source_moles: vec![0.0; n],
             cumulative_well_moles: Vec::new(),
             well_surface_rates: None,
@@ -344,15 +351,18 @@ impl CompositionalRun {
         self.well_bhp_bar = well_bhp_bar;
     }
 
-    /// The flash of one cell at the accepted state: the one the accepting solve made, or a new one
-    /// when no step has been accepted yet.
+    /// The flash of one cell at the accepted state: the kept one, or a new one when the run has
+    /// none yet.
+    ///
+    /// `spec` must be the fluid the run steps with. Its surface conditions and separator train may
+    /// change between steps, because a cell's flash does not read them.
     pub fn accepted_flash(
         &self,
         spec: &FluidSpecification,
         cell: usize,
     ) -> Result<Cow<'_, FlashState>, FlashError> {
-        match &self.accepted_flashes {
-            Some(flashes) => Ok(Cow::Borrowed(&flashes[cell])),
+        match &self.accepted_evaluations {
+            Some(evaluations) => Ok(Cow::Borrowed(&evaluations[cell].flash)),
             None => flash_cell(spec, cell, self.state.cell(cell)).map(Cow::Owned),
         }
     }
@@ -388,7 +398,7 @@ impl CompositionalRun {
     /// Attempt one timestep, cutting `dt` and retrying on failure.
     ///
     /// On success the accepted state, the clock, the cumulative source totals and the accepted
-    /// flashes all advance together. On failure **none of them move**, and the report says why.
+    /// evaluations all advance together. On failure **none of them move**, and the report says why.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -412,6 +422,20 @@ impl CompositionalRun {
         // inventory. The accepted state is re-evaluated cold here; seed recovery is test-only.
         #[cfg(test)]
         crate::fluid::flash::reset_carried_k_for_test();
+        // A new or restored run has no evaluations yet: make them once, for the previous inventory
+        // and the first assembly of every attempt. A cell that cannot be evaluated is not reported
+        // here. The run keeps none, and the inventory (a failed flash) or the first assembly (a
+        // failed derivative) reaches the same failure and reports it.
+        if self.accepted_evaluations.is_none() {
+            self.accepted_evaluations = self
+                .state
+                .cells()
+                .iter()
+                .enumerate()
+                .map(|(index, cell)| evaluate_cell(spec, index, cell))
+                .collect::<Result<_, _>>()
+                .ok();
+        }
         // The previous inventory is evaluated once, from the accepted state, and reused across
         // every attempt. Recomputing it per attempt would make the balance reference the attempt
         // rather than the step.
@@ -441,11 +465,17 @@ impl CompositionalRun {
                 dt_days: dt,
                 accepted_well_bhp: Some(&self.well_bhp_bar),
             };
-            let (outcome, mut newton) = solve_newton(&problem, &self.state, options.newton);
+            let (outcome, mut newton) = solve_newton_observed(
+                &problem,
+                &self.state,
+                self.accepted_evaluations.as_deref(),
+                options.newton,
+                None,
+            );
 
             match outcome {
                 Ok(accepted) => {
-                    let accepted_flashes = std::mem::take(&mut newton.accepted_flashes);
+                    let accepted_evaluations = std::mem::take(&mut newton.accepted_evaluations);
                     let accepted_well_rates = newton.accepted_well_rates.clone();
                     let accepted_well_bhp = newton.accepted_well_bhp.clone();
                     let accepted_well_controls: Vec<AcceptedWellControl> = newton
@@ -464,12 +494,12 @@ impl CompositionalRun {
                     });
                     // The single commit point. Everything advances here, together.
                     self.state = accepted;
-                    self.accepted_flashes = Some(accepted_flashes);
+                    self.accepted_evaluations = Some(accepted_evaluations);
                     // Test-only (#116): a carried-K flash depends on the seed history, so the
-                    // accepted state is flashed cold again.
+                    // accepted state is evaluated cold again.
                     #[cfg(test)]
                     if crate::fluid::flash::seed_recovery_enabled_for_test() {
-                        self.accepted_flashes = None;
+                        self.accepted_evaluations = None;
                     }
                     self.time_days += dt;
                     self.well_bhp_bar = accepted_well_bhp;

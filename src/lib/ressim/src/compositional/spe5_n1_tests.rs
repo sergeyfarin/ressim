@@ -1048,7 +1048,7 @@ fn comp_spe5_seed_recovery_attempt_and_restart_lifecycle() {
         let first = with_difference_refinement_for_test(true, || {
             with_split_phase_decision_for_test(true, || {
                 with_seed_recovery_for_test(true, || {
-                    solve_newton_observed(problem, start, options, None)
+                    solve_newton_observed(problem, start, None, options, None)
                         .1
                         .residual_history
                 })
@@ -1057,7 +1057,7 @@ fn comp_spe5_seed_recovery_attempt_and_restart_lifecycle() {
         let second = with_difference_refinement_for_test(true, || {
             with_split_phase_decision_for_test(true, || {
                 with_seed_recovery_for_test(true, || {
-                    solve_newton_observed(problem, start, options, None)
+                    solve_newton_observed(problem, start, None, options, None)
                         .1
                         .residual_history
                 })

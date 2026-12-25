@@ -1,12 +1,15 @@
 //! C10 Newton contract tests (`comp_newton_*`).
 
-use super::accumulation::cell_inventory;
-use super::assembly::Face;
+use super::accumulation::{CellEvaluation, cell_inventory, evaluate_cell};
+use super::assembly::{AssemblyError, Face};
 use super::flux::Gravity;
 use super::layout::CompositionalLayout;
-use super::newton::{NewtonError, NewtonOptions, NewtonProblem, solve_newton};
+use super::newton::{
+    NewtonError, NewtonOptions, NewtonProblem, solve_newton, solve_newton_observed,
+};
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalCellState, CompositionalState, RockView};
+use crate::fluid::flash::count_flashes_for_test;
 use crate::fluid::pinned;
 use crate::fluid::specification::FluidSpecification;
 
@@ -1010,6 +1013,64 @@ fn comp_newton_step_bound_names_the_cell_that_sets_it() {
     assert_eq!(bound.site, Some(StepBoundSite::Cell(1)));
 }
 
+/// Handing the solve its starting state's evaluations saves one flash per cell and changes nothing
+/// else in the answer or the report (#284). A set that does not cover the grid is refused.
+#[test]
+fn comp_newton_starting_evaluations_save_flashes_and_change_nothing() {
+    const CELLS: usize = 3;
+    let case = column(pinned::ternary().unwrap(), CELLS, 150.0, &[0.2, 0.5]);
+    let previous = case.previous();
+    let mut sources = case.zero_sources();
+    sources[0] = previous[0].iter().map(|moles| -0.05 * moles).collect();
+    let problem = NewtonProblem {
+        spec: &case.spec,
+        layout: &case.layout,
+        rock: case.rock(),
+        relperm: &relperm(),
+        faces: &case.faces,
+        wells: &[],
+        previous_moles: &previous,
+        sources: &sources,
+        dt_days: 1.0,
+        accepted_well_bhp: None,
+    };
+    let evaluations: Vec<CellEvaluation> = (0..CELLS)
+        .map(|c| evaluate_cell(&case.spec, c, case.state.cell(c)).unwrap())
+        .collect();
+    let solve = |evaluations: Option<&[CellEvaluation]>| {
+        count_flashes_for_test(|| {
+            solve_newton_observed(
+                &problem,
+                &case.state,
+                evaluations,
+                NewtonOptions::default(),
+                None,
+            )
+        })
+    };
+
+    let ((cold, cold_report), cold_counts) = solve(None);
+    let ((warm, warm_report), warm_counts) = solve(Some(&evaluations));
+    assert!(cold_report.iterations > 1, "nothing was solved");
+    assert_eq!(warm.expect("converges"), cold.expect("converges"));
+    assert_eq!(warm_report, cold_report);
+    assert_eq!(cold_counts.cell, CELLS * cold_report.iterations);
+    assert_eq!(warm_counts.cell, CELLS * (cold_report.iterations - 1));
+
+    let ((short, _), _) = solve(Some(&evaluations[1..]));
+    assert!(
+        matches!(
+            short,
+            Err(NewtonError::Assembly(AssemblyError::ShapeMismatch {
+                expected: CELLS,
+                actual: 2,
+                ..
+            }))
+        ),
+        "{short:?}"
+    );
+}
+
 /// One ternary cell at `p0` with a single rate-controlled producer of well index `well_index`,
 /// targeting `target_fraction` of the cell's inventory per day against `bhp_limit_bar`.
 fn solve_rate_producer(
@@ -1066,16 +1127,18 @@ fn comp_newton_a_rate_producer_on_its_bhp_limit_still_steps() {
         well_bhp_start: WellBhpStart::LastAccepted,
         ..NewtonOptions::default()
     };
-    let (outcome, report) = solve_rate_producer(
-        100.0,
-        &[0.0, 0.3],
-        1.0,
-        0.1,
-        50.0,
-        1.0,
-        options,
-        Some(&[50.0]),
-    );
+    let ((outcome, report), counts) = count_flashes_for_test(|| {
+        solve_rate_producer(
+            100.0,
+            &[0.0, 0.3],
+            1.0,
+            0.1,
+            50.0,
+            1.0,
+            options,
+            Some(&[50.0]),
+        )
+    });
     assert!(
         report
             .step_scale_history
@@ -1090,6 +1153,9 @@ fn comp_newton_a_rate_producer_on_its_bhp_limit_still_steps() {
         report.linear_history.len(),
         report.iterations
     );
+    // Holding the well does not flash the cell again (#284): one flash for the previous inventory
+    // and one per iteration.
+    assert_eq!(counts.cell, 1 + report.iterations);
     outcome.expect("the solve converges");
     assert!(
         report.accepted_well_bhp[0] >= 50.0,
