@@ -153,6 +153,81 @@ python3 tools/opm_flow/spe1_refinement_oracle.py --out /tmp/spe1-refinement
 cargo test --release --manifest-path src/lib/ressim/Cargo.toml spe1_areal_refinement_reference_error_replay -- --ignored --nocapture
 ```
 
+### Three-phase IMPES saturation limits (#225)
+
+IMPES pairs the explicit-transport limit with a check of the actual water, oil and gas saturation
+changes after the trial flash. In the one-cell depletion regression, oil saturation falls as
+connate water swells and gas comes out of solution in the same step.
+
+On the original 30-day report grid, SPE1 Case 1 (`spe1-10x10x3`) exceeded the old scorecard
+band for maximum final-cell pressure error. The error rose from 0.7721 bar on `b930d904`
+to 1.673 bar on `9842d70c`, above the 1.015 bar threshold. Refining the Flow reference to
+3- and 1.5-day reports gave final pressure errors of 1.60 and 1.59 bar on `9842d70c`, with
+a reference pressure of about 220 bar in the cell with the largest error. The Flow
+references differ by at most 0.0162 bar at day 3600, so Flow's report spacing accounts for
+little of the increase. Against Flow at 3 days, the final gas-saturation error fell from
+about 0.020 to 0.008.
+
+The PR review swept the IMPES saturation cap while keeping its reports at 30 days, its
+pressure limit at 20 bar, and its rate-change limit at 0.2. The mean is the average, across
+120 reports, of each report's maximum absolute cell pressure error against 3-day Flow.
+
+| IMPES saturation cap | Old final / mean pressure error (bar) | New final / mean pressure error (bar) |
+|---|---:|---:|
+| 0.05 (scorecard) | 0.70 / 2.73 | 1.60 / 2.26 |
+| 0.01 (catalog SPE1 cap) | 0.31 / 0.67 | 0.23 / 0.62 |
+
+Final-day pressure error varies non-monotonically with the cap in both versions. The
+lower mean error at the scorecard cap and the close results with the tighter cap support
+accepting the new baseline as a change in IMPES time-discretization error. The record
+uses the original report grid and the existing scorecard bands. The sweep also encountered
+the #209 control-transition stall at different caps in the two versions.
+[PR #245 cap sweep](https://github.com/sergeyfarin/ressim/pull/245#pullrequestreview-6522302918) · [Cross-solver scorecard](../opm/reference-decks/small-direct/scorecard.json)
+
+To reproduce the refined Flow comparison, run from `9842d70c` with Flow 2026.10. Generate
+the two Flow decks at finer report spacings and sample their cell fields at the IMPES
+report times. The final pressure errors printed for the revised run are 1.60165 and
+1.59473 bar, respectively.
+
+```bash
+out=$(mktemp -d)
+OPM_SMALL_CASE=spe1-10x10x3 OPM_SMALL_SOLVER=impes OPM_SMALL_OUT="$out/impes" \
+  cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib -- \
+  --ignored --exact tests::opm_small_direct::opm_small_direct_run_ressim
+for dt in 3 1.5; do
+  OPM_SMALL_REPORT_DT="$dt" OPM_SMALL_DECK_DIR="$out/decks-$dt" \
+    cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib -- \
+    --ignored --exact tests::opm_small_direct::opm_small_direct_write_decks
+  mkdir -p "$out/flow-$dt"
+  flow "$out/decks-$dt/spe1-10x10x3/CASE.DATA" --output-dir="$out/flow-$dt"
+done
+uv run --no-project --python /usr/bin/python3 python - "$out" <<'PY'
+import json, sys
+from pathlib import Path
+import numpy as np
+sys.path.insert(0, "tools/opm_flow")
+from compare_small_direct import flow_fields
+
+out = Path(sys.argv[1])
+run = json.loads((out / "impes/spe1-10x10x3.impes.json").read_text())
+reports = run["reports"]
+assert not run["warnings"] and len(reports) == 120 and reports[-1]["t"] == 3600
+for dt, stride in [("3", 10), ("1.5", 20)]:
+    reference = flow_fields(out / f"flow-{dt}")[stride - 1::stride]
+    assert len(reference) == len(reports)
+    errors = [np.max(np.abs(report["p"] - ref["p"]))
+              for report, ref in zip(reports, reference)]
+    final_sg = np.max(np.abs(reports[-1]["sg"] - reference[-1]["sg"]))
+    print(f"Flow {dt} d: final p {errors[-1]:.5f} bar, mean p {np.mean(errors):.5f} bar, final Sg {final_sg:.6f}")
+PY
+```
+
+For the cap refinement, use disposable worktrees at `b930d904` and `9842d70c`. In
+`opm_small_direct_run_ressim` in `src/lib/ressim/src/tests/opm_small_direct.rs`, add
+`sim.set_stability_params(cap, 20.0, 0.2)` just after `sim.set_fim_enabled(fim)`, substituting
+`0.05` and `0.01` for `cap`. Repeat the IMPES command for each run and use the same 3-day
+Flow output for all four comparisons.
+
 ## 2. Grid convergence for black-oil depletion
 
 **Case.** 1D column, 1000 m × 200 m × 20 m, φ = 0.2, k = 100 mD, initial pressure 175 bar

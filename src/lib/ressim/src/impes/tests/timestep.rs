@@ -1,4 +1,77 @@
 use crate::ReservoirSimulator;
+use crate::pvt::{PvtRow, PvtTable};
+
+#[test]
+fn impes_saturation_cap_counts_the_oil_change() {
+    // At the bubble point, depletion makes immobile connate water swell and liberates gas.
+    // Both saturations rise, so oil moves more than either phase on its own.
+    let mut sim = ReservoirSimulator::new(1, 1, 1, 0.2);
+    sim.set_fim_enabled(false);
+    sim.set_three_phase_rel_perm_props(0.10, 0.10, 0.05, 0.05, 0.10, 2.0, 2.0, 1.5, 0.8, 0.9, 0.7)
+        .unwrap();
+    sim.set_three_phase_mode_enabled(true);
+    sim.set_initial_pressure(150.0);
+    sim.set_initial_saturation(0.10);
+    sim.set_initial_gas_saturation(0.0);
+    sim.set_fluid_compressibilities(1e-5, 1.5e-2).unwrap();
+    sim.set_rock_properties(2e-3, 0.0, 1.0, 1.0).unwrap();
+    let row = |p_bar, rs_m3m3, bo_m3m3, mu_o_cp, bg_m3m3, mu_g_cp| PvtRow {
+        p_bar,
+        rs_m3m3,
+        bo_m3m3,
+        mu_o_cp,
+        bg_m3m3,
+        mu_g_cp,
+    };
+    sim.pvt_table = Some(PvtTable::new(
+        vec![
+            row(100.0, 5.0, 1.08, 1.5, 0.016, 0.02),
+            row(150.0, 15.0, 1.12, 1.2, 0.010, 0.025),
+            row(200.0, 15.0, 1.119, 1.3, 0.0045, 0.03),
+        ],
+        sim.pvt.c_o,
+    ));
+    sim.set_initial_rs(15.0);
+    sim.set_cell_dimensions_per_layer(200.0, 200.0, vec![20.0])
+        .unwrap();
+    sim.set_permeability_per_layer(vec![500.0], vec![500.0], vec![500.0])
+        .unwrap();
+    sim.set_gravity_enabled(false);
+    let cap = 0.01;
+    sim.set_stability_params(cap, 2_000.0, 5.0);
+    sim.add_well(0, 0, 0, 80.0, 0.1, 0.0, false).unwrap();
+
+    let mut previous = [sim.sat_water[0], sim.sat_oil[0], sim.sat_gas[0]];
+    for _ in 0..4 {
+        sim.step(10.0);
+    }
+    assert!(
+        (sim.time_days - 40.0).abs() < 1e-12,
+        "{}",
+        sim.last_solver_warning
+    );
+
+    let mut worst = [0.0_f64; 3];
+    for point in sim.rate_history() {
+        // The reported averages are the cell values. Recover oil by closure, allowing for
+        // the pressure iteration's residual in the volume constraint.
+        let sw = point.avg_water_saturation;
+        let sg = point.avg_gas_saturation;
+        let current = [sw, 1.0 - sw - sg, sg];
+        for phase in 0..3 {
+            worst[phase] = worst[phase].max((current[phase] - previous[phase]).abs());
+        }
+        previous = current;
+    }
+    assert!(
+        worst[1] > worst[0].max(worst[2]),
+        "largest changes {worst:?}"
+    );
+    assert!(
+        worst.iter().all(|&change| change <= cap + 2e-6),
+        "largest cell changes [Sw, So, Sg] {worst:?}, limit {cap}"
+    );
+}
 
 #[test]
 fn adaptive_timestep_produces_multiple_substeps_for_strong_flow() {
