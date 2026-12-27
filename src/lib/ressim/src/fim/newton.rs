@@ -1938,7 +1938,7 @@ pub(crate) fn run_fim_timestep(
             .map(|block| true_impes_weight(block).ok())
             .collect()
         });
-        // The weights exist only for the CPR preconditioner, so they are part of its setup.
+        // The weights exist only for the CPR preconditioner, so they are part of the linear solve.
         let cpr_weights_ms = if cpr_pressure_weights.is_some() {
             cpr_weights_timer.elapsed_ms()
         } else {
@@ -1975,8 +1975,12 @@ pub(crate) fn run_fim_timestep(
             cpr_pressure_weights.as_deref(),
         );
         linear_solve_time_ms += cpr_weights_ms + linear_report.total_time_ms;
-        linear_preconditioner_build_time_ms +=
-            cpr_weights_ms + linear_report.preconditioner_build_time_ms;
+        linear_preconditioner_build_time_ms += linear_report.preconditioner_build_time_ms;
+        // Well elimination can bring the system down to the direct solver's size, which leaves the
+        // weights unused: they are preconditioner setup only when CPR ran.
+        if linear_report.backend_used == FimLinearSolverKind::FgmresCpr {
+            linear_preconditioner_build_time_ms += cpr_weights_ms;
+        }
         linear_solve_count += 1;
         linear_iteration_count += linear_report.iterations;
 

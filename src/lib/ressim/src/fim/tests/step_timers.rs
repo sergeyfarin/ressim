@@ -5,16 +5,18 @@ use super::trace_cost::{Fluids, corner_pair};
 #[test]
 fn step_timers_cover_their_phases_without_overlap() {
     // 6 x 6 takes the small-system direct solve, 14 x 14 (592 unknowns) CPR behind the well
-    // elimination.
-    for (fluids, cells, opm_aligned, dt_days) in [
-        (Fluids::Water, 6, true, 0.5),
-        (Fluids::Gas, 6, true, 0.01),
-        (Fluids::Water, 14, true, 0.05),
-        (Fluids::Gas, 14, true, 0.001),
-        (Fluids::Water, 14, false, 0.05),
+    // elimination. 17 x 10 is above the 512-row direct limit with its wells (514) and below it
+    // without them (510): the CPR weights are computed, then the reduced system is solved directly.
+    for (fluids, nx, ny, opm_aligned, dt_days, used_cpr) in [
+        (Fluids::Water, 6, 6, true, 0.5, false),
+        (Fluids::Gas, 6, 6, true, 0.01, false),
+        (Fluids::Water, 17, 10, true, 0.05, false),
+        (Fluids::Water, 14, 14, true, 0.05, true),
+        (Fluids::Gas, 14, 14, true, 0.001, true),
+        (Fluids::Water, 14, 14, false, 0.05, true),
     ] {
-        let label = format!("{fluids:?}, {cells} x {cells}, opm_aligned={opm_aligned}");
-        let mut sim = corner_pair(fluids, cells, cells, opm_aligned);
+        let label = format!("{fluids:?}, {nx} x {ny}, opm_aligned={opm_aligned}");
+        let mut sim = corner_pair(fluids, nx, ny, opm_aligned);
         sim.step(dt_days);
         let stats = sim.last_fim_step_stats_ref().expect("a FIM step has stats");
 
@@ -41,7 +43,6 @@ fn step_timers_cover_their_phases_without_overlap() {
             "{label}: property evaluation is not timed on its own"
         );
 
-        let used_cpr = cells == 14;
         assert_eq!(
             preconditioner > 0.0,
             used_cpr,
