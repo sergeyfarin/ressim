@@ -795,30 +795,32 @@ fn comp_rollback_a_checkpoint_restores_a_steppable_state() {
     let restored = CompositionalState::from_checkpoint(&layout, checkpoint).unwrap();
     assert_eq!(&restored, run.state());
 
-    // Step both and compare.
+    // Step both and compare. The checkpoint does not carry the accepted state's evaluations, so the
+    // restored run makes them again, once (#284).
     let mut restored_run = CompositionalRun::new(restored);
-    let a = run.step(
-        &spec,
-        &layout,
-        &rock,
-        &relperm(),
-        &faces,
-        &[],
-        &sources,
-        1.0,
-        TimestepOptions::default(),
+    let step = |run: &mut CompositionalRun| {
+        count_flashes_for_test(|| {
+            run.step(
+                &spec,
+                &layout,
+                &rock,
+                &relperm(),
+                &faces,
+                &[],
+                &sources,
+                1.0,
+                TimestepOptions::default(),
+            )
+        })
+    };
+    let (a, continued) = step(&mut run);
+    let (b, after_restore) = step(&mut restored_run);
+    assert_eq!(
+        after_restore.cell,
+        continued.cell + 2,
+        "one more flash per cell"
     );
-    let b = restored_run.step(
-        &spec,
-        &layout,
-        &rock,
-        &relperm(),
-        &faces,
-        &[],
-        &sources,
-        1.0,
-        TimestepOptions::default(),
-    );
+    assert_eq!(after_restore.stream, continued.stream);
     assert_eq!(a.succeeded(), b.succeeded());
     assert_eq!(run.state().cells(), restored_run.state().cells());
 }
