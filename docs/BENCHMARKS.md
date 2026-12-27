@@ -483,7 +483,9 @@ bash scripts/validate-native-binding.sh
 Owning document: [`FIM_STATUS.md`](FIM_STATUS.md). Long horizons, because short runs can hide
 fragmentation. Measured through the wasm build with the default nonlinear flavor. Newton counts
 accepted substeps; iterations spent in retried attempts are counted separately. Wall times are
-single runs, so treat differences under 100 ms as noise; they are never checked for drift. Since
+single runs, so treat differences under 100 ms as noise; they are never checked for drift. The
+linear share covers the whole linear solve, with well elimination and the preconditioner build;
+nearly all of the rest is assembly (#267). Since
 FIM-DIRECT-001 the linear routing is the same on every target, so these counts are not
 wasm-specific (§6).
 

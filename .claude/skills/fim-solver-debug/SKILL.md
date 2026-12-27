@@ -196,8 +196,11 @@ worklog entry "FIM honours the user stability limits". The table above remains t
 without the user limits.
 
 Ratios of 1.00-1.15 are OPM-class, and **no measured case stalls**. Linear solve plus
-preconditioner build is 50-54% of FIM wall-clock, which is the expected profile for a
-fully-implicit simulator rather than something to fix. Before proposing convergence work, re-run
+preconditioner build was 50-54% of FIM wall-clock, which is the expected profile for a
+fully-implicit simulator rather than something to fix. That share left out well elimination and
+the CPR weights; since #267 `linear_solve_ms` holds the whole linear solve, the preconditioner
+build (`linear_preconditioner_ms`) included, so never add the two. `docs/BENCHMARKS.md` §7 has the
+current share. Before proposing convergence work, re-run
 the table above — if it still reads like this, the work is not justified by measurement. Full
 evidence: [issue #23](https://github.com/sergeyfarin/ressim/issues/23), `docs/FIM_STATUS.md`
 2026-09-15 banner.

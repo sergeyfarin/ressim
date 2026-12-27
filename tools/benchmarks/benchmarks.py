@@ -161,7 +161,8 @@ def fim_wasm_records(run_dir: Path) -> list[dict]:
         accepted = [rung for r in records for rung in r["fimAcceptedRungs"]]
         retried = [rung for r in records for rung in r["fimRetryRungs"]]
         solver_ms = sum(r["fimSolverMs"] for r in records)
-        linear_ms = sum(r["fimLinearSolveMs"] + r["fimLinearPreconditionerMs"] for r in records)
+        # The linear time already holds the preconditioner build and the well elimination (#267).
+        linear_ms = sum(r["fimLinearSolveMs"] for r in records)
         values = [
             ("report_steps", len(records), "count"),
             ("substeps", substeps, "count"),

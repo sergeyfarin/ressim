@@ -978,7 +978,6 @@ fn store_fim_outer_step_stats(
     accepted_solver_ms: f64,
     retry_solver_ms: f64,
     assembly_ms: f64,
-    property_eval_ms: f64,
     linear_solve_ms: f64,
     linear_preconditioner_ms: f64,
     state_update_ms: f64,
@@ -1016,7 +1015,9 @@ fn store_fim_outer_step_stats(
         accepted_solver_ms: Some(accepted_solver_ms),
         retry_solver_ms: Some(retry_solver_ms),
         assembly_ms: Some(assembly_ms),
-        property_eval_ms: Some(property_eval_ms),
+        // The AD assembler evaluates properties inside its flux and accumulation terms, so they
+        // have no separate time; `assembly_ms` holds them.
+        property_eval_ms: None,
         linear_solve_ms: Some(linear_solve_ms),
         linear_preconditioner_ms: Some(linear_preconditioner_ms),
         state_update_ms: Some(state_update_ms),
@@ -1263,7 +1264,6 @@ impl ReservoirSimulator {
         let mut accepted_solver_ms = 0.0;
         let mut retry_solver_ms = 0.0;
         let mut assembly_ms = 0.0;
-        let mut property_eval_ms = 0.0;
         let mut linear_solve_ms = 0.0;
         let mut linear_preconditioner_ms = 0.0;
         let mut state_update_ms = 0.0;
@@ -1448,7 +1448,6 @@ impl ReservoirSimulator {
                     retry_solver_ms += report.total_time_ms;
                 }
                 assembly_ms += report.assembly_ms;
-                property_eval_ms += report.property_eval_ms;
                 linear_solve_ms += report.linear_solve_time_ms;
                 linear_preconditioner_ms += report.linear_preconditioner_build_time_ms;
                 state_update_ms += report.state_update_ms;
@@ -2062,7 +2061,6 @@ impl ReservoirSimulator {
                         accepted_solver_ms,
                         retry_solver_ms,
                         assembly_ms,
-                        property_eval_ms,
                         linear_solve_ms,
                         linear_preconditioner_ms,
                         state_update_ms,
@@ -2109,7 +2107,6 @@ impl ReservoirSimulator {
                         accepted_solver_ms,
                         retry_solver_ms,
                         assembly_ms,
-                        property_eval_ms,
                         linear_solve_ms,
                         linear_preconditioner_ms,
                         state_update_ms,
@@ -2175,7 +2172,6 @@ impl ReservoirSimulator {
             accepted_solver_ms,
             retry_solver_ms,
             assembly_ms,
-            property_eval_ms,
             linear_solve_ms,
             linear_preconditioner_ms,
             state_update_ms,
@@ -3410,7 +3406,6 @@ mod tests {
             retry_factor: 0.5,
             total_time_ms: 0.0,
             assembly_ms: 0.0,
-            property_eval_ms: 0.0,
             linear_solve_time_ms: 0.0,
             linear_preconditioner_build_time_ms: 0.0,
             state_update_ms: 0.0,

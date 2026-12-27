@@ -2567,6 +2567,7 @@ fn solve_with_true_flexible_weighted(
     equation_scaling: Option<&EquationScaling>,
     pressure_weights: Option<&[Option<[f64; 3]>]>,
 ) -> (FimLinearSolveReport, Vec<FlexibleGmresIterationSnapshot>) {
+    let total_timer = PerfTimer::start();
     let preconditioner_timer = PerfTimer::start();
     let (preconditioner, build_timing) = build_weighted_block_jacobi_preconditioner(
         jacobian,
@@ -2600,6 +2601,8 @@ fn solve_with_true_flexible_weighted(
     if let Some(diagnostics) = report.cpr_diagnostics.as_mut() {
         diagnostics.build_timing = Some(build_timing);
     }
+    // `run_true_flexible_gmres` times only its own iterations.
+    report.total_time_ms = total_timer.elapsed_ms();
     (report, history)
 }
 
