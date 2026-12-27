@@ -8,10 +8,9 @@
 //! stream trace lines straight to a file, and lets the substep loop narrow tracing to just the
 //! dt-collapse window instead of the whole run.
 //!
-//! Off unless `FIM_TRACE_FILE` is set. The whole module is compiled for wasm too (it only uses
-//! `std`, same as `fim/linear/capture.rs`), but every call site is `#[cfg(not(target_arch =
-//! "wasm32"))]` — production/wasm behavior is untouched, and reading unset env vars cannot
-//! affect solver math (it only ever gates whether/where a line is written).
+//! Off unless `FIM_TRACE_FILE` is set. The module and every call site are native-only
+//! (`#[cfg(not(target_arch = "wasm32"))]`), and reading unset env vars cannot affect solver math
+//! (it only ever gates whether/where a line is written).
 
 use std::env;
 use std::fs::{self, OpenOptions};

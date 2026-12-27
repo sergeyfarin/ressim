@@ -60,6 +60,7 @@ impl CellPrimary {
     pub(crate) const ALL: [Self; CELL_BLOCK_SIZE] =
         [Self::Pressure, Self::WaterSaturation, Self::Hydrocarbon];
 
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // read by the native-only Flow route
     pub(crate) const fn local_index(self) -> usize {
         self as usize
     }

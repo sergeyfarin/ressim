@@ -373,14 +373,23 @@ pub(super) fn cell_attached_perforation_context_trace(
     }
 }
 
-pub(super) fn effective_move_threshold_trace(
-    sim: &ReservoirSimulator,
+/// Local change in the cell that holds the dominant residual, below the effective-move floor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct CellMoveBelowFloor {
+    pressure_delta_bar: f64,
+    water_delta: f64,
+    oil_delta: f64,
+    gas_delta: f64,
+}
+
+/// `Some` when the dominant residual sits in a cell that this update barely moves. Steers the
+/// stagnation counter and the Legacy direct-solve bypass, so it runs whether or not the trace is
+/// read; [`cell_move_below_floor_trace`] is its text.
+pub(super) fn hotspot_cell_move_below_floor(
     state: &FimState,
     candidate: &FimState,
-    topology: &crate::fim::wells::FimWellTopology,
     diagnostics: &ResidualFamilyDiagnostics,
-    damping: f64,
-) -> Option<String> {
+) -> Option<CellMoveBelowFloor> {
     match diagnostics.global.family {
         ResidualRowFamily::Water
         | ResidualRowFamily::OilComponent
@@ -391,31 +400,39 @@ pub(super) fn effective_move_threshold_trace(
     let (pressure_delta_bar, water_delta, oil_delta, gas_delta) =
         local_cell_move_deltas(state, candidate, diagnostics.global.item_index)?;
 
-    if !move_is_below_effective_trace_threshold(
-        pressure_delta_bar,
-        water_delta,
-        oil_delta,
-        gas_delta,
-    ) {
-        return None;
-    }
+    move_is_below_effective_trace_threshold(pressure_delta_bar, water_delta, oil_delta, gas_delta)
+        .then_some(CellMoveBelowFloor {
+            pressure_delta_bar,
+            water_delta,
+            oil_delta,
+            gas_delta,
+        })
+}
 
-    Some(format!(
+pub(super) fn cell_move_below_floor_trace(
+    sim: &ReservoirSimulator,
+    candidate: &FimState,
+    topology: &crate::fim::wells::FimWellTopology,
+    diagnostics: &ResidualFamilyDiagnostics,
+    damping: f64,
+    cell_move: CellMoveBelowFloor,
+) -> String {
+    format!(
         "cell{} row={} damp={:.4} local_dP={:.5} local_dSw={:.6} local_dSo={:.6} local_dSg={:.6} {}",
         diagnostics.global.item_index,
         diagnostics.global.row,
         damping,
-        pressure_delta_bar,
-        water_delta,
-        oil_delta,
-        gas_delta,
+        cell_move.pressure_delta_bar,
+        cell_move.water_delta,
+        cell_move.oil_delta,
+        cell_move.gas_delta,
         cell_attached_perforation_context_trace(
             sim,
             candidate,
             topology,
             diagnostics.global.item_index
         ),
-    ))
+    )
 }
 
 #[derive(Clone, Debug, PartialEq)]
