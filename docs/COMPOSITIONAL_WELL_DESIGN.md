@@ -240,6 +240,7 @@ A one-cell rate-producer sweep (`comp_newton_rate_producer_sweep`; 3 pressures Ã
 converged solves of 1,944. The 163 singular rate rows and 122 collapsed step bounds are gone, and
 the 17 solves that still fail all failed before. They cycle between rate and BHP control on
 targets of up to half the cell's inventory per day, which only a shorter timestep resolves.
+Stopping at a producer's shut-off (#291, under *Producer* below) leaves 4 of the 17.
 
 A two-completion producer that cannot meet a small target without crossflow now fails by
 exhausting its Newton iterations instead of failing at the second assembly. With completions
@@ -275,6 +276,20 @@ An absent phase contributes no term at all â€” not a zero mobility multiplied by
 density. A producer with `dp <= 0` is flowing backwards, which for one completion is not
 production; the rate is held at zero rather than allowed to become injection of whatever the
 wellbore is assumed to contain, because no wellbore composition has been specified.
+
+**The rate has a corner at `dp = 0`, and Newton is made to see it (#291).** Below the corner the
+rate and all its derivatives are zero, so a step that landed there saw no well, and the withdrawn
+moles sent the pressure back up. Newton alternated between the two sides until its budget ran out.
+Two things prevent that:
+
+- At exactly `dp = 0` the rate is zero and the derivatives are the flowing side's.
+- Once a step has taken a well's cell from below its connection pressure to above it, a later step
+  in the same solve that would do so again is shortened to land the cell exactly on it. This covers
+  every producer whose BHP is fixed in that iteration: on BHP control, or on its BHP limit.
+
+The converged equations are unchanged. A cell that belongs below the BHP still ends there with the
+well shut off. The first crossing is not stopped, because some oil cells near their bubble point
+converge only through that jump. Evidence: `docs/COMPOSITIONAL_VALIDATION.md`, *C10 / #291*.
 
 ### Injector
 

@@ -682,6 +682,42 @@ No existing black-oil benchmark tolerance is changed by any of this.
 
 ## 8. Completion records
 
+### C10 / #291 — Newton stops cycling across a producer's shut-off (2026-12-27)
+
+**Defect.** A producer that drew its cell down to its BHP within one step made Newton alternate
+between the flowing side and the shut-off side of the BHP until its 20 iterations ran out. It needed
+a large well index or a long step, and with a source it could fail at every step size.
+
+**Change.** A step that would take a well's cell back above its shut-off for the second time in a
+solve lands on it instead, and the source there has the flowing side's derivatives. The rule is in
+[the well design](COMPOSITIONAL_WELL_DESIGN.md#producer). Tolerance, iteration budget, timestep
+ladder and converged equations are unchanged.
+
+**Effect.** Probe solves with one BHP producer (not committed): columns of 1, 2 and 4 cells, five
+fluid compositions, initial pressures of 120 to 280 bar, the BHP from 5 bar above to 80 bar below
+that, well indices 1 to 1e4, and 0 to 2 cell volumes injected. Before is `f82c1b9`, after `d859425`.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Single solves of 0.3, 3 and 30 days that fail, of 4,860 | 1,300 | 43 |
+| Steps of 3 and 30 days that run out of 10 halving attempts, of 3,240 | 302 | 0 |
+| Newton iterations for those 3,240 steps, failed attempts included | 136,271 | 21,104 |
+| `comp_newton_rate_producer_sweep`, failures of 1,944 | 17 | 4 |
+
+- **Same answers.** 3,557 single solves converge both ways: 3,516 are bit-identical, and the other
+  41 differ by at most 2e-8 bar and 3e-10 in the first mole fraction.
+- **Three solves are lost**, all SPE5 oil with 2 cell volumes injected in a 30-day step. They took
+  17 to 20 iterations before, and now converge at a shorter step.
+- **The 43 that still fail** are 37 with SPE5 oil and 6 with the ternary. The one oil case that was
+  traced flips between liquid and two-phase at the well, which is a different cycle
+  ([#296](https://github.com/sergeyfarin/ressim/issues/296)).
+- **Replays.** SPE3 to 15 years (8,761 values) and SPE5 Case 1 to its shut-in (562,540 values) are
+  identical to those before the change, wall time aside.
+
+Tests: four `comp_newton_` tests and
+`comp_well_a_producer_at_zero_drawdown_has_the_flowing_derivatives`. Machine: 4-core Intel Xeon at
+2.30 GHz, rustc 1.97.0, release build.
+
 ### C14 / #284 — no second evaluation of the accepted state (2026-12-24)
 
 **What changed.** The run keeps the whole evaluation of the accepted state (flash and derivatives),
