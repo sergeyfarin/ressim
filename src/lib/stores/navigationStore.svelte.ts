@@ -1,5 +1,4 @@
 import {
-    catalog,
     buildCaseKey,
     composeCaseParams,
     getCaseLibraryEntry,
@@ -13,7 +12,6 @@ import {
 import {
     getBenchmarkEntry,
     getBenchmarkFamily,
-    getBenchmarkVariantsForFamily,
     type BenchmarkFamily,
 } from '../catalog/benchmarkCases';
 import { evaluateAnalyticalStatus, type AnalyticalStatus } from '../warningPolicy';

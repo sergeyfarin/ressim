@@ -35,7 +35,7 @@ import {
 import { buildSweepConfig } from '../buildCreatePayload';
 import { cloneTerminationPolicy } from '../workers/terminationPolicy';
 import { buildWarningPolicy, type AnalyticalStatus } from '../warningPolicy';
-import { getScenario, getScenarioWithVariantParams, resolveCapabilities } from '../catalog/scenarios';
+import { getScenario, resolveCapabilities } from '../catalog/scenarios';
 import type { ParameterStore } from './parameterStore.svelte';
 
 // ---------- Types ----------

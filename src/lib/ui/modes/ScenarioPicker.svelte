@@ -3,7 +3,7 @@
   import Card from "../controls/Card.svelte";
   import ToggleGroup from "@ressim/primitives/ToggleGroup.svelte";
   import WarningPolicyPanel from "../feedback/WarningPolicyPanel.svelte";
-  import { SCENARIOS, SCENARIO_GROUPS, getScenario, getScenarioAnalyticalOptions, getScenarioGroup, solverLabel, type Scenario } from "../../catalog/scenarios";
+  import { SCENARIOS, SCENARIO_GROUPS, getScenario, getScenarioAnalyticalOptions, getScenarioGroup, solverLabel } from "../../catalog/scenarios";
   import type { WarningPolicy } from "../../warningPolicy";
 
   let {
@@ -11,9 +11,7 @@
     activeSensitivityDimensionKey = null,
     activeAnalyticalOptionKey = null,
     activeVariantKeys = [],
-    validationErrors = {},
     warningPolicy = undefined,
-    referenceSweepRunning = false,
     onSelectScenario = () => {},
     onSelectSensitivityDimension = () => {},
     onToggleVariant = () => {},
@@ -23,8 +21,8 @@
     activeSensitivityDimensionKey?: string | null;
     activeAnalyticalOptionKey?: string | null;
     activeVariantKeys?: string[];
-    validationErrors?: Record<string, string>;
     warningPolicy?: WarningPolicy;
+    /** Passed by App but not used yet: the picker does not show that a run set blocks it. */
     referenceSweepRunning?: boolean;
     onSelectScenario?: (key: string) => void;
     onSelectSensitivityDimension?: (key: string) => void;

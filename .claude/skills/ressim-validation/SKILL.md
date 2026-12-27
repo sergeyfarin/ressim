@@ -73,7 +73,7 @@ Frontend (from repo root, always pnpm — never npm):
 
 ```bash
 pnpm run typecheck        # tsc --noEmit                          ~11 s
-pnpm run lint             # eslint, zero warnings allowed         ~15 s
+pnpm run lint             # eslint, no warnings, no unused names   ~15 s
 pnpm run check:cycles     # runtime import-cycle gate             ~3 s
 pnpm run test:fast        # vitest minus catalog/scenarios/**     ~16 s
 pnpm run test:scenarios   # only the WASM scenario simulations    ~116 s

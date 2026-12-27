@@ -1,4 +1,5 @@
 const tsParser = require('@typescript-eslint/parser');
+const tsPlugin = require('@typescript-eslint/eslint-plugin');
 const svelte = require('eslint-plugin-svelte');
 
 module.exports = [
@@ -39,6 +40,22 @@ module.exports = [
           selector: "CallExpression[callee.property.name='forEach'][callee.object.object.object.name='chart'][callee.object.object.property.name='datasets']",
           message:
             "Direct iteration over `chart.data.datasets` is disallowed — use helpers from `src/lib/chart-helpers.ts`.",
+        },
+      ],
+    },
+  },
+  {
+    // Leftovers of a removal fail lint. A leading underscore marks a value kept on purpose.
+    files: ['src/**/*.{ts,svelte}'],
+    plugins: { '@typescript-eslint': tsPlugin },
+    rules: {
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+          destructuredArrayIgnorePattern: '^_',
         },
       ],
     },

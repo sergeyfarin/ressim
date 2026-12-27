@@ -192,7 +192,6 @@
                 activeSensitivityDimensionKey={scenario.activeSensitivityDimensionKey}
                 activeAnalyticalOptionKey={scenario.activeAnalyticalOptionKey}
                 activeVariantKeys={scenario.activeVariantKeys}
-                validationErrors={params.validationErrors}
                 warningPolicy={runtime.warningPolicy}
                 referenceSweepRunning={runtime.runSetRunning}
                 onSelectScenario={(key) => scenario.selectScenario(key)}

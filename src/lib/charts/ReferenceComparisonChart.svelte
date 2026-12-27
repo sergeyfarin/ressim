@@ -20,7 +20,6 @@
     import type {
         ChartLayoutConfig,
         ChartPanelId,
-        ChartScalePreset,
         ChartXAxisMode,
     } from './chartLayoutConfig';
     import { DEFAULT_CHART_PANEL_ORDER } from './chartLayoutConfig';
@@ -28,20 +27,8 @@
         buildReferenceComparisonModel,
         getReferenceComparisonCaseColor,
         type AnalyticalPreviewVariant,
-        type ReferenceComparisonPreviewCase,
     } from './buildChartData';
-    import {
-        SCALE_CUMULATIVE_VOLUMES,
-        SCALE_CUMULATIVE,
-        SCALE_PRESSURE,
-        SCALE_PRODUCTIVITY,
-        SCALE_SHAPE_FACTOR,
-        SCALE_RATIO,
-        SCALE_GOR,
-        SCALE_FRACTION,
-        SCALE_SWEEP,
-        getScalePresetConfig,
-    } from './scalePresetRegistry';
+    import { getScalePresetConfig } from './scalePresetRegistry';
     import { comparisonCaseKey } from './referenceChartTypes';
     import { PANEL_DEFS, getPanelFallback } from './panelDefs';
     import { getAnalyticalMethodDescriptor } from './analyticalMethodRegistry';

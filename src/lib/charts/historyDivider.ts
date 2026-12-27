@@ -76,6 +76,8 @@ export const HISTORY_DIVIDER_PLUGIN_ID = 'historyDivider';
  * mistakes in the rest of it.
  */
 declare module 'chart.js' {
+    // The merged declaration must repeat the library's type parameter by name.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     interface PluginOptionsByType<TType extends ChartType> {
         [HISTORY_DIVIDER_PLUGIN_ID]?: HistoryDividerPluginOptions;
     }

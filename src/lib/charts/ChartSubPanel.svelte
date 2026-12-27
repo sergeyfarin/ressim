@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount, onDestroy, tick, untrack } from "svelte";
-    import { Chart, registerables, type ChartDataset } from "chart.js";
+    import { Chart, registerables } from "chart.js";
     import type { CurveConfig } from "./chartTypes";
     import {
         getLineDataset,
@@ -17,7 +17,6 @@
     } from "./historyDivider";
 
     type XYPoint = { x: number; y: number | null };
-    type LineDataset = ChartDataset<"line", Array<number | null | XYPoint>>;
 
     let {
         panelId = "",

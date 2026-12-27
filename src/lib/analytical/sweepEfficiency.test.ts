@@ -17,7 +17,6 @@ import {
     computeMobileOilRecoveredFraction,
     computeSweptThreshold,
     normalizeSimSweepPointForGeometry,
-    type SweepPoint,
 } from './sweepEfficiency';
 import { computeBLRecoveryVsPVI, computeWelgeMetrics } from './fractionalFlow';
 import type { RockProps, FluidProps } from './fractionalFlow';
@@ -221,11 +220,7 @@ describe('verticalSweep', () => {
         const curveU = verticalSweep(uniform, 1.0, 3.0, 200);
         const curveH = verticalSweep(heterogeneous, 1.0, 3.0, 200);
 
-        // At PVI=0.5 (mid-range), uniform should be higher
-        const idxMid = 200 * 0.5 / 3.0;
-        // Round to nearest valid index
-        const idx = Math.round(idxMid * 200 / 200);
-        // Just check that at some point before PVI=1, uniform is swept more
+        // At PVI=1, uniform is swept more
         const uAt1 = curveU.find(p => p.pvi >= 1.0)?.efficiency ?? 0;
         const hAt1 = curveH.find(p => p.pvi >= 1.0)?.efficiency ?? 0;
         expect(uAt1).toBeGreaterThan(hAt1);
@@ -336,8 +331,7 @@ describe('computeBLRecoveryVsPVI', () => {
     });
 
     it('favourable mobility (M<1) reaches higher RF faster than unfavourable (M>1)', () => {
-        const rockFav: RockProps = { ...defaultRock, k_rw_max: 0.3 };  // M<1 approx
-        // Use same defaultFluid but different endpoint krw to change M
+        // Same rock, different viscosity ratios to change M
         const fluidLowM: FluidProps = { mu_w: 2.0, mu_o: 1.0 };  // M<1
         const fluidHighM: FluidProps = { mu_w: 0.5, mu_o: 5.0 }; // M>1
         const curveLow = computeBLRecoveryVsPVI(defaultRock, fluidLowM, 2.0, 100);

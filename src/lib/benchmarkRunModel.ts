@@ -4,7 +4,6 @@ import { buildCreatePayloadFromState } from './buildCreatePayload';
 import type { CompositionalRunRecord } from './compositional/runRecord';
 import {
     toFiniteNumber,
-    getLayerThicknesses,
     getTotalThickness,
     getAverageLayerThickness,
     getPoreVolume,
@@ -369,7 +368,6 @@ function buildBuckleyLeverettAnalyticalDiagnostics(input: {
         referenceComparison: buildComparisonStatus({
             measuredValue: breakthroughPvi,
             referenceValue: reference.breakthroughPvi,
-            tolerance: spec.comparisonMetric?.tolerance ?? null,
             referenceKind: spec.reference.kind,
             referenceSource: spec.reference.source,
             metric: spec.comparisonMetric,
@@ -537,12 +535,11 @@ function buildPendingNumericalDiagnostics(spec: BenchmarkRunSpec, breakthroughPv
 function buildComparisonStatus(input: {
     measuredValue: number | null;
     referenceValue: number | null;
-    tolerance: number | null;
     referenceKind: BenchmarkReferenceDefinition['kind'];
     referenceSource: string;
     metric: BenchmarkComparisonMetric | null;
 }): BenchmarkReferenceComparison {
-    const { measuredValue, referenceValue, tolerance, referenceKind, referenceSource, metric } = input;
+    const { measuredValue, referenceValue, referenceKind, referenceSource, metric } = input;
 
     if (!metric) {
         return {
@@ -694,7 +691,6 @@ export function buildBenchmarkRunResult(input: {
         const oilRate = Math.max(0, Math.abs(toFiniteNumber(point.total_production_oil, 0)));
         const liquidRate = Math.max(0, Math.abs(toFiniteNumber(point.total_production_liquid, 0)));
         const waterRate = Math.max(0, liquidRate - oilRate);
-        const cumulativeInjection = cumulative.injection[index];
         const cumulativeOil = cumulative.oil[index];
         const cumulativeGas = cumulative.gas[index];
 
@@ -822,7 +818,6 @@ export function resolveBenchmarkReferenceComparisons(results: BenchmarkRunResult
         const updatedReferenceComparison = buildComparisonStatus({
             measuredValue: result.breakthroughPvi,
             referenceValue: numericalReference.breakthroughPvi,
-            tolerance: result.referenceComparison.tolerance,
             referenceKind: 'numerical-refined',
             referenceSource: result.referenceComparison.referenceSource ?? numericalReference.key,
             metric: result.referenceComparison.metricKind

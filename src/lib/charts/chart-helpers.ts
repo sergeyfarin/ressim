@@ -46,7 +46,7 @@ export function applyThemeToChart(chart: Chart | null | undefined, theme: 'dark'
   }
   try {
     chart.update();
-  } catch (e) {
+  } catch {
     // chart.update might throw in tests if chart is a partial mock; ignore safely
   }
 }

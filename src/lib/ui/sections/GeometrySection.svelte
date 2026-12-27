@@ -6,15 +6,9 @@
   let {
     bindings,
     fieldErrors = {},
-    onParamEdit = () => {},
-    showHeader = true,
-    hideQuickPickOptions = false,
   }: {
     bindings: ModePanelParameterBindings;
     fieldErrors?: Record<string, string>;
-    onParamEdit?: () => void;
-    showHeader?: boolean;
-    hideQuickPickOptions?: boolean;
   } = $props();
 
   const totalX = $derived(bindings.nx * bindings.cellDx);

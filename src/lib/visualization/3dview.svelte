@@ -532,7 +532,7 @@
                 camera: null,
                 instancedMesh: null,
             };
-        } catch (e) {
+        } catch {
             // ignore debug exposure failures outside of browser envs
         }
         initThree();
@@ -776,7 +776,7 @@
             try {
                 const _w = window as typeof window & { __ressim?: unknown };
                 _w.__ressim = { renderer, scene, camera, instancedMesh };
-            } catch (e) {
+            } catch {
                 // ignore debug exposure failures outside of browser envs
             }
         }
@@ -1096,7 +1096,7 @@
         try {
             const _w = window as typeof window & { __ressim?: unknown };
             _w.__ressim = { renderer, scene, camera, instancedMesh };
-        } catch (e) {
+        } catch {
             // ignore debug exposure failures
         }
 

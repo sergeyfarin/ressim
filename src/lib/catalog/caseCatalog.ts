@@ -11,7 +11,6 @@ import {
 
 // --- Type Definitions ---
 export type CaseMode = 'dep' | 'wf' | 'sim' | '3p';
-type CatalogModeKey = CaseMode | 'benchmark';
 
 /** Archived Custom Mode compatibility types; no production case definitions live here. */
 export type PresetEntry = {
@@ -62,11 +61,6 @@ export type CatalogSchema = {
     modes: Record<CaseMode, ModeCatalog> & Partial<Record<string, ModeCatalog>>;
     presets: PresetEntry[];
     caseLibrary: CaseLibraryEntry[];
-};
-
-type CatalogSourceSchema = Omit<CatalogSchema, 'modes' | 'presets' | 'caseLibrary'> & {
-    modes: Record<CatalogModeKey, ModeCatalog>;
-    presets?: PresetEntry[];
 };
 
 export const catalog: CatalogSchema = {
