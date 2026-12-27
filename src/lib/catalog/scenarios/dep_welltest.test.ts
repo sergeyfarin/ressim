@@ -25,9 +25,8 @@ type Params = Record<string, unknown>;
 
 /**
  * Mirrors the single-producer, rate-controlled subset of `configureSimulator`
- * in `sim.worker.ts`. Note the BHP-limit widening: a rate-controlled producer
- * gets a 0 bar floor there, and getting this wrong silently clips the rate and
- * destroys the constant-rate assumption the whole analysis rests on.
+ * in `sim.worker.ts`. The producer's floor is its configured BHP, as in the app
+ * (#250); a run that reached it would no longer be a constant-rate test.
  */
 function runDrawdown(params: Params): Array<{ time: number; bhp: number }> {
     const nx = Number(params.nx);
@@ -65,7 +64,7 @@ function runDrawdown(params: Params): Array<{ time: number; bhp: number }> {
     );
     sim.setWellControlModes('pressure', 'rate');
     sim.setTargetWellRates(0, Number(params.targetProducerRate));
-    sim.setWellBhpLimits(0, Number(params.injectorBhp));
+    sim.setWellBhpLimits(Number(params.producerBhp), Number(params.injectorBhp));
     sim.add_well(
         Number(params.producerI), Number(params.producerJ), 0,
         Number(params.producerBhp), Number(params.well_radius), Number(params.well_skin), false,

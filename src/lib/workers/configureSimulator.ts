@@ -244,9 +244,10 @@ export function configureReservoirSimulator(simulator: ReservoirSimulator, paylo
     const producerBhp = Number(payload.producerBhp ?? 100);
     const injectorBhp = Number(payload.injectorBhp ?? 500);
     const prodIsRate = String(payload.producerControlMode ?? 'pressure') === 'rate';
-    // When rate-controlled, allow wide BHP range so rate targets can be achieved.
-    // For BHP-controlled wells, use the specified BHP values as limits.
-    const defaultBhpMin = prodIsRate ? 0 : Math.min(producerBhp, injectorBhp);
+    // `producerBhp` is what a pressure-controlled producer flows at and the floor a rate-controlled
+    // one stops at; `injectorBhp` is likewise the target or the ceiling of the injector. An explicit
+    // `bhpMin` / `bhpMax` overrides the limit.
+    const defaultBhpMin = prodIsRate ? producerBhp : Math.min(producerBhp, injectorBhp);
     const defaultBhpMax = Math.max(producerBhp, injectorBhp);
     const bhpMin = Number(payload.bhpMin ?? defaultBhpMin);
     const bhpMax = Number(payload.bhpMax ?? defaultBhpMax);

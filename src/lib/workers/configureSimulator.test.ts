@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import initWasm, { ReservoirSimulator } from '../ressim/pkg/simulator.js';
 import { buildCreatePayloadForRun, buildScenarioRunSpecs } from '../scenario/runModel';
 import type { SimulatorCreatePayload } from '../simulator-types';
@@ -117,5 +117,31 @@ describe('SPE1 worker wiring', () => {
         expect(bottom - top).toBeLessThan(1.4);
         expect(middle).toBeGreaterThan(top);
         expect(middle).toBeLessThan(bottom);
+    });
+});
+
+/** #250: the floor a rate-controlled producer gets in the app, read from the call the engine receives. */
+describe('default well BHP limits', () => {
+    function bhpLimits(patch: Partial<SimulatorCreatePayload>): number[] {
+        const [spec] = buildScenarioRunSpecs({
+            scenarioKey: 'dep_pss', dimensionKey: 'drainage_shape', variantKeys: ['geom_square'],
+        });
+        const payload = { ...buildCreatePayloadForRun(spec), producerBhp: 60, injectorBhp: 500, ...patch };
+        const simulator = new ReservoirSimulator(payload.nx, payload.ny, payload.nz, Number(payload.porosity));
+        const setLimits = vi.spyOn(simulator, 'setWellBhpLimits');
+        configureReservoirSimulator(simulator, payload);
+        simulator.free();
+        expect(setLimits).toHaveBeenCalledTimes(1);
+        return setLimits.mock.calls[0];
+    }
+
+    it.each([
+        ['stops a rate-controlled producer at its configured BHP', { producerControlMode: 'rate' }, [60, 500]],
+        ['keeps that floor when the unused injector BHP is lower', { producerControlMode: 'rate', injectorBhp: 40 }, [60, 60]],
+        ['lets an explicit bhpMin override it', { producerControlMode: 'rate', bhpMin: 20 }, [20, 500]],
+        ['leaves a pressure-controlled producer alone', { producerControlMode: 'pressure' }, [60, 500]],
+    ] as Array<[string, Partial<SimulatorCreatePayload>, number[]]>)('%s', async (_name, patch, expected) => {
+        await ensureWasmReady();
+        expect(bhpLimits(patch)).toEqual(expected);
     });
 });
