@@ -710,16 +710,25 @@ well, so that part of the change saves nothing on them.
 | SPE5 to 730.5 d, WASM in Node | 12.9 s (11.5–14.2) | 9.8 s (9.4–10.5) | 1.3× |
 | SPE3 to 365.25 d (12 steps), native | 44.0 s (43.9–44.2) | 35.4 s (35.2–35.6) | 1.2× |
 
-Both segments gain more than their full runs do, because the change saves one evaluation per attempt
-and the early steps take the fewest iterations per attempt. In SPE3's first year 12 of 68 passes
-(one flash of every cell) were repeats, 17.6 %, against 221 of 1,917, 11.5 %, over the 15 years.
+Both segments gain more than their full runs did at these revisions. The change saves one evaluation
+per attempt, and the early steps took fewer iterations per attempt than the rest: 26 % of SPE5's
+passes (one flash of every cell) were repeats to 730.5 d against 20 % over the run, and 17.6 % of
+SPE3's in its first year against 11.5 % over 15 years.
 
-**Full SPE3 run, with #273 merged: 1.17×.** #273 removed the 21 failed attempts and cut the Newton
-work, so the full run now repeats 180 passes in 1,054 iterations. `525c2f0` (master without #284)
-against `5c88bc0` (with it), three pairs run side by side on separate cores of an Intel Xeon at
-2.30 GHz: 139–143 s before and 118–122 s after, 1.16–1.20× per pair. The recorded values are
-identical. Taking the fastest of five runs for each report gives 1.17× for the 15 years and 1.26×
-for the first. The full SPE5 run was not timed.
+**With #273 merged.** #273 removed SPE3's 21 failed attempts and cut its Newton work. The replays on
+`525c2f0` (master without #284) and `5c88bc0` (with it) have identical recorded values:
+
+| Replay | Cell flashes before | After |
+| --- | ---: | ---: |
+| SPE3 Case 1 to 15 years (180 attempts, none failed) | 342,468 | 284,148 (−17.0 %) |
+| SPE5 Case 1 to its shut-in (1,239 attempts) | 915,663 | 733,530 (−19.9 %) |
+
+The full SPE3 run is **1.17×** faster: 139–143 s before and 118–122 s after, over three pairs run
+side by side on separate cores of an Intel Xeon at 2.30 GHz, 1.16–1.20× per pair. Taking the fastest
+of five runs for each report also gives 1.17×, and 1.26× for the first year alone. The share of
+repeats is now nearly the same in both, 17.0 % and 17.6 %, so it does not explain that difference;
+the cause is not established. The full SPE5 run was timed only on busy machines: 1.23–1.24× in two
+pairs and 1.16× in a third.
 
 The 144 WASM snapshots are byte-identical to the parent's. The machine is slower than #263's, so
 compare ratios with that record, not times.
