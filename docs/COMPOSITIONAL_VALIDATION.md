@@ -753,7 +753,10 @@ every BHP, and at 112 and 109 bar that drift stops the late production totals fr
 rows are *inconclusive* on refinement.
 
 **Revision and environment.** Runs recorded on master `ec3004f`'s engine and again after merging
-`47b6b8a` (#263's assembly change): the 40 native and 20 worker records are identical but for wall time. Node v22.24.0 driving the shipped wasm bundle through
+`47b6b8a` (#263's assembly change): the 40 native and 20 worker records are identical but for wall time.
+Rerun on 2026-12-27 at `f82c1b9f`, after #273 and #284 changed code these runs execute: the 40 native
+records are bit-identical to those of `a1d0e4f`, the 20 worker runs equal native bit for bit, and every
+verdict and number below stands. Node v22.24.0 driving the shipped wasm bundle through
 `src/lib/workers/sim.worker.ts`; rustc 1.97.0; `flowexp_comp` and PTFlash from the pinned OPM
 2026.04 build; JutulDarcy 0.3.7 on Julia 1.12.7. Commands: [`tools/compositional_phase_appearance`](../tools/compositional_phase_appearance/README.md).
 
