@@ -742,8 +742,10 @@ fn source_ad<const N: usize, const M: usize>(
                 component_flux[N] = q * w.properties.molar_density(p_conn);
             }
         }
-    } else if dp.value() > 0.0 {
-        // --- Producer: the cell's own fluid.
+    } else if dp.value() > 0.0 || (dp.value() == 0.0 && well.injection.is_none()) {
+        // --- Producer: the cell's own fluid. The rate has a corner at zero drawdown, where it is
+        // zero from either side; its derivatives there are the flowing side's, so a Newton step
+        // that stops on the corner sees the well (#291, *A producer's shut-off* in `newton`).
         let mut total_rate = Ad::<M>::constant(0.0);
         for liquid in [true, false] {
             let Some(phase) = cell_phase::<N, M>(spec, relperm, cell, liquid, sw)
@@ -763,12 +765,12 @@ fn source_ad<const N: usize, const M: usize>(
             let q =
                 w.relperm.kr_water(sw) / props.viscosity_cp(p_cell) * dp * completion.well_index;
             total_rate = total_rate + q;
-            component_flux[N] = -(q * props.molar_density(p_cell));
+            component_flux[N] = component_flux[N] - q * props.molar_density(p_cell);
         }
-        reservoir_rate = -total_rate.value();
+        reservoir_rate = 0.0 - total_rate.value();
     } else {
-        // dp == 0, or a producer with dp < 0 and no injection composition. A single-completion
-        // producer flowing backwards is not production, and there is no specified wellbore
+        // A producer with dp < 0 and no injection composition, or an injector at dp == 0. A
+        // single-completion producer flowing backwards is not production, and there is no specified wellbore
         // composition to inject, so the rate is zero rather than something invented.
         reservoir_rate = 0.0;
     }

@@ -2339,3 +2339,181 @@ fn comp_newton_a_non_finite_row_never_reads_as_converged() {
     broken.well_eliminations[0].residual = f64::NAN;
     assert_eq!(broken.scaled_residual_norm(&case.layout), f64::INFINITY);
 }
+
+/// A column with a producer in its last cell at a fixed BHP, starting at `p0` everywhere, with
+/// `cell_volumes` of its own fluid injected into the first cell (removed from it when negative)
+/// over the step.
+fn solve_bhp_producer(
+    spec: &FluidSpecification,
+    cells: usize,
+    p0: f64,
+    z: &[f64],
+    (bhp_bar, well_index): (f64, f64),
+    cell_volumes: f64,
+    dt_days: f64,
+) -> (
+    Result<CompositionalState, NewtonError>,
+    super::newton::NewtonReport,
+) {
+    use super::wells::{CompositionalWell, WellControl};
+    let case = column(spec.clone(), cells, p0, z);
+    let previous = case.previous();
+    let mut sources = case.zero_sources();
+    for (source, moles) in sources[0].iter_mut().zip(&previous[0]) {
+        *source = cell_volumes * moles / dt_days;
+    }
+    let wells = [CompositionalWell::single(
+        "PROD",
+        cells - 1,
+        well_index,
+        WellControl::Bhp {
+            target_bar: bhp_bar,
+        },
+    )];
+    let problem = NewtonProblem {
+        spec: &case.spec,
+        layout: &case.layout,
+        rock: case.rock(),
+        relperm: &relperm(),
+        faces: &case.faces,
+        wells: &wells,
+        previous_moles: &previous,
+        sources: &sources,
+        dt_days,
+        accepted_well_bhp: None,
+    };
+    solve_newton(&problem, &case.state, NewtonOptions::default())
+}
+
+/// The SPE3 gas with a trace of its heaviest component, without its last fraction.
+fn spe3_lean_gas() -> Vec<f64> {
+    let lean = &pinned::SPE3_COMPOSITION[..8];
+    let sum: f64 = lean.iter().sum();
+    lean.iter().map(|z| z / sum * (1.0 - 1e-9)).collect()
+}
+
+/// #291: a producer that draws its cell down to its BHP within one step. Newton stepped to just
+/// below the BHP, where the well is shut off and has no derivative, was sent back up by the
+/// withdrawn gas, and alternated until its budget ran out. With a source it did so at every step
+/// size, so no timestep cut could rescue it.
+#[test]
+fn comp_newton_a_producer_that_draws_its_cell_to_its_bhp_converges() {
+    let spec = pinned::spe3().unwrap();
+    let z = spe3_lean_gas();
+    for (cells, bhp, well_index, cell_volumes, dt) in [
+        (1, 150.0, 1.0e4, 0.0, 30.0),
+        (3, 199.0, 1.0e5, 0.1, 30.0),
+        (3, 199.0, 1.0e5, 1.0e-4, 0.03),
+    ] {
+        let label = format!("{cells} cells, {dt} d");
+        let (outcome, report) =
+            solve_bhp_producer(&spec, cells, 200.0, &z, (bhp, well_index), cell_volumes, dt);
+        let state =
+            outcome.unwrap_or_else(|e| panic!("{label}: {e}; {:?}", report.residual_history));
+        assert!(
+            report.iterations <= 12,
+            "{label}: {:?}",
+            report.residual_history
+        );
+        let drawdown = state.cell(cells - 1).pressure_bar - bhp;
+        assert!(
+            drawdown > 0.0 && drawdown < 1.0,
+            "{label}: drawdown {drawdown}"
+        );
+        let produced: f64 = report.accepted_well_rates[0].iter().sum();
+        assert!(produced < 0.0, "{label}: produced {produced}");
+    }
+}
+
+/// #291: the issue's two tables, well index against step length and fluid against pressure. 22 of
+/// their 48 entries used to run out of iterations.
+#[test]
+fn comp_newton_a_drawdown_to_the_bhp_converges_over_step_length_and_fluid() {
+    let spe3 = pinned::spe3().unwrap();
+    let lean = spe3_lean_gas();
+    for well_index in [1.0, 10.0, 100.0, 1.0e4] {
+        for dt in [30.0, 3.0, 0.3, 0.03, 0.003, 0.0003] {
+            let (outcome, report) =
+                solve_bhp_producer(&spe3, 1, 200.0, &lean, (150.0, well_index), 0.0, dt);
+            outcome.unwrap_or_else(|e| {
+                panic!(
+                    "well index {well_index}, {dt} d: {e}; {:?}",
+                    report.residual_history
+                )
+            });
+        }
+    }
+    let trace = |z: &[f64]| z.iter().map(|z| z * (1.0 - 1e-9)).collect::<Vec<_>>();
+    for (name, spec, z) in [
+        ("ternary", pinned::ternary().unwrap(), trace(&[0.3, 0.7])),
+        (
+            "SPE5 light gas",
+            pinned::spe5().unwrap(),
+            trace(&[0.77, 0.20, 0.03, 0.0, 0.0]),
+        ),
+        ("SPE3 lean gas", spe3.clone(), lean.clone()),
+        (
+            "SPE3 gas",
+            spe3.clone(),
+            pinned::SPE3_COMPOSITION[..8].to_vec(),
+        ),
+    ] {
+        for p0 in [100.0, 150.0, 200.0, 250.0, 300.0, 350.0] {
+            let (outcome, report) =
+                solve_bhp_producer(&spec, 1, p0, &z, (p0 - 50.0, 1.0e4), 0.0, 30.0);
+            outcome.unwrap_or_else(|e| {
+                panic!("{name} at {p0} bar: {e}; {:?}", report.residual_history)
+            });
+        }
+    }
+}
+
+/// #291: the first time a step takes a cell back above its producer's BHP it is left alone. These
+/// oil cells near their bubble point need that jump: stopped at the BHP on the first crossing, they
+/// flip between liquid and two-phase until the budget runs out.
+#[test]
+fn comp_newton_the_first_crossing_back_above_the_bhp_is_not_stopped() {
+    let spec = pinned::spe5().unwrap();
+    let z = [0.4, 0.05, 0.1, 0.15, 0.2];
+    for (well_index, dt) in [(1.0, 3.0), (1.0e4, 0.3)] {
+        let (outcome, report) =
+            solve_bhp_producer(&spec, 1, 120.0, &z, (40.0, well_index), 0.0, dt);
+        outcome.unwrap_or_else(|e| {
+            panic!(
+                "well index {well_index}, {dt} d: {e}; {:?}",
+                report.residual_history
+            )
+        });
+        assert!(
+            report.step_scale_history.iter().all(|tau| *tau == 1.0),
+            "well index {well_index}, {dt} d: {:?}",
+            report.step_scale_history
+        );
+    }
+}
+
+/// #291: stopping at the BHP does not hold a cell there. One whose sink takes it below the BHP ends
+/// below it with the well shut off, whether it starts above the BHP, on it or below it.
+#[test]
+fn comp_newton_a_cell_that_belongs_below_the_bhp_still_shuts_its_producer_off() {
+    let spec = pinned::spe3().unwrap();
+    let z = spe3_lean_gas();
+    for bhp in [150.0, 200.0, 210.0] {
+        for well_index in [1.0, 1.0e4] {
+            let (outcome, report) =
+                solve_bhp_producer(&spec, 1, 200.0, &z, (bhp, well_index), -0.5, 30.0);
+            let state = outcome.unwrap_or_else(|e| {
+                panic!(
+                    "BHP {bhp}, well index {well_index}: {e}; {:?}",
+                    report.residual_history
+                )
+            });
+            assert!(state.cell(0).pressure_bar < bhp);
+            assert!(
+                report.accepted_well_rates[0].iter().all(|q| *q == 0.0),
+                "BHP {bhp}, well index {well_index}: {:?}",
+                report.accepted_well_rates
+            );
+        }
+    }
+}
