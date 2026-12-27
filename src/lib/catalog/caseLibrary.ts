@@ -17,8 +17,8 @@ import {
     type BenchmarkRunPolicy,
     type BenchmarkSensitivityAxisKey,
 } from './benchmarkCases';
-// Type-only: a runtime import from './caseCatalog' would close an import cycle
-// (caseCatalog imports caseLibrary) and put caseLibraryEntries in the TDZ.
+// Do not import from './caseCatalog' at runtime: it imports this file, and the cycle
+// would put caseLibraryEntries in the TDZ.
 
 type PresetCategory = string;
 type PresetLayoutConfig = Record<string, unknown>;
@@ -235,7 +235,7 @@ function compareCaseLibraryEntries(left: CaseLibraryEntry, right: CaseLibraryEnt
 
 // Preset ('curated-starter') entries are archived: caseCatalog.presetCases is a
 // permanently empty stub, so only benchmark families are materialized here.
-// buildPresetLibraryEntry stays available for when presets are reinstated.
+// If presets return, keep their data in a leaf module, not in caseCatalog (see the top).
 export const caseLibraryEntries: CaseLibraryEntry[] = benchmarkFamilies
     .map(buildBenchmarkLibraryEntry)
     .sort(compareCaseLibraryEntries);
