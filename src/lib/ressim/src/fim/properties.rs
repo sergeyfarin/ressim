@@ -210,16 +210,34 @@ pub(crate) fn cell_accumulation_generic<S: Scalar>(
     prev_regime: HydrocarbonState,
 ) -> [S; 3] {
     let props = cell_props_generic(sim, regime, p, sw, hydrocarbon_var, drsdt0_base_rs);
-    let pv = pore_volume_generic(sim, cell_idx, p);
-    let current = component_inventory_generic(sim, pv, p, sw, &props);
+    let previous = previous_inventory(
+        sim,
+        cell_idx,
+        prev_p,
+        prev_sw,
+        prev_hydrocarbon_var,
+        prev_regime,
+        drsdt0_base_rs,
+    );
+    cell_accumulation_from_props(sim, cell_idx, p, sw, &props, previous)
+}
 
-    // Previous inventory: same code, f64 instantiation, evaluated at the
-    // previous pressure against the same fixed rock reference, so the two pore
-    // volumes differ by exactly this step's compaction. `derive_cell` derives the
-    // DRSDT0 cap from `sim.rs[idx]` -- a simulator-level constant, not either
-    // state's own hydrocarbon_var -- so the SAME `drsdt0_base_rs` the caller
-    // passed in for the current point applies unchanged to the previous point.
-    let prev_props = cell_props_generic::<f64>(
+/// Component inventory of one cell at the previous committed state.
+///
+/// Same code as the current inventory, evaluated at the previous pressure against the same fixed
+/// rock reference, so the two pore volumes differ by exactly this step's compaction.
+/// `derive_cell` derives the DRSDT0 cap from `sim.rs[idx]` -- a simulator-level constant, not
+/// either state's own hydrocarbon_var -- so the SAME `drsdt0_base_rs` applies to both states.
+pub(crate) fn previous_inventory(
+    sim: &ReservoirSimulator,
+    cell_idx: usize,
+    prev_p: f64,
+    prev_sw: f64,
+    prev_hydrocarbon_var: f64,
+    prev_regime: HydrocarbonState,
+    drsdt0_base_rs: Option<f64>,
+) -> [f64; 3] {
+    let props = cell_props_generic::<f64>(
         sim,
         prev_regime,
         prev_p,
@@ -227,9 +245,21 @@ pub(crate) fn cell_accumulation_generic<S: Scalar>(
         prev_hydrocarbon_var,
         drsdt0_base_rs,
     );
-    let prev_pv = pore_volume_generic::<f64>(sim, cell_idx, prev_p);
-    let previous = component_inventory_generic::<f64>(sim, prev_pv, prev_p, prev_sw, &prev_props);
+    let pore_volume = pore_volume_generic::<f64>(sim, cell_idx, prev_p);
+    component_inventory_generic::<f64>(sim, pore_volume, prev_p, prev_sw, &props)
+}
 
+/// [`cell_accumulation_generic`] for a cell whose properties and previous inventory are known.
+pub(crate) fn cell_accumulation_from_props<S: Scalar>(
+    sim: &ReservoirSimulator,
+    cell_idx: usize,
+    p: S,
+    sw: S,
+    props: &CellProps<S>,
+    previous: [f64; 3],
+) -> [S; 3] {
+    let pore_volume = pore_volume_generic(sim, cell_idx, p);
+    let current = component_inventory_generic(sim, pore_volume, p, sw, props);
     [
         current[0] - previous[0],
         current[1] - previous[1],
