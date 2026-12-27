@@ -169,8 +169,9 @@ impl ReservoirSimulator {
     ///
     /// For each cell, sums outgoing flux T·λ_t·max(Δp,0) across all faces and
     /// divides by pore volume. The estimate divides `2 * max_sat_change_per_step`
-    /// by the maximum such ratio. It omits wells, gravity and capillary forces.
-    /// The retry loop checks the limits after solving pressure and transport.
+    /// by the maximum such ratio. The factor of two avoids unnecessary cutbacks from a
+    /// one-sided face-flux estimate that omits wells, gravity and capillary forces. The
+    /// retry loop checks the solved pressure and transport against the limits.
     /// Returns `f64::INFINITY` when the estimated face fluxes are zero.
     fn cfl_dt_estimate(&self) -> f64 {
         const DARCY_METRIC_FACTOR: f64 = 8.526_988_8e-3;

@@ -375,6 +375,8 @@ impl ReservoirSimulator {
                 let transport_gas_change = deltas.free_gas_sc[idx].abs()
                     * self.get_b_g(self.pressure[idx]).max(1e-9)
                     / vp_m3;
+                // Preserve the explicit-transport limit when pressure and phase changes
+                // offset part of transport's effect on the stored saturations.
                 flash_change
                     .max(transport_water_change)
                     .max(transport_gas_change)
