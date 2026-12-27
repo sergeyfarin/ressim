@@ -57,6 +57,7 @@ pub(super) fn run(
     let (_, report) = solve_newton_observed(
         problem,
         start,
+        None,
         options,
         Some(&mut |it| iterates.push((it.state.clone(), it.assembled.well_bhp.clone()))),
     );
@@ -114,6 +115,7 @@ fn assemble(
         problem.sources,
         problem.dt_days,
         bhp,
+        None,
     )
     .expect("assemble")
 }

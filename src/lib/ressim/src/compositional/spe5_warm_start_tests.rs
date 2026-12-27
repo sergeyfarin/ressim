@@ -29,7 +29,7 @@ fn seed(name: &str) -> CompositionalCase {
 fn attempt(case: &CompositionalCase, dt: f64, start: WellBhpStart) -> Value {
     case.with_diagnostic_problem(dt, |problem, state, mut options| {
         options.well_bhp_start = start;
-        let (outcome, report) = solve_newton_observed(problem, state, options, None);
+        let (outcome, report) = solve_newton_observed(problem, state, None, options, None);
         json!({
             "dt_days": dt,
             "converged": outcome.is_ok(),
