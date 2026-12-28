@@ -147,9 +147,10 @@
 //! the flowing side's derivatives ([`super::wells`]), so the next iteration sees the well. If the
 //! cell belongs below, that iteration takes it there and the well stays shut off.
 //!
-//! A well with several completions is stopped where the last one it is shut off from reopens
-//! ([`shut_off_stop`]). Nothing here keeps such a well out of crossflow when a step takes only some
-//! of its cells across their edges, in either direction: that is still rejected.
+//! A well with several completions has reopened where the last one it is shut off from does, and a
+//! stop that would leave any well flowing from one completion and shut off from another is passed
+//! over ([`shut_off_stop`]). Nothing here keeps a well out of crossflow when the whole step takes
+//! only some of its cells across their edges, in either direction: that is still rejected.
 //!
 //! The first crossing is left alone because some solves need the jump. Oil cells near their bubble
 //! point that are stopped on the first one flip between liquid and two-phase instead of converging.
@@ -1371,10 +1372,11 @@ pub(crate) fn solve_newton_observed(
                     site: None,
                 };
                 let domain_bound = cell_bound.min(well_bound);
+                let shut_offs: Vec<ShutOff> = producer_shut_offs(problem.wells, system).collect();
                 let shut_off = shut_off_stop(
                     problem.layout,
-                    producer_shut_offs(problem.wells, system)
-                        .filter(|shut_off| reopened[shut_off.well]),
+                    &shut_offs,
+                    &reopened,
                     &current,
                     &rhs,
                     domain_bound.tau,
@@ -1662,39 +1664,62 @@ struct ShutOffStop {
     edges: Vec<(usize, f64)>,
 }
 
-/// The shortest step along `direction` at which one of `shut_offs` has just reopened, or `None`
-/// when a step of `tau` reopens none of them.
+/// Where to stop a step along `direction`, at most `tau` long, that would reopen a well in
+/// `reopened` again; `None` when it reopens none of them, or when there is nowhere to stop.
 ///
-/// A well reopens when the step takes every cell it is shut off from up to that cell's edge, and
-/// the step stops at the last of them. Stopping at the first would leave the well flowing from one
-/// completion and shut off from another, which the well model rejects as crossflow. A step that
-/// reaches only some of them does that at any length, so it is not shortened.
+/// A well reopens when the step takes every cell it is shut off from up to that cell's edge, and it
+/// has reopened at the last of them. The step stops where the first such well has. Any stop leaves
+/// the other wells part way through the same step, though, and one that then flows from one
+/// completion while shut off from another is rejected as crossflow. So a stop that does that to
+/// any well is passed over for the next place at which a well has reopened.
 fn shut_off_stop(
     layout: &CompositionalLayout,
-    shut_offs: impl Iterator<Item = ShutOff>,
+    shut_offs: &[ShutOff],
+    reopened: &[bool],
     state: &CompositionalState,
     direction: &[f64],
     tau: f64,
 ) -> Option<ShutOffStop> {
-    let mut stop: Option<ShutOffStop> = None;
-    for ShutOff { mut edges, .. } in shut_offs {
-        edges.retain(|&(cell, edge)| state.cell(cell).pressure_bar < edge);
-        let reopened_at = edges.iter().try_fold(0.0_f64, |last, &(cell, edge)| {
-            let pressure = state.cell(cell).pressure_bar;
-            let step = entry(layout, cell, direction, CellPrimary::Pressure);
-            (pressure + tau * step > edge).then(|| last.max((edge - pressure) / step))
-        });
-        if let Some(reopened_at) = reopened_at
-            && !edges.is_empty()
-            && stop.as_ref().is_none_or(|stop| reopened_at < stop.tau)
-        {
-            stop = Some(ShutOffStop {
-                tau: reopened_at,
-                edges,
-            });
-        }
-    }
-    stop
+    let start = |cell: usize| state.cell(cell).pressure_bar;
+    let step = |cell: usize| entry(layout, cell, direction, CellPrimary::Pressure);
+    let mut stops: Vec<(usize, ShutOffStop)> = shut_offs
+        .iter()
+        .filter_map(|shut_off| {
+            let mut edges = shut_off.edges.clone();
+            edges.retain(|&(cell, edge)| start(cell) < edge);
+            let last = edges.iter().try_fold(0.0_f64, |last, &(cell, edge)| {
+                (start(cell) + tau * step(cell) > edge)
+                    .then(|| last.max((edge - start(cell)) / step(cell)))
+            })?;
+            (!edges.is_empty()).then_some((shut_off.well, ShutOffStop { tau: last, edges }))
+        })
+        .collect();
+    let first = stops
+        .iter()
+        .filter(|(well, _)| reopened[*well])
+        .map(|(_, stop)| stop.tau)
+        .reduce(f64::min)?;
+    stops.sort_by(|(_, a), (_, b)| a.tau.total_cmp(&b.tau));
+    stops
+        .into_iter()
+        .filter(|(_, stop)| stop.tau >= first)
+        .find(|(well, stop)| {
+            !shut_offs.iter().any(|shut_off| {
+                let drawdowns = || {
+                    shut_off.edges.iter().map(|&(cell, edge)| {
+                        let drawdown = start(cell) + stop.tau * step(cell) - edge;
+                        // The stop puts this well's own shut-off cells on their edges or above.
+                        if shut_off.well == *well && start(cell) < edge {
+                            drawdown.max(0.0)
+                        } else {
+                            drawdown
+                        }
+                    })
+                };
+                drawdowns().any(|d| d > 0.0) && drawdowns().any(|d| d < 0.0)
+            })
+        })
+        .map(|(_, stop)| stop)
 }
 
 /// The eliminated wells already on their limit whose BHP update points past it: the ones whose

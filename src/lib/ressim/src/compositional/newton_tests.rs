@@ -2623,6 +2623,24 @@ fn comp_newton_a_producer_with_several_completions_reopens_without_crossflow() {
     }
 }
 
+/// #291: stopping the step for one producer must not cut it where another has only partly reopened,
+/// which is crossflow in that other well. Two producers of two completions each.
+#[test]
+fn comp_newton_stopping_for_one_producer_does_not_leave_another_in_crossflow() {
+    let spec = pinned::ternary().unwrap();
+    for (p0, far, near) in [
+        (210.1, (200.4, 178.0), (185.2, 192.0)),
+        (294.1, (223.1, 118.0), (272.5, 85.0)),
+        (198.1, (176.0, 181.0), (169.4, 59.0)),
+    ] {
+        let wells = [(3, 2, far), (1, 0, near)].map(|(a, b, (bhp, well_index))| {
+            bhp_producer(bhp, &[(a, well_index, 0.0), (b, well_index, 0.0)])
+        });
+        let (outcome, report) = solve_produced_column(&spec, 4, p0, &[0.3, 0.3], &wells, 0.0, 3.0);
+        outcome.unwrap_or_else(|e| panic!("{p0} bar: {e}; {:?}", report.residual_history));
+    }
+}
+
 /// Counts for [`comp_newton_producer_shut_off_survey`]: single solves by outcome, and what the
 /// timestep ladder makes of the same steps.
 #[derive(Default)]
