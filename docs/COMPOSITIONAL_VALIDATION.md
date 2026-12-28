@@ -748,8 +748,8 @@ saturation pressure, natively and through the production worker?
 
 **Answer.** Yes. On all 40 runs the pressure, the time and the trajectory agree with an independent
 reference. `flowexp_comp` referees the 31 runs it completes at a Newton tolerance of 1e-10. It aborts
-on the other 9 just above the saturation pressure, and JutulDarcy referees those. The component balance misses the proposed band at
-every BHP, and at 112 and 109 bar that drift stops the late production totals from refining, so those
+on the other 9 just above the saturation pressure, and JutulDarcy referees those. The component
+balance misses its band at every BHP, and at 112 and 109 bar that drift stops the late production totals from refining, so those
 rows are *inconclusive* on refinement.
 
 **Revision and environment.** Runs recorded on master `ec3004f`'s engine and again after merging
@@ -789,8 +789,9 @@ the 0.05 bar band, so each fluid is judged against its own.
 
 #### Verdicts
 
-Bands are #218's **proposed** ones; the owner has not approved them. The five questions are judged
-separately because they have different oracles.
+The owner approved these bands as written on 2026-12-28, after seeing the results. That includes
+closure at 1e-8, so those rows stay *contradicted* until #254 is resolved. The five questions are
+judged separately because they have different oracles.
 
 | Question | Band |
 |---|---|
