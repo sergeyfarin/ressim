@@ -37,6 +37,9 @@ pub(crate) struct FimAssembly {
     pub(crate) jacobian: CsMat<f64>,
     pub(crate) equation_scaling: EquationScaling,
     pub(crate) variable_scaling: VariableScaling,
+    /// Each cell's unscaled `d(accumulation)/d(primaries)` block, from which the CPR pressure
+    /// weights are derived. Empty for a residual-only call and from the legacy assembler.
+    pub(crate) accumulation_blocks: Vec<[[f64; 3]; 3]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -204,6 +207,7 @@ pub(crate) fn assemble_fim_system(
             jacobian: TriMatI::<f64, usize>::new((n_unknowns, n_unknowns)).to_csr(),
             equation_scaling,
             variable_scaling,
+            accumulation_blocks: Vec::new(),
         };
     }
 
@@ -272,6 +276,7 @@ pub(crate) fn assemble_fim_system(
         jacobian,
         equation_scaling,
         variable_scaling,
+        accumulation_blocks: Vec::new(),
     }
 }
 

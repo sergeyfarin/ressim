@@ -161,6 +161,8 @@ run_fim() {
     run_test fim::tests::trace_cost::
     # #267: the step timers cover the phases they name, without overlap.
     run_test fim::tests::step_timers::
+    # #265: a step evaluates cell properties in the assembler only.
+    run_test fim::tests::cell_evaluations::
     run_test dep_pss_fim_closed_system_depletion_invariants_hold
     run_test dep_pss_fim_single_cell_local_newton_leaves_small_absolute_oil_residual
     run_test dep_pss_fim_single_cell_depletion_is_timestep_stable

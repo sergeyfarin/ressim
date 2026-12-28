@@ -1929,14 +1929,11 @@ pub(crate) fn run_fim_timestep(
             == FimLinearSolverKind::FgmresCpr
             && assembly.jacobian.rows() > active_direct_solve_row_threshold())
         .then(|| {
-            crate::fim::assembly_ad::accumulation_jacobian_blocks_for_state(
-                sim,
-                previous_state,
-                &state,
-            )
-            .iter()
-            .map(|block| true_impes_weight(block).ok())
-            .collect()
+            assembly
+                .accumulation_blocks
+                .iter()
+                .map(|block| true_impes_weight(block).ok())
+                .collect()
         });
         // The weights exist only for the CPR preconditioner, so they are part of the linear solve.
         let cpr_weights_ms = if cpr_pressure_weights.is_some() {

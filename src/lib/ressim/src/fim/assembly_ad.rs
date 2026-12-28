@@ -61,10 +61,10 @@ fn cell_drsdt0_base_rs(sim: &ReservoirSimulator, cell_idx: usize) -> Option<f64>
     }
 }
 
-/// The exact unscaled local accumulation blocks used by the live AD assembler. Flow's true-IMPES
-/// CPR weights are derived from storage derivatives, not from the assembled diagonal block (which
-/// also contains flux and well terms); the live CPR uses them on every target since #72, and the
-/// Y2d6 capture reads them too.
+/// [`FimAssembly::accumulation_blocks`] for a state that has no assembly at hand: the Y2d6 capture
+/// and Flow lifecycle. Flow's true-IMPES CPR weights are derived from storage derivatives, not from
+/// the assembled diagonal block (which also contains flux and well terms); the live CPR uses them
+/// on every target since #72, and reads them from its assembly.
 pub(crate) fn accumulation_jacobian_blocks_for_state(
     sim: &ReservoirSimulator,
     previous_state: &FimState,
@@ -75,6 +75,8 @@ pub(crate) fn accumulation_jacobian_blocks_for_state(
         .iter()
         .enumerate()
         .map(|(cell_idx, cell)| {
+            #[cfg(test)]
+            cell_evaluation_count::note(cell_evaluation_count::Site::Elsewhere);
             let prev_cell = previous_state.cell(cell_idx);
             accumulation_jacobian_block(
                 sim,
@@ -603,7 +605,7 @@ fn evaluate_cells<S: Scalar>(
         .enumerate()
         .map(|(cell_idx, (cell, &previous))| {
             #[cfg(test)]
-            cell_evaluation_count::note();
+            cell_evaluation_count::note(cell_evaluation_count::Site::Assembler);
             let [p, sw, hydrocarbon_var] = seed(cell);
             let drsdt0 = cell_drsdt0_base_rs(sim, cell_idx);
             let props = cell_props_generic(sim, cell.regime, p, sw, hydrocarbon_var, drsdt0);
@@ -876,22 +878,32 @@ pub(crate) fn audit_face_breakdown(
     out
 }
 
-/// Test-only count of [`evaluate_cells`] evaluations on this thread (#265).
+/// Test-only count of whole-grid cell evaluations on this thread (#265).
 #[cfg(test)]
 pub(crate) mod cell_evaluation_count {
     use std::cell::Cell;
 
+    #[derive(Clone, Copy)]
+    pub(crate) enum Site {
+        Assembler,
+        Elsewhere,
+    }
+
     thread_local! {
-        static COUNT: Cell<usize> = const { Cell::new(0) };
+        static COUNTS: Cell<[usize; 2]> = const { Cell::new([0; 2]) };
     }
 
-    pub(crate) fn note() {
-        COUNT.with(|count| count.set(count.get() + 1));
+    pub(crate) fn note(site: Site) {
+        COUNTS.with(|counts| {
+            let mut next = counts.get();
+            next[site as usize] += 1;
+            counts.set(next);
+        });
     }
 
-    /// Returns the count since the last call and clears it.
-    pub(crate) fn take() -> usize {
-        COUNT.with(|count| count.replace(0))
+    /// Returns the `[assembler, elsewhere]` counts since the last call and clears them.
+    pub(crate) fn take() -> [usize; 2] {
+        COUNTS.with(|counts| counts.replace([0; 2]))
     }
 }
 
@@ -977,6 +989,7 @@ pub(crate) fn assemble_fim_system_ad(
             jacobian: TriMatI::<f64, usize>::new((n_unknowns, n_unknowns)).to_csr(),
             equation_scaling,
             variable_scaling,
+            accumulation_blocks: Vec::new(),
         };
     }
 
@@ -989,8 +1002,11 @@ pub(crate) fn assemble_fim_system_ad(
             Ad::<3>::variable(cell.hydrocarbon_var, 2),
         ]
     });
-    for (cell_idx, cell) in cells.iter().enumerate() {
-        let block = cell.accumulation.map(|equation| *equation.deriv());
+    let accumulation_blocks: Vec<[[f64; 3]; 3]> = cells
+        .iter()
+        .map(|cell| cell.accumulation.map(|equation| *equation.deriv()))
+        .collect();
+    for (cell_idx, &block) in accumulation_blocks.iter().enumerate() {
         scatter_block(&mut tri, cell_idx, cell_idx, block);
     }
     for_each_face(sim, |id_i, id_j, geom_t| {
@@ -1022,6 +1038,7 @@ pub(crate) fn assemble_fim_system_ad(
         jacobian: tri.to_csr(),
         equation_scaling,
         variable_scaling,
+        accumulation_blocks,
     }
 }
 
@@ -1118,11 +1135,32 @@ mod tests {
 
         options.assemble_residual_only = true;
         assemble_fim_system_ad(&sim, &previous_state, &previous_state, &options);
-        assert_eq!(cell_evaluation_count::take(), n_cells, "residual only: f64");
+        assert_eq!(
+            cell_evaluation_count::take(),
+            [n_cells, 0],
+            "residual only: f64"
+        );
 
         options.assemble_residual_only = false;
         assemble_fim_system_ad(&sim, &previous_state, &previous_state, &options);
-        assert_eq!(cell_evaluation_count::take(), 2 * n_cells, "f64 and Ad<3>");
+        assert_eq!(
+            cell_evaluation_count::take(),
+            [2 * n_cells, 0],
+            "f64 and Ad<3>"
+        );
+    }
+
+    /// #265: the CPR pressure weights come from the assembly's own accumulation blocks, which are
+    /// the ones a separate evaluation of the state gives.
+    #[test]
+    fn accumulation_blocks_equal_a_separate_evaluation() {
+        let (sim, previous_state, state) = reservoir_only_fixture();
+        let assembly = assemble_fim_system_ad(&sim, &previous_state, &state, &no_wells_options());
+        assert_eq!(assembly.accumulation_blocks.len(), state.cells.len());
+        assert_eq!(
+            assembly.accumulation_blocks,
+            accumulation_jacobian_blocks_for_state(&sim, &previous_state, &state)
+        );
     }
 
     /// Bit-identical residual gate: the AD assembler's residual (accumulation
