@@ -209,14 +209,16 @@ different things.
   attempts (`comp_well_a_two_completion_small_target_starts_on_the_flowing_side`).
 
 The clip judges "flowing" by the potential the source term evaluates, `p_cell − (bhp + head)`, not
-by `p_cell − head`: one ulp short of the edge the two can round differently, and a clipped BHP
-that the source sees at zero potential has a zero `d(rate)/d(bhp)` again. The potential decides on
-its own: a BHP that flows at the source is kept even when it is not below the rounded
-`p_cell − head`. When the 99% point rounds onto the edge, the clip bisects between the anchor and
-that point for the flowing BHP nearest it; the potential never increases with the BHP, so the
-flowing BHPs form one interval and the bisection ends within a few dozen passes. If even the
-interval's flowing end does not flow, no BHP in the interval does, and the clip returns the limit
-for the assembly to report.
+by `p_cell − head`: one ulp short of the edge the two can round differently, and a clipped BHP that
+the source sees past the edge has a zero `d(rate)/d(bhp)` again. At exactly zero potential that is
+still so for an injector; a producer has the flowing derivative there since #291. The clip requires
+a strictly positive drawdown from both, because a producer started on the edge has no margin against
+its cells' next step. The potential decides on its own: a BHP that flows at the source is kept even
+when it is not below the rounded `p_cell − head`. When the 99% point rounds onto the edge, the clip
+bisects between the anchor and that point for the flowing BHP nearest it; the potential never
+increases with the BHP, so the flowing BHPs form one interval and the bisection ends within a few
+dozen passes. If even the interval's flowing end does not flow, no BHP in the interval does, and the
+clip returns the limit for the assembly to report.
 
 What the change leaves alone is defined by which bounds activate, not by how far the BHP moves.
 The old well bound limited the step 99% of the way to three BHPs: the control limit and both ends
@@ -284,8 +286,16 @@ Two things prevent that:
 
 - At exactly `dp = 0` the rate is zero and the derivatives are the flowing side's.
 - Once a step has taken a well's cell from below its connection pressure to above it, a later step
-  in the same solve that would do so again is shortened to land the cell exactly on it. This covers
-  every producer whose BHP is fixed in that iteration: on BHP control, or on its BHP limit.
+  in the same solve that would do so again is shortened to land the cell on it. This covers every
+  producer whose BHP is fixed in that iteration: on BHP control, or on its BHP limit.
+
+**Several completions reopen together.** A well that flows from one completion while shut off from
+another is crossflow, which V1 rejects. So the step stops where the *last* completion the well is
+shut off from reopens. A stop that would leave any other well in crossflow is passed over for the next
+place at which a well has reopened, or the step is not shortened. The limit of the rule: when the
+whole step takes only some of a well's cells across their connection pressures, in either direction,
+the solve still fails with `Crossflow` and the timestep is cut
+([#302](https://github.com/sergeyfarin/ressim/issues/302)).
 
 The converged equations are unchanged. A cell that belongs below the BHP still ends there with the
 well shut off. The first crossing is not stopped, because some oil cells near their bubble point
