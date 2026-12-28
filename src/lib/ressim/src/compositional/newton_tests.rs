@@ -2744,7 +2744,8 @@ fn comp_newton_producer_shut_off_survey() {
     }
     grid.print("one completion, grid");
 
-    // A fixed linear congruential sequence: the same cases on every machine and revision.
+    // A fixed linear congruential sequence, and `crate::math` for the exponential: the same cases
+    // on every machine and revision.
     let mut seed = 291_u64;
     let mut uniform = |lo: f64, hi: f64| {
         seed = seed
@@ -2765,7 +2766,7 @@ fn comp_newton_producer_shut_off_survey() {
             let p0 = uniform(100.0, 300.0);
             let wells: Vec<_> = (0..wells)
                 .map(|well| {
-                    let well_index = 10.0 * uniform(0.0, 3.0).exp();
+                    let well_index = 10.0 * crate::math::exp(uniform(0.0, 3.0));
                     let bhp = p0 - uniform(1.0, 0.5 * p0);
                     let completions: Vec<_> = (0..completions)
                         .map(|k: usize| {
