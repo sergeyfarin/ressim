@@ -275,7 +275,7 @@ source_i = -sum_P q_P * c_P|cell * x_(P,i)|cell             [mol/day]
 ```
 
 An absent phase contributes no term at all — not a zero mobility multiplied by an undefined
-density. A producer with `dp <= 0` is flowing backwards, which for one completion is not
+density. A producer with `dp < 0` is flowing backwards, which for one completion is not
 production; the rate is held at zero rather than allowed to become injection of whatever the
 wellbore is assumed to contain, because no wellbore composition has been specified.
 

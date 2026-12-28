@@ -770,8 +770,8 @@ fn source_ad<const N: usize, const M: usize>(
         reservoir_rate = 0.0 - total_rate.value();
     } else {
         // A producer with dp < 0 and no injection composition, or an injector at dp == 0. A
-        // single-completion producer flowing backwards is not production, and there is no specified wellbore
-        // composition to inject, so the rate is zero rather than something invented.
+        // single-completion producer flowing backwards is not production, and there is no specified
+        // wellbore composition to inject, so the rate is zero rather than something invented.
         reservoir_rate = 0.0;
     }
 

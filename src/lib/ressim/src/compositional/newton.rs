@@ -792,10 +792,10 @@ pub(super) fn admissible_rate_bhp(
     // potential the source term evaluates, `p_cell - (bhp + head)`, and by nothing else: within an
     // ulp or two of the edge that expression and the rounded `p_cell - head` can disagree either
     // way, and past the edge `d(rate)/d(bhp)` is zero. The test is strict although a producer has
-    // the flowing derivative on the edge itself (#291): an injector has none there, and a well
-    // that starts with no drawdown has no margin against the cells' next step. Rounding is monotone, so the potential
-    // never increases with the BHP: a producer's flowing BHPs run from the bottom of the interval
-    // up to some point, an injector's from some point to the top.
+    // the flowing derivative on the edge itself (#291): an injector has none there, and a well that
+    // starts with no drawdown has no margin against the cells' next step. Rounding is monotone, so
+    // the potential never increases with the BHP: a producer's flowing BHPs run from the bottom of
+    // the interval up to some point, an injector's from some point to the top.
     let flows = |bhp: f64| {
         well.completions.iter().all(|completion| {
             let dp = cells[completion.cell].pressure_bar - (bhp + completion.head_offset_bar);
