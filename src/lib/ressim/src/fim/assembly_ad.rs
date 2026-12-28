@@ -5,9 +5,10 @@
 //! Every term reuses a Phase 0-3 primitive that has already been individually
 //! gated (bit-parity against the real production formula, plus AD-vs-
 //! numerical-Jacobian on a canonical case): accumulation
-//! (`properties::cell_accumulation_generic`), face flux
-//! (`flux::face_flux_residual_f64` / `face_flux_jacobian_blocks`), and wells
-//! (`wells_ad`). This module's own job is purely the grid/topology loop and
+//! (`properties::cell_accumulation_from_props`), face flux
+//! (`flux::face_flux_residual` / `face_flux_jacobian_blocks`), and wells
+//! (`wells_ad`). Accumulation and faces read one evaluation per cell and scalar
+//! type (`evaluate_cells`). This module's own job is purely the grid/topology loop and
 //! the sparse-matrix scatter, matching `assembly.rs`'s row/column
 //! conventions (`equation_offset` / `unknown_offset`) exactly so it is a
 //! drop-in alternative assembler.
