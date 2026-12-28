@@ -5,7 +5,7 @@ use crate::fim::diagnostic_work::{self, KINDS, Kind};
 use crate::pvt::{PvtRow, PvtTable};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Fluids {
+pub(super) enum Fluids {
     /// Two-phase waterflood between BHP wells.
     Water,
     /// Three-phase gas injection above the bubble point, rate wells, no redissolution.
@@ -14,7 +14,12 @@ enum Fluids {
 
 /// An areal injector/producer pair in opposite corners, shaped like the `water-pressure` and
 /// `gas-rate` diagnostic presets.
-fn corner_pair(fluids: Fluids, nx: usize, ny: usize, opm_aligned: bool) -> ReservoirSimulator {
+pub(super) fn corner_pair(
+    fluids: Fluids,
+    nx: usize,
+    ny: usize,
+    opm_aligned: bool,
+) -> ReservoirSimulator {
     let gas = fluids == Fluids::Gas;
     let mut sim = ReservoirSimulator::new(nx, ny, 1, 0.2);
     sim.set_fim_enabled(true);

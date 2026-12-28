@@ -12115,9 +12115,9 @@
   },
   "fim_wasm": {
    "provenance": {
-    "commit": "b8195f49",
+    "commit": "20f0f06c",
     "dirty": false,
-    "date": "2026-12-15",
+    "date": "2026-12-27",
     "command": "node scripts/fim-wasm-diagnostic.mjs --preset <P> --grid <G> --dt <D> --steps <N> --diagnostic quiet --json",
     "node": "v24.22.1"
    },
@@ -12215,7 +12215,7 @@
     {
      "case": "water-pressure 20x20x3 dt 0.25",
      "metric": "fim_ms",
-     "value": 12784,
+     "value": 12678,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -12225,7 +12225,7 @@
     {
      "case": "water-pressure 20x20x3 dt 0.25",
      "metric": "linear_share",
-     "value": 0.45525657071339176,
+     "value": 0.5746963243413787,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -12325,7 +12325,7 @@
     {
      "case": "water-pressure 22x22x1 dt 0.25",
      "metric": "fim_ms",
-     "value": 3952,
+     "value": 3662,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -12335,7 +12335,7 @@
     {
      "case": "water-pressure 22x22x1 dt 0.25",
      "metric": "linear_share",
-     "value": 0.4147267206477733,
+     "value": 0.557618787547788,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -12435,7 +12435,7 @@
     {
      "case": "water-pressure 23x23x1 dt 0.25",
      "metric": "fim_ms",
-     "value": 4396,
+     "value": 4220,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -12445,7 +12445,7 @@
     {
      "case": "water-pressure 23x23x1 dt 0.25",
      "metric": "linear_share",
-     "value": 0.4194722474977252,
+     "value": 0.5575829383886256,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -12545,7 +12545,7 @@
     {
      "case": "water-pressure 12x12x3 dt 1 (heavy)",
      "metric": "fim_ms",
-     "value": 3092,
+     "value": 2845,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -12555,7 +12555,7 @@
     {
      "case": "water-pressure 12x12x3 dt 1 (heavy)",
      "metric": "linear_share",
-     "value": 0.4117076326002587,
+     "value": 0.540597539543058,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -12655,7 +12655,7 @@
     {
      "case": "gas-rate 10x10x3 dt 0.25",
      "metric": "fim_ms",
-     "value": 1549,
+     "value": 1509,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -12665,7 +12665,7 @@
     {
      "case": "gas-rate 10x10x3 dt 0.25",
      "metric": "linear_share",
-     "value": 0.197546804389929,
+     "value": 0.3028495692511597,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -12765,7 +12765,7 @@
     {
      "case": "gas-pressure 10x10x3 dt 0.25",
      "metric": "fim_ms",
-     "value": 5084,
+     "value": 4780,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -12775,7 +12775,7 @@
     {
      "case": "gas-pressure 10x10x3 dt 0.25",
      "metric": "linear_share",
-     "value": 0.2120377655389457,
+     "value": 0.3127615062761506,
      "band": null,
      "unit": "share",
      "reference": "wasm build",
@@ -12875,7 +12875,7 @@
     {
      "case": "sweep-areal 21x21x1 dt 0.25",
      "metric": "fim_ms",
-     "value": 2637,
+     "value": 2462,
      "band": null,
      "unit": "ms",
      "reference": "wasm build",
@@ -12885,7 +12885,7 @@
     {
      "case": "sweep-areal 21x21x1 dt 0.25",
      "metric": "linear_share",
-     "value": 0.3636708380735684,
+     "value": 0.5008123476848091,
      "band": null,
      "unit": "share",
      "reference": "wasm build",

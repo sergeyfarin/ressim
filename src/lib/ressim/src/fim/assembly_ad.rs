@@ -20,8 +20,8 @@ use sprs::TriMatI;
 use crate::ReservoirSimulator;
 use crate::ad::Ad;
 use crate::fim::assembly::{
-    CellResidualBreakdown, DARCY_METRIC_FACTOR, FimAssembly, FimAssemblyOptions, FimAssemblyTiming,
-    equation_offset, unknown_offset,
+    CellResidualBreakdown, DARCY_METRIC_FACTOR, FimAssembly, FimAssemblyOptions, equation_offset,
+    unknown_offset,
 };
 use crate::fim::flow_resv::{
     FimWellRoute, FlowResvInjectorResidual, FlowResvReportStepContext, fim_well_route,
@@ -970,7 +970,6 @@ pub(crate) fn assemble_fim_system_ad(
             jacobian: TriMatI::<f64, usize>::new((n_unknowns, n_unknowns)).to_csr(),
             equation_scaling,
             variable_scaling,
-            timing: FimAssemblyTiming::default(),
         };
     }
 
@@ -1059,7 +1058,6 @@ pub(crate) fn assemble_fim_system_ad(
         jacobian: tri.to_csr(),
         equation_scaling,
         variable_scaling,
-        timing: FimAssemblyTiming::default(),
     }
 }
 

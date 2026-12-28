@@ -247,7 +247,7 @@ reference solving the same discrete model, and the commit it was measured on. Th
 | Black-oil depletion column | Grid self-convergence, Flow | IMPES: sat_gas_finest_pair_gap 1.20 % | 1.5 % | 80% | — | `b8195f49` |
 | Generated decks, three solvers | OPM Flow, generated decks | no banded criterion | — | — | water-heavy-step1: sparse.cum.FWPT 99.34 % (explained) | `9842d70c` |
 | Native vs wasm bindings | Each other | buckley-impes (IMPES): cells_max_abs_diff 0 abs | 1e-09 abs | 0% | — | `b8195f49` |
-| FIM convergence, long horizons | Substeps per report step | no banded criterion | — | — | — | `b8195f49` |
+| FIM convergence, long horizons | Substeps per report step | no banded criterion | — | — | — | `20f0f06c` |
 | Compositional, matched timestep | OPM flowexp_comp | depletion BHP: worst_pressure_diff 0.00951 bar | 0.02 bar | 48% | depletion BHP: cum_production_worst_component_rel_err +0.09 % | `b8195f49` |
 | Second simulator on the same decks | JutulDarcy vs Flow and FIM | no banded criterion | — | — | sweep-areal: fim_vs_jutul.final_FOPR_rel_err -4.85 % (explained) | `b8195f49` |
 <!-- /GENERATED:summary -->

@@ -1174,10 +1174,12 @@ pub(super) fn evaluate_accepted_state_convergence(
     dt_days: f64,
     flow_resv_context: Option<FlowResvReportStepContext>,
     trace_is_read: bool,
+    assembly_ms: &mut f64,
 ) -> AcceptedStateConvergenceDiagnostics {
     let mut state = candidate_state.clone();
     state.classify_regimes(sim);
 
+    let assembly_timer = PerfTimer::start();
     let assembly = assemble_fim_system(
         sim,
         previous_state,
@@ -1190,6 +1192,7 @@ pub(super) fn evaluate_accepted_state_convergence(
             flow_resv_context,
         },
     );
+    *assembly_ms += assembly_timer.elapsed_ms();
     let residual_inf_norm =
         scaled_residual_inf_norm(&assembly.residual, &assembly.equation_scaling);
     let residual_diagnostics =

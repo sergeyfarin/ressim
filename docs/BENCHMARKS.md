@@ -43,7 +43,7 @@ it is never the tightest criterion, and it can be the larger error (see Signals 
 | Black-oil depletion column | Grid self-convergence, Flow | IMPES: sat_gas_finest_pair_gap 1.20 % | 1.5 % | 80% | — | `b8195f49` |
 | Generated decks, three solvers | OPM Flow, generated decks | no banded criterion | — | — | water-heavy-step1: sparse.cum.FWPT 99.34 % (explained) | `9842d70c` |
 | Native vs wasm bindings | Each other | buckley-impes (IMPES): cells_max_abs_diff 0 abs | 1e-09 abs | 0% | — | `b8195f49` |
-| FIM convergence, long horizons | Substeps per report step | no banded criterion | — | — | — | `b8195f49` |
+| FIM convergence, long horizons | Substeps per report step | no banded criterion | — | — | — | `20f0f06c` |
 | Compositional, matched timestep | OPM flowexp_comp | depletion BHP: worst_pressure_diff 0.00951 bar | 0.02 bar | 48% | depletion BHP: cum_production_worst_component_rel_err +0.09 % | `b8195f49` |
 | Second simulator on the same decks | JutulDarcy vs Flow and FIM | no banded criterion | — | — | sweep-areal: fim_vs_jutul.final_FOPR_rel_err -4.85 % (explained) | `b8195f49` |
 <!-- /GENERATED:summary -->
@@ -483,22 +483,24 @@ bash scripts/validate-native-binding.sh
 Owning document: [`FIM_STATUS.md`](FIM_STATUS.md). Long horizons, because short runs can hide
 fragmentation. Measured through the wasm build with the default nonlinear flavor. Newton counts
 accepted substeps; iterations spent in retried attempts are counted separately. Wall times are
-single runs, so treat differences under 100 ms as noise; they are never checked for drift. Since
+single runs, so treat differences under 100 ms as noise; they are never checked for drift. The
+linear share covers the whole linear solve, with well elimination and the preconditioner build;
+nearly all of the rest is assembly (#267). Since
 FIM-DIRECT-001 the linear routing is the same on every target, so these counts are not
 wasm-specific (§6).
 
 <!-- GENERATED:fim_wasm -->
-*Measured on `b8195f49` (clean tree), 2026-12-15, node `v24.22.1`.*
+*Measured on `20f0f06c` (clean tree), 2026-12-27, node `v24.22.1`.*
 
 | Case | Report steps | Substeps | Ratio | Newton | Retries lin/nonlin/mixed | Newton in retries | FIM ms | Linear + precond. |
 |---|---|---|---|---|---|---|---|---|
-| water-pressure 20x20x3 dt 0.25 | 20 | 180 | 9.00 | 544 | 0/1/0 | 187 | 12784 | 46% |
-| water-pressure 22x22x1 dt 0.25 | 20 | 178 | 8.90 | 544 | 0/0/0 | 180 | 3952 | 41% |
-| water-pressure 23x23x1 dt 0.25 | 20 | 185 | 9.25 | 563 | 0/0/0 | 192 | 4396 | 42% |
-| water-pressure 12x12x3 dt 1 (heavy) | 20 | 140 | 7.00 | 434 | 0/0/0 | 62 | 3092 | 41% |
-| gas-rate 10x10x3 dt 0.25 | 24 | 37 | 1.54 | 152 | 0/0/0 | 36 | 1549 | 20% |
-| gas-pressure 10x10x3 dt 0.25 | 20 | 78 | 3.90 | 327 | 0/3/0 | 266 | 5084 | 21% |
-| sweep-areal 21x21x1 dt 0.25 | 20 | 184 | 9.20 | 552 | 0/0/0 | 94 | 2637 | 36% |
+| water-pressure 20x20x3 dt 0.25 | 20 | 180 | 9.00 | 544 | 0/1/0 | 187 | 12678 | 57% |
+| water-pressure 22x22x1 dt 0.25 | 20 | 178 | 8.90 | 544 | 0/0/0 | 180 | 3662 | 56% |
+| water-pressure 23x23x1 dt 0.25 | 20 | 185 | 9.25 | 563 | 0/0/0 | 192 | 4220 | 56% |
+| water-pressure 12x12x3 dt 1 (heavy) | 20 | 140 | 7.00 | 434 | 0/0/0 | 62 | 2845 | 54% |
+| gas-rate 10x10x3 dt 0.25 | 24 | 37 | 1.54 | 152 | 0/0/0 | 36 | 1509 | 30% |
+| gas-pressure 10x10x3 dt 0.25 | 20 | 78 | 3.90 | 327 | 0/3/0 | 266 | 4780 | 31% |
+| sweep-areal 21x21x1 dt 0.25 | 20 | 184 | 9.20 | 552 | 0/0/0 | 94 | 2462 | 50% |
 <!-- /GENERATED:fim_wasm -->
 
 ```bash

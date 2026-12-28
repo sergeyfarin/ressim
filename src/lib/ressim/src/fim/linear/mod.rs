@@ -325,7 +325,9 @@ pub(crate) struct FimLinearSolveReport {
     pub(crate) used_fallback: bool,
     pub(crate) backend_used: FimLinearSolverKind,
     pub(crate) cpr_diagnostics: Option<FimCprDiagnostics>,
+    /// Wall time of the whole solve [ms], preconditioner build and well elimination included.
     pub(crate) total_time_ms: f64,
+    /// The part of `total_time_ms` spent building the preconditioner [ms].
     pub(crate) preconditioner_build_time_ms: f64,
 }
 
@@ -543,6 +545,47 @@ mod tests {
         assert!(!layout.is_cell_pressure_column(1));
         assert!(!layout.is_cell_pressure_column(3));
         assert!(!layout.is_cell_pressure_column(8)); // well-BHP tail
+    }
+
+    /// #267: the true-FGMRES route used to report its iterations alone while the others included
+    /// the preconditioner build. A diagonal system needs one iteration, so the build dominates.
+    #[test]
+    fn total_time_includes_the_preconditioner_build_on_every_iterative_route() {
+        let cells = 200;
+        let rows = 3 * cells;
+        let mut tri = TriMatI::<f64, usize>::new((rows, rows));
+        for row in 0..rows {
+            tri.add_triplet(row, row, 2.0);
+        }
+        let jacobian = tri.to_csr();
+        let rhs = DVector::from_element(rows, 1.0);
+        let layout = FimLinearBlockLayout {
+            cell_block_count: cells,
+            cell_block_size: 3,
+            well_bhp_count: 0,
+            perforation_tail_start: rows,
+        };
+        for (kind, use_true_fgmres) in [
+            (FimLinearSolverKind::FgmresCpr, true),
+            (FimLinearSolverKind::FgmresCpr, false),
+            (FimLinearSolverKind::GmresIlu0, false),
+        ] {
+            let options = FimLinearSolveOptions {
+                kind,
+                use_true_fgmres,
+                ..FimLinearSolveOptions::default()
+            };
+            let report = solve_linearized_system(&jacobian, &rhs, &options, Some(layout), None);
+            let label = format!("{kind:?}, use_true_fgmres={use_true_fgmres}");
+            assert!(report.converged, "{label}");
+            assert!(report.preconditioner_build_time_ms > 0.0, "{label}");
+            assert!(
+                report.total_time_ms >= report.preconditioner_build_time_ms,
+                "{label}: total {} ms, preconditioner {} ms",
+                report.total_time_ms,
+                report.preconditioner_build_time_ms
+            );
+        }
     }
 
     #[test]

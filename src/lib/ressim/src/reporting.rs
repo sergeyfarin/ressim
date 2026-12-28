@@ -158,7 +158,9 @@ pub struct FimAcceptedRungStats {
     /// Candidate Newton corrections committed during the attempt.
     #[serde(default)]
     pub applied_update_count: usize,
+    /// Linear solves of this attempt [ms], preconditioner builds included.
     pub linear_solve_ms: f64,
+    /// The part of `linear_solve_ms` spent building preconditioners [ms].
     pub linear_preconditioner_ms: f64,
 }
 
@@ -183,7 +185,9 @@ pub struct FimRetryRungStats {
     /// Candidate Newton corrections committed during the attempt.
     #[serde(default)]
     pub applied_update_count: usize,
+    /// Linear solves of this attempt [ms], preconditioner builds included.
     pub linear_solve_ms: f64,
+    /// The part of `linear_solve_ms` spent building preconditioners [ms].
     pub linear_preconditioner_ms: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_class: Option<String>,
@@ -234,20 +238,32 @@ pub struct FimStepStats {
     pub last_retry_dominant_family: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_retry_dominant_row: Option<usize>,
+    /// Wall time of all Newton attempts in the step [ms], accepted and retried. `assembly_ms`,
+    /// `linear_solve_ms` and `state_update_ms` are disjoint parts of it; the small remainder is
+    /// convergence checks, damping and tracing (#267). The browser clock counts whole milliseconds,
+    /// so there a phase is accurate only as a sum over many steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub solver_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_solver_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_solver_ms: Option<f64>,
+    /// Residual and Jacobian assembly [ms], with the cell properties evaluated inside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assembly_ms: Option<f64>,
+    /// Cell property evaluation on its own [ms]; `None` when the assembler does not time it apart
+    /// from `assembly_ms`, which is always the case for the AD assembler.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub property_eval_ms: Option<f64>,
+    /// Linear solves [ms], from the assembled system to the full update: well elimination and
+    /// recovery, preconditioner build and iterations, or the direct factorisation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linear_solve_ms: Option<f64>,
+    /// The part of `linear_solve_ms` spent building preconditioners [ms]; do not add the two. Zero
+    /// when every solve was direct.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linear_preconditioner_ms: Option<f64>,
+    /// Applying Newton updates to the state [ms].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_update_ms: Option<f64>,
 }

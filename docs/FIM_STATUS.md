@@ -92,8 +92,9 @@ This is the consolidated current-state summary for the Rust FIM solver.
 > (2026-07-24): the historical fixed-left GMRES recurrence is invalid with input-dependent CPR and
 > reported `1.344e-21` where the true full-system residual was `1.883e-7`.
 >
-> **Where the time goes now: 50-54% in linear solve + preconditioner build.** That is the expected
-> profile for a fully-implicit simulator, not a defect. This **supersedes "Known Open Gaps" item 2
+> **Where the time goes now: 50-54% in linear solve + preconditioner build.** (This share left out
+> well elimination, which was not timed until #267; `docs/BENCHMARKS.md` §7 has the current share.)
+> That is the expected profile for a fully-implicit simulator, not a defect. This **supersedes "Known Open Gaps" item 2
 > below**, whose "preconditioner rebuilt every Newton iteration = 89% of wall-clock" predates
 > `FIM-LINEAR-011`.
 >

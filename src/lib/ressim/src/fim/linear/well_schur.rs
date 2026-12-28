@@ -48,6 +48,7 @@ use super::{
     solve_linearized_system_with_pressure_weights,
 };
 use crate::fim::scaling::EquationScaling;
+use crate::timing::PerfTimer;
 
 /// Result of Schur-eliminating the well-BHP/perforation tail: the reduced (tail-free) system to
 /// solve, plus everything needed to recover the tail unknowns afterward.
@@ -217,6 +218,7 @@ pub(super) fn solve_with_well_elimination(
     equation_scaling: Option<&EquationScaling>,
     pressure_weights: Option<&[Option<[f64; 3]>]>,
 ) -> FimLinearSolveReport {
+    let timer = PerfTimer::start();
     let Some(elimination) = eliminate_wells(jacobian, rhs, layout, equation_scaling) else {
         // Nothing to eliminate. The dispatcher in `solve_linearized_system` already checks this
         // before calling here, but stay correct if called directly (e.g. from a future test).
@@ -244,7 +246,11 @@ pub(super) fn solve_with_well_elimination(
         pressure_weights,
     );
 
-    recover_full_system_report(jacobian, rhs, options, elimination, reduced_report)
+    let mut report =
+        recover_full_system_report(jacobian, rhs, options, elimination, reduced_report);
+    // Eliminating the wells and recovering their update are part of solving the system.
+    report.total_time_ms = timer.elapsed_ms();
+    report
 }
 
 /// Lab-only production-faithful restriction injection. The ordinary restriction lab calls the
@@ -615,6 +621,45 @@ mod tests {
         assert!((report.rhs_norm - rhs.norm()).abs() < 1e-12);
         let residual = rhs - cs_mat_mul_vec(&jacobian, &report.solution);
         assert!((report.final_residual_norm - residual.norm()).abs() < 1e-12);
+    }
+
+    /// #267: a well with many perforations over two cells, so that eliminating it is nearly all
+    /// of the work and a report that times only the reduced solve is far too small.
+    #[test]
+    fn report_time_includes_the_well_elimination() {
+        let perforations = 60;
+        let n = 7 + perforations;
+        let mut tri = TriMatI::<f64, usize>::new((n, n));
+        for row in 0..7 {
+            tri.add_triplet(row, row, 5.0);
+        }
+        for perf in 7..n {
+            let cell_row = 3 * (perf % 2);
+            tri.add_triplet(perf, perf, 1.0);
+            tri.add_triplet(perf, cell_row, 0.05);
+            tri.add_triplet(perf, 6, -1.0);
+            tri.add_triplet(cell_row, perf, 0.01);
+        }
+        let jacobian = tri.to_csr();
+        let rhs = DVector::from_element(n, 1.0);
+        let layout = FimLinearBlockLayout {
+            cell_block_count: 2,
+            cell_block_size: 3,
+            well_bhp_count: 1,
+            perforation_tail_start: 7,
+        };
+        let options = FimLinearSolveOptions::default();
+
+        let timer = PerfTimer::start();
+        let report = solve_with_well_elimination(&jacobian, &rhs, &options, layout, None, None);
+        let elapsed_ms = timer.elapsed_ms();
+
+        assert!(report.converged);
+        assert!(
+            report.total_time_ms > 0.5 * elapsed_ms,
+            "the report accounts for {} ms of a {elapsed_ms} ms solve",
+            report.total_time_ms
+        );
     }
 
     #[test]

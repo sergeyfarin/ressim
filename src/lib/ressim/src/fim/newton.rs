@@ -925,7 +925,6 @@ pub(crate) struct FimStepReport {
     pub(crate) retry_factor: f64,
     pub(crate) total_time_ms: f64,
     pub(crate) assembly_ms: f64,
-    pub(crate) property_eval_ms: f64,
     pub(crate) linear_solve_time_ms: f64,
     pub(crate) linear_preconditioner_build_time_ms: f64,
     pub(crate) state_update_ms: f64,
@@ -981,7 +980,6 @@ pub(crate) fn run_fim_timestep(
     let mut previous_hotspot_site: Option<FimHotspotSite> = None;
     let mut repeated_hotspot_streak: u32 = 0;
     let mut assembly_ms = 0.0;
-    let mut property_eval_ms = 0.0;
     let mut linear_solve_time_ms = 0.0;
     let mut linear_preconditioner_build_time_ms = 0.0;
     let mut state_update_ms = 0.0;
@@ -1052,6 +1050,7 @@ pub(crate) fn run_fim_timestep(
     }
 
     for iteration in 0..options.max_newton_iterations {
+        let assembly_timer = PerfTimer::start();
         let assembly = assemble_fim_system(
             sim,
             previous_state,
@@ -1064,9 +1063,7 @@ pub(crate) fn run_fim_timestep(
                 flow_resv_context: options.flow_resv_context,
             },
         );
-        assembly_ms += assembly.timing.residual_ms
-            + assembly.timing.sensitivity_eval_ms
-            + assembly.timing.jacobian_ms;
+        assembly_ms += assembly_timer.elapsed_ms();
         #[cfg(test)]
         crate::fim::jacobian_audit::maybe_audit(
             sim,
@@ -1078,7 +1075,6 @@ pub(crate) fn run_fim_timestep(
             options.flow_resv_context,
             &assembly,
         );
-        property_eval_ms += assembly.timing.property_eval_ms;
         final_residual_inf_norm = Some(scaled_residual_inf_norm(
             &assembly.residual,
             &assembly.equation_scaling,
@@ -1335,7 +1331,6 @@ pub(crate) fn run_fim_timestep(
                 retry_factor: 1.0,
                 total_time_ms: total_timer.elapsed_ms(),
                 assembly_ms,
-                property_eval_ms,
                 linear_solve_time_ms,
                 linear_preconditioner_build_time_ms,
                 state_update_ms,
@@ -1354,6 +1349,7 @@ pub(crate) fn run_fim_timestep(
                 dt_days,
                 options.flow_resv_context,
                 trace_is_read,
+                &mut assembly_ms,
             );
             let unchanged_entry_is_effectively_exact = iteration != 0
                 || materially_changed
@@ -1424,7 +1420,6 @@ pub(crate) fn run_fim_timestep(
                     retry_factor: 1.0,
                     total_time_ms: total_timer.elapsed_ms(),
                     assembly_ms,
-                    property_eval_ms,
                     linear_solve_time_ms,
                     linear_preconditioner_build_time_ms,
                     state_update_ms,
@@ -1488,7 +1483,6 @@ pub(crate) fn run_fim_timestep(
                 retry_factor,
                 total_time_ms: total_timer.elapsed_ms(),
                 assembly_ms,
-                property_eval_ms,
                 linear_solve_time_ms,
                 linear_preconditioner_build_time_ms,
                 state_update_ms,
@@ -1591,6 +1585,7 @@ pub(crate) fn run_fim_timestep(
                     dt_days,
                     options.flow_resv_context,
                     trace_is_read,
+                    &mut assembly_ms,
                 );
                 let gate_status = stagnation_acceptance_gate_status(
                     materially_changed,
@@ -1685,7 +1680,6 @@ pub(crate) fn run_fim_timestep(
                         retry_factor: 1.0,
                         total_time_ms: total_timer.elapsed_ms(),
                         assembly_ms,
-                        property_eval_ms,
                         linear_solve_time_ms,
                         linear_preconditioner_build_time_ms,
                         state_update_ms,
@@ -1758,7 +1752,6 @@ pub(crate) fn run_fim_timestep(
                     retry_factor,
                     total_time_ms: total_timer.elapsed_ms(),
                     assembly_ms,
-                    property_eval_ms,
                     linear_solve_time_ms,
                     linear_preconditioner_build_time_ms,
                     state_update_ms,
@@ -1931,6 +1924,7 @@ pub(crate) fn run_fim_timestep(
         // leave a global, mass-balance-shaped error after each solve, and on SPE1 Case 2 that
         // alone cost 58 Newton updates over Flow's (FIM-NEWTON-GAP-003). Only a system that goes
         // to CPR needs them; a cell whose storage block is singular keeps quasi-IMPES.
+        let cpr_weights_timer = PerfTimer::start();
         let cpr_pressure_weights: Option<Vec<Option<[f64; 3]>>> = (linear_options.kind
             == FimLinearSolverKind::FgmresCpr
             && assembly.jacobian.rows() > active_direct_solve_row_threshold())
@@ -1944,6 +1938,12 @@ pub(crate) fn run_fim_timestep(
             .map(|block| true_impes_weight(block).ok())
             .collect()
         });
+        // The weights exist only for the CPR preconditioner, so they are part of the linear solve.
+        let cpr_weights_ms = if cpr_pressure_weights.is_some() {
+            cpr_weights_timer.elapsed_ms()
+        } else {
+            0.0
+        };
         #[cfg(not(target_arch = "wasm32"))]
         let mut linear_report = if linear_options.use_flow_lifecycle {
             crate::fim::linear::flow_lifecycle::solve_live_flow_lifecycle(
@@ -1974,8 +1974,13 @@ pub(crate) fn run_fim_timestep(
             None,
             cpr_pressure_weights.as_deref(),
         );
-        linear_solve_time_ms += linear_report.total_time_ms;
+        linear_solve_time_ms += cpr_weights_ms + linear_report.total_time_ms;
         linear_preconditioner_build_time_ms += linear_report.preconditioner_build_time_ms;
+        // Well elimination can bring the system down to the direct solver's size, which leaves the
+        // weights unused: they are preconditioner setup only when CPR ran.
+        if linear_report.backend_used == FimLinearSolverKind::FgmresCpr {
+            linear_preconditioner_build_time_ms += cpr_weights_ms;
+        }
         linear_solve_count += 1;
         linear_iteration_count += linear_report.iterations;
 
@@ -2326,7 +2331,6 @@ pub(crate) fn run_fim_timestep(
                         retry_factor,
                         total_time_ms: total_timer.elapsed_ms(),
                         assembly_ms,
-                        property_eval_ms,
                         linear_solve_time_ms,
                         linear_preconditioner_build_time_ms,
                         state_update_ms,
@@ -2363,7 +2367,6 @@ pub(crate) fn run_fim_timestep(
                 retry_factor,
                 total_time_ms: total_timer.elapsed_ms(),
                 assembly_ms,
-                property_eval_ms,
                 linear_solve_time_ms,
                 linear_preconditioner_build_time_ms,
                 state_update_ms,
@@ -2398,6 +2401,7 @@ pub(crate) fn run_fim_timestep(
                 dt_days,
                 options.flow_resv_context,
                 trace_is_read,
+                &mut assembly_ms,
             );
             if accepted_state_meets_convergence(
                 &accepted_diagnostics,
@@ -2446,7 +2450,6 @@ pub(crate) fn run_fim_timestep(
                     retry_factor: 1.0,
                     total_time_ms: total_timer.elapsed_ms(),
                     assembly_ms,
-                    property_eval_ms,
                     linear_solve_time_ms,
                     linear_preconditioner_build_time_ms,
                     state_update_ms,
@@ -2509,7 +2512,6 @@ pub(crate) fn run_fim_timestep(
                 retry_factor,
                 total_time_ms: total_timer.elapsed_ms(),
                 assembly_ms,
-                property_eval_ms,
                 linear_solve_time_ms,
                 linear_preconditioner_build_time_ms,
                 state_update_ms,
@@ -3153,6 +3155,7 @@ pub(crate) fn run_fim_timestep(
                 dt_days,
                 options.flow_resv_context,
                 trace_is_read,
+                &mut assembly_ms,
             );
             // Bundle N checkpoint 3: this Legacy rescue has no OPM analog and uses
             // Legacy-scaled thresholds (`NOOP_ENTRY_EXACT_FACTOR`/`ENTRY_RESIDUAL_GUARD_FACTOR`)
@@ -3220,7 +3223,6 @@ pub(crate) fn run_fim_timestep(
                     retry_factor: 1.0,
                     total_time_ms: total_timer.elapsed_ms(),
                     assembly_ms,
-                    property_eval_ms,
                     linear_solve_time_ms,
                     linear_preconditioner_build_time_ms,
                     state_update_ms,
@@ -3260,7 +3262,6 @@ pub(crate) fn run_fim_timestep(
                 retry_factor,
                 total_time_ms: total_timer.elapsed_ms(),
                 assembly_ms,
-                property_eval_ms,
                 linear_solve_time_ms,
                 linear_preconditioner_build_time_ms,
                 state_update_ms,
@@ -3284,6 +3285,7 @@ pub(crate) fn run_fim_timestep(
         state = candidate;
     }
 
+    let final_assembly_timer = PerfTimer::start();
     let final_assembly = assemble_fim_system(
         sim,
         previous_state,
@@ -3296,10 +3298,7 @@ pub(crate) fn run_fim_timestep(
             flow_resv_context: options.flow_resv_context,
         },
     );
-    assembly_ms += final_assembly.timing.residual_ms
-        + final_assembly.timing.sensitivity_eval_ms
-        + final_assembly.timing.jacobian_ms;
-    property_eval_ms += final_assembly.timing.property_eval_ms;
+    assembly_ms += final_assembly_timer.elapsed_ms();
     final_residual_inf_norm = Some(scaled_residual_inf_norm(
         &final_assembly.residual,
         &final_assembly.equation_scaling,
@@ -3364,7 +3363,6 @@ pub(crate) fn run_fim_timestep(
             retry_factor: 1.0,
             total_time_ms: total_timer.elapsed_ms(),
             assembly_ms,
-            property_eval_ms,
             linear_solve_time_ms,
             linear_preconditioner_build_time_ms,
             state_update_ms,
@@ -3411,7 +3409,6 @@ pub(crate) fn run_fim_timestep(
         retry_factor,
         total_time_ms: total_timer.elapsed_ms(),
         assembly_ms,
-        property_eval_ms,
         linear_solve_time_ms,
         linear_preconditioner_build_time_ms,
         state_update_ms,
