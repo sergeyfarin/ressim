@@ -143,9 +143,13 @@
 //! alternated between the two sides until its budget ran out.
 //!
 //! So once a step has taken a well's cell back above its shut-off, a later step in the same solve
-//! that would do it again is shortened to land the cell exactly **on** the shut-off. The source
-//! there has the flowing side's derivatives ([`super::wells`]), so the next iteration sees the
-//! well. If the cell belongs below, that iteration takes it there and the well stays shut off.
+//! that would do it again is shortened to land the cell **on** the shut-off. The source there has
+//! the flowing side's derivatives ([`super::wells`]), so the next iteration sees the well. If the
+//! cell belongs below, that iteration takes it there and the well stays shut off.
+//!
+//! A well with several completions is stopped where the last one it is shut off from reopens
+//! ([`shut_off_stop`]). Nothing here keeps such a well out of crossflow when a step takes only some
+//! of its cells across their edges, in either direction: that is still rejected.
 //!
 //! The first crossing is left alone because some solves need the jump. Oil cells near their bubble
 //! point that are stopped on the first one flip between liquid and two-phase instead of converging.
@@ -786,7 +790,9 @@ pub(super) fn admissible_rate_bhp(
     // Whether the well flows the right way through every completion at `bhp`, judged by the
     // potential the source term evaluates, `p_cell - (bhp + head)`, and by nothing else: within an
     // ulp or two of the edge that expression and the rounded `p_cell - head` can disagree either
-    // way, and a zero potential is a zero `d(rate)/d(bhp)`. Rounding is monotone, so the potential
+    // way, and past the edge `d(rate)/d(bhp)` is zero. The test is strict although a producer has
+    // the flowing derivative on the edge itself (#291): an injector has none there, and a well
+    // that starts with no drawdown has no margin against the cells' next step. Rounding is monotone, so the potential
     // never increases with the BHP: a producer's flowing BHPs run from the bottom of the interval
     // up to some point, an injector's from some point to the top.
     let flows = |bhp: f64| {
@@ -1367,7 +1373,8 @@ pub(crate) fn solve_newton_observed(
                 let domain_bound = cell_bound.min(well_bound);
                 let shut_off = shut_off_stop(
                     problem.layout,
-                    producer_shut_offs(problem.wells, system).filter(|edge| reopened[edge.well]),
+                    producer_shut_offs(problem.wells, system)
+                        .filter(|shut_off| reopened[shut_off.well]),
                     &current,
                     &rhs,
                     domain_bound.tau,
@@ -1467,11 +1474,12 @@ pub(crate) fn solve_newton_observed(
             Some(step) => step,
             None => {
                 let mut trial = apply_step(problem.layout, &current, &rhs, tau_bound);
-                // Land on the shut-off itself, not an ulp to either side, unless a rounding check
-                // shortened the step further.
+                // Rounding must not leave a cell an ulp below the edge the step lands it on. When a
+                // rounding check shortened the step further, it does not land there.
                 if let Some(stop) = shut_off.filter(|stop| stop.tau == tau_bound) {
-                    for edge in stop.edges {
-                        trial.cell_mut(edge.cell).pressure_bar = edge.pressure_bar;
+                    for (cell, edge) in stop.edges {
+                        let cell = trial.cell_mut(cell);
+                        cell.pressure_bar = cell.pressure_bar.max(edge);
                     }
                 }
                 match trial.commit() {
@@ -1494,11 +1502,10 @@ pub(crate) fn solve_newton_observed(
             *last = applied_tau;
         }
         report.line_search_history.push(line_search_trials);
-        for edge in producer_shut_offs(problem.wells, system) {
-            let pressure = |state: &CompositionalState| state.cell(edge.cell).pressure_bar;
-            if pressure(&current) < edge.pressure_bar && pressure(&next_state) > edge.pressure_bar {
-                reopened[edge.well] = true;
-            }
+        for shut_off in producer_shut_offs(problem.wells, system) {
+            reopened[shut_off.well] |= shut_off.edges.iter().any(|&(cell, edge)| {
+                current.cell(cell).pressure_bar < edge && next_state.cell(cell).pressure_bar > edge
+            });
         }
         current = next_state;
         current_bhp = next_bhp;
@@ -1614,15 +1621,14 @@ fn well_limit_bound(
         .fold(1.0, f64::min)
 }
 
-/// The cell pressure at which one completion of a producer shuts off: its connection pressure
-/// `bhp + head`, at the BHP the well is held at in this iteration.
+/// Where a producer shuts off: for each of its completions, the cell and the pressure below which
+/// that cell stops feeding it, `bhp + head` at the BHP the well is held at in this iteration.
 struct ShutOff {
     well: usize,
-    cell: usize,
-    pressure_bar: f64,
+    edges: Vec<(usize, f64)>,
 }
 
-/// The shut-offs of every producer whose BHP is fixed in `system`: one on BHP control, or a
+/// The shut-off of every producer whose BHP is fixed in `system`: one on BHP control, or a
 /// rate-controlled one at its limit. A rate-controlled well off its limit moves its BHP to keep
 /// flowing ([`admissible_rate_bhp`]), and an injector has no shut-off.
 fn producer_shut_offs<'a>(
@@ -1640,24 +1646,29 @@ fn producer_shut_offs<'a>(
                     .iter()
                     .any(|elimination| elimination.well == *index)
         })
-        .flat_map(move |(index, well)| {
-            well.completions.iter().map(move |completion| ShutOff {
-                well: index,
-                cell: completion.cell,
-                pressure_bar: system.well_bhp[index] + completion.head_offset_bar,
-            })
+        .map(|(index, well)| ShutOff {
+            well: index,
+            edges: well
+                .completions
+                .iter()
+                .map(|c| (c.cell, system.well_bhp[index] + c.head_offset_bar))
+                .collect(),
         })
 }
 
-/// Where a step stops short to land on a producer's shut-off.
+/// Where a step stops short to land a producer on its shut-off.
 struct ShutOffStop {
     tau: f64,
-    /// The shut-offs the step reaches at `tau`.
-    edges: Vec<ShutOff>,
+    edges: Vec<(usize, f64)>,
 }
 
-/// The first of `shut_offs` that a step of `tau` along `direction` takes its cell above from
-/// below, or `None` when it takes no cell above one.
+/// The shortest step along `direction` at which one of `shut_offs` has just reopened, or `None`
+/// when a step of `tau` reopens none of them.
+///
+/// A well reopens when the step takes every cell it is shut off from up to that cell's edge, and
+/// the step stops at the last of them. Stopping at the first would leave the well flowing from one
+/// completion and shut off from another, which the well model rejects as crossflow. A step that
+/// reaches only some of them does that at any length, so it is not shortened.
 fn shut_off_stop(
     layout: &CompositionalLayout,
     shut_offs: impl Iterator<Item = ShutOff>,
@@ -1666,22 +1677,21 @@ fn shut_off_stop(
     tau: f64,
 ) -> Option<ShutOffStop> {
     let mut stop: Option<ShutOffStop> = None;
-    for edge in shut_offs {
-        let pressure = state.cell(edge.cell).pressure_bar;
-        let step = entry(layout, edge.cell, direction, CellPrimary::Pressure);
-        if !(pressure < edge.pressure_bar && pressure + tau * step > edge.pressure_bar) {
-            continue;
-        }
-        let reach = (edge.pressure_bar - pressure) / step;
-        match &mut stop {
-            Some(stop) if reach > stop.tau => {}
-            Some(stop) if reach == stop.tau => stop.edges.push(edge),
-            _ => {
-                stop = Some(ShutOffStop {
-                    tau: reach,
-                    edges: vec![edge],
-                })
-            }
+    for ShutOff { mut edges, .. } in shut_offs {
+        edges.retain(|&(cell, edge)| state.cell(cell).pressure_bar < edge);
+        let reopened_at = edges.iter().try_fold(0.0_f64, |last, &(cell, edge)| {
+            let pressure = state.cell(cell).pressure_bar;
+            let step = entry(layout, cell, direction, CellPrimary::Pressure);
+            (pressure + tau * step > edge).then(|| last.max((edge - pressure) / step))
+        });
+        if let Some(reopened_at) = reopened_at
+            && !edges.is_empty()
+            && stop.as_ref().is_none_or(|stop| reopened_at < stop.tau)
+        {
+            stop = Some(ShutOffStop {
+                tau: reopened_at,
+                edges,
+            });
         }
     }
     stop
