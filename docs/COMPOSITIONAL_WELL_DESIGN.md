@@ -335,8 +335,10 @@ gives it the producer's corner, mirrored: filling a cell up to the BHP can overs
 linearization sees no well. The source at `dp = 0` has the flowing side's derivatives, and a step that
 would take the cell back below its connection pressure lands on it instead. Unlike a producer's, an
 injector's **first** such crossing is stopped too: in the survey that converges solves that otherwise
-fail, and no solve of a single-completion injector was found that needs the jump. The rules for
-several completions are the producer's. Evidence: `docs/COMPOSITIONAL_VALIDATION.md`, *C10 / #295*.
+fail, and no solve of a single-completion injector was found that needs the jump. Only the first stop
+of a solve is at the first injector to open. A later one is at the last, so that many injectors
+opening at different points of a step do not use up the iteration budget. The rules for several
+completions are the producer's. Evidence: `docs/COMPOSITIONAL_VALIDATION.md`, *C10 / #295*.
 
 The injected **composition** is prescribed and is what enters the cell exactly — `sum_i source_i`
 distributed in the proportions `z_inj`. No flash of the cell's fluid enters the injected stream's
