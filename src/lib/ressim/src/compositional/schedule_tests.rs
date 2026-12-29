@@ -748,12 +748,23 @@ fn comp_schedule_a_rate_injector_without_a_stream_is_rejected() {
         run(starts_with_a_stream, schedule).unwrap_or_else(|e| panic!("{label}: {e}"));
     }
 
+    // The configured control and stream are in force only until the well's first event, which for
+    // one at day 0 is before the run starts.
     let mut base = wag_case();
-    base.schedule.clear();
-    base.wells[0].control = rate(1.0).unwrap();
+    base.wells[0].control = rate(1.0e3).unwrap();
     base.wells[0].inject_water = false;
+    for schedule in [vec![], vec![event(1.0, None, water())]] {
+        base.schedule = schedule;
+        let error = base.validate().unwrap_err().to_string();
+        assert!(error.contains("wells[INJ].control"), "{error}");
+    }
+    base.schedule = vec![event(0.0, None, water())];
+    let mut case = CompositionalCase::new(base.clone()).expect("a stream from a day-0 event");
+    assert!(case.step(0.1).succeeded());
+    base.wells[0].inject_water = true;
+    base.schedule = vec![event(0.0, None, cleared())];
     let error = base.validate().unwrap_err().to_string();
-    assert!(error.contains("wells[INJ].control"), "{error}");
+    assert!(error.contains("schedule[0]"), "{error}");
 }
 
 /// `ShutIn` is a control on the well itself, not a removed well: the source is exactly zero and the

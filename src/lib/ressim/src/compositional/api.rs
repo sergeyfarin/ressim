@@ -954,16 +954,17 @@ impl CaseConfig {
     }
 
     /// Refuse a well that is told to inject at a rate while it has no stream, from the start or
-    /// from an event on. The control and the stream can change in different events, so each event
-    /// is checked against what is in force when it applies.
+    /// from an event on. The control and the stream can change in different events, so what is
+    /// checked is the state in force over each interval. Events at the start of the run apply
+    /// before it, so the state they replace is never in force.
     fn validate_rate_injector_streams(&self) -> Result<(), ConfigError> {
-        let check = |field: String, control: &WellControlConfig, has_stream: bool| {
+        let check = |field: &str, control: &WellControlConfig, has_stream: bool| {
             let injects_at_a_rate = control_from_config(control)
                 .rate_target_and_limit()
                 .is_some_and(|(target, _)| target > 0.0);
             if injects_at_a_rate && !has_stream {
                 return Err(ConfigError::Rejected {
-                    field,
+                    field: field.to_string(),
                     reason: "a positive rate target injects, and the well has no stream to inject"
                         .to_string(),
                 });
@@ -971,21 +972,25 @@ impl CaseConfig {
             Ok(())
         };
         for well in &self.wells {
+            let mut field = format!("wells[{}].control", well.id);
             let mut control = &well.control;
             let mut has_stream = well.inject_water || well.injection_composition.is_some();
-            check(format!("wells[{}].control", well.id), control, has_stream)?;
             for (index, event) in self.schedule.iter().enumerate() {
                 if event.well != well.id {
                     continue;
                 }
+                if !crate::schedule::event_reached(0.0, event.time_days) {
+                    check(&field, control, has_stream)?;
+                }
+                field = format!("schedule[{index}]");
                 if let Some(changed) = &event.change.control {
                     control = changed;
                 }
                 if let Some(changed) = &event.change.injection {
                     has_stream = changed.to_injected().is_some();
                 }
-                check(format!("schedule[{index}]"), control, has_stream)?;
             }
+            check(&field, control, has_stream)?;
         }
         Ok(())
     }
