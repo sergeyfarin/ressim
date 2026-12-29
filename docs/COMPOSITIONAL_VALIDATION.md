@@ -755,6 +755,8 @@ before → after.
 - **Replays.** SPE3 to 15 years (8,761 values) and SPE5 Case 1 to its shut-in (562,540 values) are
   identical to those before the change, wall time aside. In both, and in the `flowexp_comp` record
   cases, no evaluation finds a well with a stream at or above its connection pressure.
+- **With #275.** On `5415582`, which merges it, both replays are identical to those of `5d322bb`, the
+  `master` it merges, and the three surveys print what they did on `0907187`.
 
 Reproduce, release build (about three minutes, and under one for the staggered survey):
 
