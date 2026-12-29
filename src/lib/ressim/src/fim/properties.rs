@@ -14,6 +14,8 @@
 
 use crate::ReservoirSimulator;
 use crate::ad::{Ad, Scalar};
+#[cfg(test)]
+use crate::fim::flux::cell_evaluation_count;
 use crate::fim::state::HydrocarbonState;
 
 /// How far apart, relative to Rs, the DRSDT0 cap and Rs_sat may be and still count as the
@@ -209,6 +211,8 @@ pub(crate) fn cell_accumulation_generic<S: Scalar>(
     prev_hydrocarbon_var: f64,
     prev_regime: HydrocarbonState,
 ) -> [S; 3] {
+    #[cfg(test)]
+    cell_evaluation_count::note(cell_evaluation_count::Site::SeparateAccumulation);
     let props = cell_props_generic(sim, regime, p, sw, hydrocarbon_var, drsdt0_base_rs);
     let previous = previous_inventory(
         sim,

@@ -58,8 +58,9 @@ pub(crate) struct FaceCellProps<S> {
     bg: S,
 }
 
-/// Test-only count of cell evaluations on this thread (#265). It sits in [`face_cell_props`], which
-/// every evaluation for a face goes through, so a face evaluating its own two cells is counted too.
+/// Test-only count of cell evaluations on this thread (#265). Each [`Site`](cell_evaluation_count::Site)
+/// is noted inside the function that evaluates, not in the assembler's loop, so an evaluation is
+/// counted whoever asks for it.
 #[cfg(test)]
 pub(crate) mod cell_evaluation_count {
     use std::cell::Cell;
@@ -68,7 +69,8 @@ pub(crate) mod cell_evaluation_count {
     pub(crate) enum Site {
         /// [`face_cell_props`], whoever calls it.
         FaceProps,
-        /// `accumulation_jacobian_blocks_for_state`, which evaluates every cell on its own.
+        /// `cell_accumulation_generic`, which evaluates a cell for its accumulation alone, where the
+        /// assembler takes the accumulation from the properties its faces read.
         SeparateAccumulation,
     }
 

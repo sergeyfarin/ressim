@@ -76,8 +76,6 @@ pub(crate) fn accumulation_jacobian_blocks_for_state(
         .iter()
         .enumerate()
         .map(|(cell_idx, cell)| {
-            #[cfg(test)]
-            cell_evaluation_count::note(cell_evaluation_count::Site::SeparateAccumulation);
             let prev_cell = previous_state.cell(cell_idx);
             accumulation_jacobian_block(
                 sim,
