@@ -1143,7 +1143,9 @@ fn comp_spe5_seed_recovery_well_control_change_is_rejected() {
     {
         totals.push(super::wells::WellSurfaceVolumes::zero(true));
     }
-    let case = CompositionalCase::restore(&checkpoint).expect("restore probe case");
+    let case = CompositionalCase::restore(&checkpoint)
+        .expect("restore probe case")
+        .from_control_guess_for_test();
     let fixture: Value = serde_json::from_str(
         &std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
