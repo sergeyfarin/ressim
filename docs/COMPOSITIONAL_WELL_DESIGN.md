@@ -146,8 +146,13 @@ flipping, but it also accepted a well on its limit delivering up to 5% more than
 solve converges with a well on its limit past its target, it continues from that state with the well
 held to its target: the limit then binds only if it falls short, with no margin. If that converges, it
 is the step's answer. If not, for instance because the target needs crossflow, the well stays on its
-limit. The extra iterations count in the attempt's report. Black-oil has the same margin and no such
-rule.
+limit. Several such wells are held to their targets together first, and one by one if that fails, so a
+well that cannot reach its target does not keep another off its own. "Past its target" is judged
+against the target, however small, and a continuation always takes at least one update, because a tiny
+target is within the rate row's absolute tolerance of the limit. The extra iterations count in the
+attempt's report, and each continuation keeps its own histories there (`NewtonReport::continuations`).
+Black-oil has the same margin and no such rule
+([#316](https://github.com/sergeyfarin/ressim/issues/316)).
 
 The margin is 5% of the target with no floor, as in black-oil. Until #208 it was 5% of
 `max(|target|, 1)`, so a target smaller than one m³/day or mol/day stayed on its limit while the
