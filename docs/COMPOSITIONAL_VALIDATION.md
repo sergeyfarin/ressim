@@ -682,6 +682,78 @@ No existing black-oil benchmark tolerance is changed by any of this.
 
 ## 8. Completion records
 
+### C10 / #295 — a well past its shut-off closes instead of reversing (2026-12-29)
+
+**Defect.** The well model took a well's direction from the pressures. An injector below its cell
+pressure produced the cell's own fluid, on BHP control or held at a rate limit, with one completion or
+several. A rate producer that carried an injection stream injected it when its BHP limit was above the
+cell pressure. Ternary cell at 150 bar, `z = [0.2, 0.5, 0.3]`, stream of pure component 1, mol/day into
+the cell:
+
+| Well | Before | After |
+| --- | ---: | ---: |
+| Injector, BHP 160 bar | 16,184,008 / 0 / 0 | the same |
+| Injector, BHP 140 bar | −3,233,584 / −9,183,922 / −2,106,956 | 0 |
+| Rate injector held at a limit of 140 bar | −3,233,584 / −9,183,922 / −2,106,956 | 0 |
+| Rate producer carrying the stream, held at a limit of 160 bar | 16,184,008 / 0 / 0 | 0 |
+
+**Change.** The direction comes from the configuration, and a well past its shut-off has zero rate
+([the well design](COMPOSITIONAL_WELL_DESIGN.md#injector)). Newton's stop at a producer's shut-off
+(#291) covers injectors too, from their first crossing. A rate injector without a stream is now the
+typed `MissingInjectionComposition` error; it was silently closed.
+
+**Effect on Newton.** `comp_newton_injector_shut_off_survey` mirrors the #291 survey: injectors fill
+cells while the cells' own fluid is withdrawn. The grid is columns of 1, 2 and 4 cells with one
+injector: five fluid compositions, 120 to 280 bar, BHP from 5 bar below to 80 bar above that, well
+indices 1 to 1e3, 0 to 0.2 cell volumes withdrawn per 30 days, and steps of 0.3, 3 and 30 days. The
+other rows are 400 seeded random cases each. Before is `164e54f`, after is `6e3a95c`; each pair is
+before → after.
+
+| Injectors | Stream | First attempts that fail | Steps that exhaust the ladder | Newton iterations |
+| --- | --- | ---: | ---: | ---: |
+| One, one completion (grid of 4,860) | cells' own | 0 → 0 | 0 → 0 | 21,952 → 19,866 |
+| Two, one completion each | cells' own | 119 → 90 | 0 → 0 | 5,955 → 5,036 |
+| One, two completions | cells' own | 14 → 14 | 0 → 0 | 2,218 → 2,219 |
+| One, three completions | cells' own | 7 → 7 | 0 → 0 | 2,162 → 2,162 |
+| One, three completions 0.1 bar of head apart | cells' own | 183 → 183 | 0 → 0 | 3,412 → 3,412 |
+| Two, two completions each | cells' own | 239 → 219 | 43 → 41 | 7,750 → 7,132 |
+| One, one completion (grid of 4,860) | lighter | 18 → 0 | 0 → 0 | 24,795 → 21,037 |
+| Two, one completion each | lighter | 286 → 225 | 28 → 28 | 28,470 → 25,160 |
+| One, two completions | lighter | 70 → 66 | 0 → 0 | 2,827 → 2,809 |
+| One, three completions | lighter | 114 → 113 | 0 → 0 | 3,155 → 3,154 |
+| One, three completions 0.1 bar of head apart | lighter | 223 → 222 | 0 → 0 | 4,810 → 4,804 |
+| Two, two completions each | lighter | 361 → 345 | **69 → 74** | 33,269 → 31,984 |
+
+"Lighter" is an even mix of the cells' own fluid and the first component.
+
+- **One row exhausts the ladder more often.** Over both streams, nine steps with two injectors of two
+  completions now fail at every size and six no longer do. In all nine, the answer before had the
+  injector with the lower BHP producing from both completions. Closed instead, it ends in the
+  `Crossflow` that V1 rejects, because the other injector raises one of its two cells past its BHP
+  first ([#302](https://github.com/sergeyfarin/ressim/issues/302) covers such rejections at an
+  iterate).
+- **First attempts lost.** None on either grid. With two injectors of one completion, 11 that
+  converged now need a shorter step, and 101 that failed now converge. In all 11 the answer before had
+  an injector producing.
+- **The stop is needed.** With injectors closed but no stop, 48 and 153 first attempts fail on the two
+  grids. With the producers' rule, which stops from the second crossing on, 31 and 72 fail.
+- **Producers are unchanged.** The #291 survey prints the same counts, and the same pressures to the
+  last bit.
+- **Replays.** SPE3 to 15 years (8,761 values) and SPE5 Case 1 to its shut-in (562,540 values) are identical
+  to those before the change, wall time aside. In both, and in the `flowexp_comp` record cases, no evaluation finds a well
+  with a stream at or above its connection pressure.
+
+Reproduce, release build (about three minutes):
+
+```bash
+cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_newton_injector_shut_off_survey -- --ignored --nocapture
+```
+
+For the *before* column, in a scratch worktree, first run
+`git checkout 164e54f -- src/lib/ressim/src/compositional/newton.rs src/lib/ressim/src/compositional/wells.rs`
+and delete the test `comp_newton_a_well_held_at_its_limit_keeps_its_direction`, which needs the new
+code. Machine: 4-core Intel Xeon at 2.30 GHz, rustc 1.97.0.
+
 ### C10 / #291 — Newton stops cycling across a producer's shut-off (2026-12-27)
 
 **Defect.** A producer that drew its cell down to its BHP within one step made Newton alternate
