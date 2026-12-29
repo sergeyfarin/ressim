@@ -176,7 +176,7 @@ pub struct AssemblyResult {
     pub well_bhp: Vec<f64>,
     /// Whether each well was on its BHP limit at this iterate.
     pub well_on_bhp_limit: Vec<bool>,
-    /// How far each well on its BHP limit delivers past its rate target, scaled
+    /// How far each well on its BHP limit delivers past its rate target, as a fraction of it
     /// ([`super::wells::WellEvaluation::limit_surplus`]).
     pub well_limit_surplus: Vec<f64>,
     /// One rate-control row per well whose rate equation is active. The BHP unknown is eliminated

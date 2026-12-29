@@ -469,8 +469,9 @@ pub struct WellEvaluation {
     /// The active rate equation, or `None` when the well is on BHP control — either because that
     /// is its declared control or because its rate target binds its BHP limit.
     pub constraint: Option<RateConstraint>,
-    /// How far a rate-controlled well on its BHP limit delivers past its target, over
-    /// [`RateConstraint::scale`]. Zero for a well that is not, or that falls short of its target.
+    /// How far a rate-controlled well on its BHP limit delivers past its target, as a fraction of
+    /// the target. Zero for a well that is not on its limit, or that falls short of its target. It
+    /// decides a control, so it has no floor of one unit as [`RateConstraint::scale`] has.
     pub limit_surplus: f64,
 }
 
@@ -1161,11 +1162,6 @@ pub fn rate_constraint_at_bhp(
     rate_constraint_from_result(spec, relperm, &well.id, &result, target, measure)
 }
 
-/// What a rate residual is judged against: the target, floored at one unit.
-fn rate_scale(target: f64) -> f64 {
-    target.abs().max(1.0)
-}
-
 fn rate_constraint_from_result(
     spec: &FluidSpecification,
     relperm: &RelativePermeabilityModel,
@@ -1211,7 +1207,7 @@ fn rate_constraint_from_result(
         residual: achieved - target,
         bhp_derivative,
         cell_jacobian: by_cell,
-        scale: rate_scale(target),
+        scale: target.abs().max(1.0),
         achieved,
     })
 }
@@ -1274,7 +1270,7 @@ fn evaluate_rate_control(
         // With no room between the limit and the search interval there is no rate to go back to.
         let past = (achieved_at_limit - target) * target.signum();
         let limit_surplus = if lo < hi {
-            past.max(0.0) / rate_scale(target)
+            past.max(0.0) / target.abs()
         } else {
             0.0
         };

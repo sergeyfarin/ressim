@@ -1742,6 +1742,148 @@ fn comp_newton_a_rate_producer_that_cannot_reach_its_target_stays_on_its_limit()
     assert!(report.iterations > capped.iterations);
 }
 
+/// Three 100 bar cells, the first two connected and the third on its own, with the producer of the
+/// test above in the first two and a gas injector limited to 130 bar in the third. Targets are signed
+/// and in moles per day.
+fn solve_mixed_pair(
+    producer_target: f64,
+    injector_target: f64,
+    observer: Option<&mut dyn FnMut(&super::newton::NewtonIterate<'_>)>,
+) -> super::newton::NewtonReport {
+    use super::wells::{Completion, CompositionalWell, InjectedFluid, WellControl};
+    let case = column(pinned::ternary().unwrap(), 3, 100.0, &[0.2, 0.5]);
+    let previous = case.previous();
+    let rate = |target_mol_per_day, bhp_limit_bar| WellControl::MolarRate {
+        target_mol_per_day,
+        bhp_limit_bar,
+    };
+    let mut producer = CompositionalWell::single("P", 0, 1.0, rate(producer_target, 97.99));
+    producer.completions.push(Completion {
+        cell: 1,
+        well_index: 1.0,
+        head_offset_bar: 2.0,
+    });
+    let mut injector = CompositionalWell::single("I", 2, 1.0, rate(injector_target, 130.0));
+    injector.injection = Some(InjectedFluid::Hydrocarbon(vec![0.1, 0.9, 0.0]));
+    let wells = [producer, injector];
+    let problem = NewtonProblem {
+        spec: &case.spec,
+        layout: &case.layout,
+        rock: case.rock(),
+        relperm: &relperm(),
+        faces: &case.faces[..1],
+        wells: &wells,
+        previous_moles: &previous,
+        sources: &case.zero_sources(),
+        dt_days: 1e-3,
+        accepted_well_bhp: None,
+    };
+    let options = NewtonOptions::default();
+    let (outcome, report) = solve_newton_observed(&problem, &case.state, None, options, observer);
+    outcome.unwrap_or_else(|e| panic!("{producer_target} and {injector_target}: {e}"));
+    report
+}
+
+/// #313: a well that cannot reach its target does not keep another off its own. Held to their targets
+/// together the two do not converge, so each is tried alone: the injector goes to its target and the
+/// producer, which needs crossflow, stays on its limit (PR #317 review).
+#[test]
+fn comp_newton_one_unreachable_target_does_not_keep_another_well_off_its_own() {
+    let rate = |r: &super::newton::NewtonReport, well: usize| {
+        r.accepted_well_rates[well].iter().sum::<f64>()
+    };
+    let capped = solve_mixed_pair(-1e12, 1e12, None);
+    let [producer, injector] = [rate(&capped, 0) / 1.03, rate(&capped, 1) / 1.03];
+    let report = solve_mixed_pair(producer, injector, None);
+
+    assert_eq!(report.accepted_well_on_bhp_limit, [true, false]);
+    assert!((rate(&report, 0) / rate(&capped, 0) - 1.0).abs() < 1e-7);
+    assert!((rate(&report, 1) / injector - 1.0).abs() < 1e-7);
+    assert_eq!(report.accepted_well_bhp[0], 97.99);
+    assert!((report.accepted_well_bhp[1] - 129.287).abs() < 0.01);
+    let tried: Vec<_> = report
+        .continuations
+        .iter()
+        .map(|c| (c.held_to_target.as_slice(), c.accepted))
+        .collect();
+    assert_eq!(
+        tried,
+        [(&[0, 1][..], false), (&[0][..], false), (&[1][..], true)]
+    );
+}
+
+/// #313: a rejected continuation is not read as the step's outcome. Its residuals stay in its own
+/// report, its work counts in the step's, and an observer can tell its iterates apart (PR #317
+/// review).
+#[test]
+fn comp_newton_a_rejected_continuation_is_reported_apart_from_the_accepted_solve() {
+    let rate = |r: &super::newton::NewtonReport| r.accepted_well_rates[0].iter().sum::<f64>();
+    let capped = solve_mixed_pair(-1e12, 1.0, None);
+    let mut seen = Vec::new();
+    let mut observe =
+        |it: &super::newton::NewtonIterate<'_>| seen.push((it.iteration, it.continuation));
+    let report = solve_mixed_pair(rate(&capped) / 1.03, 1.0, Some(&mut observe));
+
+    let [rejected] = &report.continuations[..] else {
+        panic!("one continuation: {:?}", report.continuations.len());
+    };
+    assert!(!rejected.accepted);
+    let tolerance = NewtonOptions::default().tolerance;
+    assert!(*report.residual_history.last().unwrap() <= tolerance);
+    assert!(rejected.report.residual_history.last().copied() > Some(tolerance));
+    let own = report.residual_history.len();
+    assert_eq!(report.iterations, own + rejected.report.iterations);
+    let numbers: Vec<usize> = seen.iter().map(|(iteration, _)| *iteration).collect();
+    assert_eq!(numbers, (1..=seen.len()).collect::<Vec<_>>());
+    assert!(seen[..own].iter().all(|(_, part)| part.is_none()));
+    assert!(seen[own..].iter().all(|(_, part)| *part == Some(1)));
+    assert!(seen.len() > own);
+}
+
+/// #313: whether a well delivers past its target is judged against the target. An injector asked for
+/// 1e-7 mol/day is within the rate row's absolute 1e-8 of any answer in the margin, and stayed 3% past
+/// its target (PR #317 review).
+#[test]
+fn comp_newton_a_tiny_rate_target_is_kept_inside_the_margin_too() {
+    use super::wells::{CompositionalWell, InjectedFluid, WellControl};
+    let case = column(pinned::ternary().unwrap(), 1, 100.0, &[0.2, 0.5]);
+    let previous = case.previous();
+    let solve = |well_index: f64, target_mol_per_day: f64, options| {
+        let control = WellControl::MolarRate {
+            target_mol_per_day,
+            bhp_limit_bar: 130.0,
+        };
+        let mut well = CompositionalWell::single("I", 0, well_index, control);
+        well.injection = Some(InjectedFluid::Hydrocarbon(vec![0.1, 0.9, 0.0]));
+        let problem = NewtonProblem {
+            spec: &case.spec,
+            layout: &case.layout,
+            rock: case.rock(),
+            relperm: &relperm(),
+            faces: &case.faces,
+            wells: &[well],
+            previous_moles: &previous,
+            sources: &case.zero_sources(),
+            dt_days: 1.0,
+            accepted_well_bhp: None,
+        };
+        let (outcome, report) = solve_newton(&problem, &case.state, options);
+        outcome.unwrap_or_else(|e| panic!("target {target_mol_per_day:e}: {e}"));
+        report
+    };
+    let rate = |r: &super::newton::NewtonReport| r.accepted_well_rates[0].iter().sum::<f64>();
+    let per_index = rate(&solve(1e-12, 1e12, NewtonOptions::default())) / 1e-12;
+    let capacity = 1.006e-7;
+    let target = capacity / 1.03;
+    for options in [NewtonOptions::default(), from_control_guess()] {
+        let report = solve(capacity / per_index, target, options);
+        assert_eq!(report.accepted_well_on_bhp_limit, [false]);
+        let miss = rate(&report) / target - 1.0;
+        assert!(miss.abs() < 1e-3, "{:?}: {miss:e}", options.well_bhp_start);
+        assert!((report.accepted_well_bhp[0] - 129.291).abs() < 0.01);
+    }
+}
+
 /// #313 diagnostic: one-cell rate producers solved from both starts. Prints how many
 /// pairs that converge end on different controls or pressures, how many wells stay on their limit past
 /// their target, and the Newton iterations; asserts nothing.
