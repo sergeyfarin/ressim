@@ -65,8 +65,9 @@ fn comp_spe5_dump_report_states() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(216);
     let text = std::fs::read_to_string(spe5_dir().join("case.json")).expect("read case.json");
-    let mut case =
-        CompositionalCase::new(serde_json::from_str(&text).expect("parse")).expect("admissible");
+    let mut case = CompositionalCase::new(serde_json::from_str(&text).expect("parse"))
+        .expect("admissible")
+        .from_control_guess_for_test();
     let dt = 30.4375;
     let mut states = Vec::new();
     for month in 1..=last {

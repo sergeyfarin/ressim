@@ -1889,6 +1889,15 @@ impl CompositionalCase {
         &mut self.options
     }
 
+    /// Test-only: this case with every solve started at the control's plain guess, as before #275.
+    /// The #116 diagnostics take it: their recorded numbers, and the one attempt per timestep size
+    /// that some of them count on, are from that start.
+    #[cfg(test)]
+    pub(crate) fn from_control_guess_for_test(mut self) -> Self {
+        self.options.newton.well_bhp_start = super::newton::WellBhpStart::ControlGuess;
+        self
+    }
+
     /// The fluid specification, for diagnostics that need to re-flash a cell.
     #[cfg(test)]
     pub(crate) fn spec_for_test(&self) -> &FluidSpecification {

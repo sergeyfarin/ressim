@@ -140,11 +140,15 @@ fn replay(refine: bool, n1: bool, recovery: bool, line_search: bool, damping: f6
 
     let mut case = if seed == "scratch" {
         let text = std::fs::read_to_string(spe5_dir().join("case.json")).expect("read case.json");
-        CompositionalCase::new(serde_json::from_str(&text).expect("parse")).expect("admissible")
+        CompositionalCase::new(serde_json::from_str(&text).expect("parse"))
+            .expect("admissible")
+            .from_control_guess_for_test()
     } else {
         let text = std::fs::read_to_string(spe5_dir().join(&seed)).expect("read the seed");
         let checkpoint: Checkpoint = serde_json::from_str(&text).expect("parse the seed");
-        CompositionalCase::restore(&checkpoint).expect("restore the seed")
+        CompositionalCase::restore(&checkpoint)
+            .expect("restore the seed")
+            .from_control_guess_for_test()
     };
     case.timestep_options_mut_for_test().max_attempts = max_attempts;
 
