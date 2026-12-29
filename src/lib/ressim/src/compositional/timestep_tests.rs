@@ -4,7 +4,7 @@ use super::accumulation::{cell_inventory, flash_cell};
 use super::assembly::{AssemblyError, Face};
 use super::flux::{FluxError, Gravity};
 use super::layout::CompositionalLayout;
-use super::newton::{NewtonError, NewtonOptions};
+use super::newton::{NewtonError, NewtonOptions, WellBhpStart};
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalCellState, CompositionalState, RockView};
 use super::timestep::{CompositionalRun, FailureKind, TimestepOptions, classify};
@@ -251,6 +251,97 @@ fn comp_rollback_a_rejected_step_leaves_a_non_empty_well_ledger_alone() {
     );
     assert_eq!(run.state(), &state_before, "the accepted state moved");
     assert_eq!(run.time_days(), time_before, "the clock moved");
+}
+
+/// One cell of the ternary at 100 bar with a molar-rate producer, stepped once by `dt_days`.
+/// `target_fraction` is of the cell's moles, per day; the BHP limit is 10 bar.
+fn step_rate_producer(
+    target_fraction: f64,
+    dt_days: f64,
+    options: TimestepOptions,
+) -> super::timestep::StepReport {
+    let spec = pinned::ternary().unwrap();
+    let layout = CompositionalLayout::new(3, 1, 0, 0).unwrap();
+    let cell = CompositionalCellState::new(100.0, vec![0.0, 0.3]).unwrap();
+    let mut run = CompositionalRun::new(CompositionalState::new(&layout, vec![cell]).unwrap());
+    let rock = rock();
+    let total: f64 = run.accepted_inventory(&spec, &rock).unwrap()[0]
+        .iter()
+        .sum();
+    let control = WellControl::MolarRate {
+        target_mol_per_day: -target_fraction * total,
+        bhp_limit_bar: 10.0,
+    };
+    let well = CompositionalWell::single("P", 0, 1.0, control);
+    run.step(
+        &spec,
+        &layout,
+        &rock,
+        &relperm(),
+        &[],
+        std::slice::from_ref(&well),
+        &zero_sources(1),
+        dt_days,
+        options,
+    )
+}
+
+/// #275: a solve that fails from the solved start is tried again at the same `dt` from the
+/// control's guess, before the step is cut, and both are in the report.
+#[test]
+fn comp_rollback_a_failed_solved_start_is_retried_from_the_guess_at_the_same_dt() {
+    let report = step_rate_producer(0.1, 1.0, TimestepOptions::default());
+    assert_eq!(report.accepted_dt_days, Some(1.0));
+    assert_eq!(report.attempts.len(), 2);
+    let [first, second] = &report.attempts[..] else {
+        unreachable!()
+    };
+    assert_eq!((first.dt_days, second.dt_days), (1.0, 1.0));
+    assert!(first.failure.is_some());
+    assert!(second.failure.is_none());
+    // Half way from the 10 bar limit to the cell; the solved start is nearer the cell.
+    assert_eq!(second.newton.starting_well_bhp, [55.0]);
+    assert!(first.newton.starting_well_bhp[0] > 55.0);
+}
+
+/// #275: the second start does not use up the ladder. `max_attempts` bounds the timestep sizes, and
+/// every size begins again from the solved start. A well whose two starts are the same, here one
+/// on its limit, is not tried twice, and neither is one asked to start from the guess.
+#[test]
+fn comp_rollback_the_second_start_does_not_shorten_the_ladder() {
+    let impossible = |well_bhp_start| TimestepOptions {
+        max_attempts: 3,
+        newton: NewtonOptions {
+            max_iterations: 1,
+            well_bhp_start,
+            ..Default::default()
+        },
+        ..TimestepOptions::default()
+    };
+    let sizes = |target_fraction, start| {
+        let report = step_rate_producer(target_fraction, 1.0, impossible(start));
+        assert!(!report.succeeded());
+        assert_eq!(report.failure.as_ref().unwrap().0, FailureKind::Budget);
+        let attempts = report.attempts.iter();
+        attempts
+            .map(|a| (a.dt_days, a.newton.starting_well_bhp[0] == 55.0))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        sizes(0.02, WellBhpStart::SolvedRate),
+        [
+            (1.0, false),
+            (1.0, true),
+            (0.5, false),
+            (0.5, true),
+            (0.25, false),
+            (0.25, true)
+        ]
+    );
+    let once = [(1.0, true), (0.5, true), (0.25, true)];
+    assert_eq!(sizes(0.02, WellBhpStart::ControlGuess), once);
+    // A target beyond what the limit delivers.
+    assert_eq!(sizes(1e6, WellBhpStart::SolvedRate), once);
 }
 
 /// The retry ladder halves `dt` and records every attempt, so what was tried is inspectable

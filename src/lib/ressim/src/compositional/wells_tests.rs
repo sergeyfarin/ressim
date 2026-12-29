@@ -1885,3 +1885,70 @@ fn comp_well_completion_pair_blocks_are_added_only_for_rate_controls() {
         face_graph + 2
     );
 }
+
+/// #275: the solved start meets the target of every kind of rate well at frozen cells, inside its
+/// limit. It leaves alone a well that has no rate equation to solve.
+#[test]
+fn comp_well_the_solved_start_meets_the_rate_target() {
+    use super::accumulation::evaluate_cell;
+    use super::wells::{initial_bhp_guesses, solved_bhp_guesses};
+    let spec = spec_with_surface();
+    let cells = vec![cell(150.0, &[0.2, 0.5]), cell(152.0, &[0.2, 0.5])];
+    let evaluations: Vec<_> = cells
+        .iter()
+        .enumerate()
+        .map(|(index, c)| evaluate_cell(&spec, index, c).unwrap())
+        .collect();
+    let rate_well = |control, injection: Option<Vec<f64>>| {
+        let mut well = CompositionalWell::single("W", 0, WELL_INDEX, control);
+        well.completions.push(Completion {
+            cell: 1,
+            well_index: WELL_INDEX,
+            head_offset_bar: 1.0,
+        });
+        well.injection = injection.map(InjectedFluid::Hydrocarbon);
+        well
+    };
+    let molar = |target_mol_per_day, bhp_limit_bar| WellControl::MolarRate {
+        target_mol_per_day,
+        bhp_limit_bar,
+    };
+    let surface = |target_m3_per_day, bhp_limit_bar| WellControl::SurfaceRate {
+        target_m3_per_day,
+        phase: SurfacePhase::Vapour,
+        bhp_limit_bar,
+    };
+    let gas = || Some(vec![0.1, 0.9, 0.0]);
+    let solve = |well: &CompositionalWell| {
+        let wells = std::slice::from_ref(well);
+        let guess = initial_bhp_guesses(wells, &cells)[0];
+        let solved = solved_bhp_guesses(&spec, &relperm(), wells, &cells, &evaluations, 1e-8)[0];
+        (guess, solved)
+    };
+
+    for (name, well) in [
+        ("molar producer", rate_well(molar(-1e8, 20.0), None)),
+        ("surface producer", rate_well(surface(-1e6, 20.0), None)),
+        ("molar injector", rate_well(molar(1e8, 400.0), gas())),
+        ("surface injector", rate_well(surface(1e6, 400.0), gas())),
+    ] {
+        let (guess, solved) = solve(&well);
+        let at = |bhp| {
+            super::wells::evaluate_well_control(&spec, &relperm(), &well, &evaluations, bhp)
+                .unwrap()
+                .constraint
+                .unwrap_or_else(|| panic!("{name}: the target is beyond the limit"))
+        };
+        assert!(at(guess).residual.abs() > 0.1 * at(guess).scale, "{name}");
+        let met = at(solved);
+        assert!(met.residual.abs() <= 1e-8 * met.scale, "{name}: {met:?}");
+    }
+
+    for (name, well) in [
+        ("on its limit", rate_well(molar(-1e12, 20.0), None)),
+        ("BHP control", producer(120.0)),
+    ] {
+        let (guess, solved) = solve(&well);
+        assert_eq!(guess, solved, "{name}");
+    }
+}

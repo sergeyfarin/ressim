@@ -1766,9 +1766,10 @@ impl CompositionalCase {
     /// timestep.
     ///
     /// The accepted-state value uses the checkpointed flowing BHPs, so a tiny `dt` isolates the
-    /// accumulation term. Newton does **not** start there: it replaces those BHPs with
-    /// [`super::wells::initial_bhp_guesses`], moved onto every completion's flowing side, which
-    /// changes the well rates and constraint rows.
+    /// accumulation term. Newton does **not** start there, and the second value is its first
+    /// residual from the control's plain guess ([`super::wells::initial_bhp_guesses`]), where the
+    /// #116 records started. That is the timestep loop's second start since #275, not its first.
+    ///
     /// Both numbers are returned separately; do not use the accepted-state value as Newton's
     /// starting residual.
     ///

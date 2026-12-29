@@ -159,13 +159,15 @@
 
 use crate::fluid::specification::FluidSpecification;
 
-use super::accumulation::CellEvaluation;
+use super::accumulation::{CellEvaluation, evaluate_cell};
 use super::assembly::{AssemblyError, AssemblyResult, Face, assemble_with_well_bhp};
 use super::layout::{CellPrimary, CompositionalLayout};
 use super::linear::{self, LinearFailure, LinearOptions, LinearSolveReport};
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalCellState, CompositionalState, RockView, StateError, TrialState};
-use super::wells::{CompositionalWell, WellControl, initial_bhp_guesses, rate_bhp_interval};
+use super::wells::{
+    CompositionalWell, WellControl, initial_bhp_guesses, rate_bhp_interval, solved_bhp_guesses,
+};
 
 /// How close to the domain boundary a step is allowed to land.
 ///
@@ -333,6 +335,8 @@ impl FailedLineSearch {
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewtonReport {
     pub iterations: usize,
+    /// The BHP each well started the solve at, in the order the wells were given.
+    pub starting_well_bhp: Vec<f64>,
     /// Scaled residual norm after each iteration, so a stall is visible as a shape rather than a
     /// single number.
     pub residual_history: Vec<f64>,
@@ -377,7 +381,7 @@ pub struct NewtonOptions {
     pub max_iterations: usize,
     /// Which linear solve each iteration uses, and its settings.
     pub linear: LinearOptions,
-    /// Where a rate-controlled well's BHP unknown starts. Off by default (#116).
+    /// Where a rate-controlled well's BHP unknown starts.
     pub well_bhp_start: WellBhpStart,
 }
 
@@ -385,9 +389,14 @@ pub struct NewtonOptions {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WellBhpStart {
     /// The control's own guess ([`super::wells::initial_bhp_guesses`]), independent of history,
-    /// so a retry starts where a fresh step does. The default.
-    #[default]
+    /// so a retry starts where a fresh step does. The timestep loop falls back to it when a solve
+    /// from [`Self::SolvedRate`] fails.
     ControlGuess,
+    /// The BHP that meets the well's target at the starting cells
+    /// ([`super::wells::solved_bhp_guesses`]), or the control's guess where that has no answer.
+    /// Also independent of history. The default (#275).
+    #[default]
+    SolvedRate,
     /// The BHP the well was last accepted at ([`NewtonProblem::accepted_well_bhp`]), when one is
     /// known and finite; the control's guess otherwise. A BHP-controlled or shut-in well always
     /// starts at its control's value. Experimental (#116): it lets a step whose cells are already
@@ -405,7 +414,7 @@ impl Default for NewtonOptions {
             tolerance: 1e-8,
             max_iterations: 20,
             linear: LinearOptions::default(),
-            well_bhp_start: WellBhpStart::ControlGuess,
+            well_bhp_start: WellBhpStart::default(),
         }
     }
 }
@@ -430,12 +439,29 @@ pub struct NewtonProblem<'a> {
     pub accepted_well_bhp: Option<&'a [f64]>,
 }
 
-/// The BHPs a Newton solve starts from, per [`NewtonOptions::well_bhp_start`].
+/// The BHPs a Newton solve starts from, per [`NewtonOptions::well_bhp_start`]. `evaluations` are of
+/// `state`; without a full set [`WellBhpStart::SolvedRate`] is the control's guess, and the first
+/// assembly refuses a set that does not cover the grid.
 fn starting_well_bhp(
     problem: &NewtonProblem<'_>,
     state: &CompositionalState,
-    start: WellBhpStart,
+    evaluations: Option<&[CellEvaluation]>,
+    options: &NewtonOptions,
 ) -> Vec<f64> {
+    let start = options.well_bhp_start;
+    if start == WellBhpStart::SolvedRate
+        && let Some(evaluations) = evaluations
+        && evaluations.len() == state.cells().len()
+    {
+        return solved_bhp_guesses(
+            problem.spec,
+            problem.relperm,
+            problem.wells,
+            state.cells(),
+            evaluations,
+            options.tolerance,
+        );
+    }
     let mut guesses = initial_bhp_guesses(problem.wells, state.cells());
     if start == WellBhpStart::LastAccepted
         && let Some(accepted) = problem.accepted_well_bhp
@@ -1209,6 +1235,7 @@ pub(crate) fn solve_newton_observed(
         failed_line_search: None,
         min_pivot: f64::INFINITY,
         linear_history: Vec::new(),
+        starting_well_bhp: Vec::new(),
         accepted_evaluations: Vec::new(),
         accepted_well_rates: Vec::new(),
         accepted_well_bhp: Vec::new(),
@@ -1246,7 +1273,24 @@ pub(crate) fn solve_newton_observed(
         starting_evaluations = None;
     }
     let mut current = state.clone();
-    let mut current_bhp = starting_well_bhp(problem, &current, options.well_bhp_start);
+    // Solving a well's rate needs its cells evaluated, which the first assembly would do anyway. A
+    // cell that cannot be evaluated is left for that assembly to report.
+    let own_evaluations: Option<Vec<CellEvaluation>> = (starting_evaluations.is_none()
+        && options.well_bhp_start == WellBhpStart::SolvedRate
+        && problem.wells.iter().any(|well| well.control.is_rate()))
+    .then(|| {
+        let cells = current.cells().iter().enumerate();
+        cells
+            .map(|(index, cell)| evaluate_cell(problem.spec, index, cell))
+            .collect::<Result<_, _>>()
+            .ok()
+    })
+    .flatten();
+    if own_evaluations.is_some() {
+        starting_evaluations = own_evaluations.as_deref();
+    }
+    let mut current_bhp = starting_well_bhp(problem, &current, starting_evaluations, &options);
+    report.starting_well_bhp.clone_from(&current_bhp);
     // Test-only (#116): the winning line-search trial was assembled before the step, so reuse
     // that assembly at the next iteration instead of assembling the same state twice.
     #[cfg(test)]

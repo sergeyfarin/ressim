@@ -487,6 +487,82 @@ pub fn initial_bhp_guesses(
         .collect()
 }
 
+/// Most updates [`solved_bhp_guesses`] gives one well before it keeps the plain guess.
+const MAX_START_UPDATES: usize = 10;
+
+/// [`initial_bhp_guesses`], with each rate-controlled well's guess replaced by the BHP that meets
+/// its target at these cells (#275).
+///
+/// The rate equation of one well at frozen cells has one unknown, so a few Newton updates solve it
+/// at the cost of the well's own source terms. Each update is kept on the flowing side of every
+/// completion by [`super::newton::admissible_rate_bhp`]. A well on its BHP limit has no rate
+/// equation and keeps the plain guess, as does one whose equation cannot be evaluated or is not
+/// met to `tolerance` of its scale: this is a starting point, so nothing here is an error.
+///
+/// The result depends on the wells and cells alone, so a restarted run starts from the same BHPs
+/// as an uninterrupted one. `evaluations` must be of exactly `cells`.
+pub(super) fn solved_bhp_guesses(
+    spec: &FluidSpecification,
+    relperm: &RelativePermeabilityModel,
+    wells: &[CompositionalWell],
+    cells: &[CompositionalCellState],
+    evaluations: &[CellEvaluation],
+    tolerance: f64,
+) -> Vec<f64> {
+    let mut guesses = initial_bhp_guesses(wells, cells);
+    for (guess, well) in guesses.iter_mut().zip(wells) {
+        if well.control.is_rate()
+            && let Some(solved) =
+                solved_rate_bhp(spec, relperm, well, cells, evaluations, *guess, tolerance)
+        {
+            *guess = solved;
+        }
+    }
+    guesses
+}
+
+/// The BHP at which `well` meets its rate target at frozen cells, starting from `guess`, or `None`
+/// (see [`solved_bhp_guesses`]).
+fn solved_rate_bhp(
+    spec: &FluidSpecification,
+    relperm: &RelativePermeabilityModel,
+    well: &CompositionalWell,
+    cells: &[CompositionalCellState],
+    evaluations: &[CellEvaluation],
+    guess: f64,
+    tolerance: f64,
+) -> Option<f64> {
+    let (target, measure) = match &well.control {
+        WellControl::MolarRate {
+            target_mol_per_day, ..
+        } => (*target_mol_per_day, RateMeasure::Molar),
+        WellControl::SurfaceRate {
+            target_m3_per_day,
+            phase,
+            ..
+        } => (*target_m3_per_day, RateMeasure::Surface(*phase)),
+        WellControl::Bhp { .. } | WellControl::ShutIn => return None,
+    };
+    // The first evaluation also decides the control: at the limit there is no equation to solve.
+    let mut constraint = evaluate_well_control(spec, relperm, well, evaluations, guess)
+        .ok()?
+        .constraint?;
+    let mut bhp = guess;
+    for _ in 0..MAX_START_UPDATES {
+        if constraint.residual.abs() <= tolerance * constraint.scale {
+            return Some(bhp);
+        }
+        let stepped = bhp - constraint.residual / constraint.bhp_derivative;
+        if !stepped.is_finite() {
+            return None;
+        }
+        bhp = super::newton::admissible_rate_bhp(well, cells, bhp, stepped);
+        constraint =
+            rate_constraint_at_bhp(spec, relperm, well, evaluations, bhp, target, measure).ok()?;
+    }
+    (constraint.residual.abs() <= tolerance * constraint.scale).then_some(bhp)
+}
+
 fn control_bhp_guess(well: &CompositionalWell, cells: &[CompositionalCellState]) -> f64 {
     match &well.control {
         WellControl::Bhp { target_bar } => *target_bar,
