@@ -105,6 +105,74 @@ fn one_cell_oil_in_place_sm3(sim: &ReservoirSimulator) -> f64 {
     (1.0 - sim.sat_water[0]) * pore_volume / b_o
 }
 
+#[test]
+fn physics_wells_sources_impes_producer_crosses_minimum_bhp() {
+    const BHP_MIN: f64 = 290.0;
+    for (target, report_dt) in [(1.0, 1.0), (1.0, 0.0625), (0.025, 0.0625)] {
+        let mut sim = one_cell_rate_producer(false, target);
+        let mut previous_time = 0.0;
+        let mut previous_sw = 0.3;
+        let mut produced_oil = 0.0;
+        let mut produced_water = 0.0;
+        let mut saw_rate = false;
+        let mut saw_bhp = false;
+
+        // Begin with a report before the switch to observe both sides even when the
+        // following report is much longer than the depletion transient.
+        let mut report_time = report_dt / 128.0;
+        sim.step(report_time);
+        while report_time < 2.0 {
+            let dt = report_dt.min(2.0 - report_time);
+            sim.step(dt);
+            report_time += dt;
+            assert!(
+                (sim.get_time() - report_time).abs() < 1e-12 && sim.last_solver_warning.is_empty(),
+                "target {target}, report {report_dt}: reached {} of {report_time} d, {}",
+                sim.get_time(),
+                sim.last_solver_warning
+            );
+        }
+
+        for point in sim.rate_history() {
+            // Independent Peaceman PI for the fixture's square, isotropic cell,
+            // with mobilities from the beginning of each IMPES substep.
+            let se: f64 = (previous_sw - 0.1) / 0.8;
+            let mobility = (1.0 - se).powi(2) + se.powi(2) / 0.5;
+            let pi = 8.526_988_8e-3 * 2.0 * std::f64::consts::PI * 100.0 * mobility
+                / (0.28 * 10.0 / 2.0_f64.sqrt() / 0.1).ln();
+            let pressure = point.avg_reservoir_pressure;
+            let deliverable = pi * (pressure - BHP_MIN).max(0.0);
+            let rate = point.total_production_liquid_reservoir;
+            assert!(pressure.is_finite() && pressure >= BHP_MIN - 1e-6);
+            assert!((rate - target.min(deliverable)).abs() < 1e-8);
+            if point.producer_bhp_limited_fraction == 1.0 {
+                saw_bhp = true;
+                assert!(deliverable <= target + 1e-8);
+            } else {
+                assert_eq!(point.producer_bhp_limited_fraction, 0.0);
+                assert!(!saw_bhp && deliverable >= target - 1e-8);
+                saw_rate = true;
+            }
+
+            let dt = point.time - previous_time;
+            produced_oil += point.total_production_oil * dt;
+            produced_water += (point.total_production_liquid - point.total_production_oil) * dt;
+            previous_time = point.time;
+            previous_sw = point.avg_water_saturation;
+        }
+        assert!(saw_rate && saw_bhp);
+        assert_eq!(sim.wells[0].flowing_bhp, Some(BHP_MIN));
+        assert!((sim.pressure[0] - BHP_MIN).abs() < 1e-3);
+
+        let dp = sim.pressure[0] - 300.0;
+        let pv = 20.0 * crate::math::exp(1e-6 * dp);
+        let x = 1e-5 * dp;
+        let water_in_place = sim.sat_water[0] * pv * (1.0 + x + 0.5 * x * x);
+        assert!((one_cell_oil_in_place_sm3(&sim) + produced_oil - 14.0).abs() < 14e-6);
+        assert!((water_in_place + produced_water - 6.0).abs() < 14e-6);
+    }
+}
+
 /// #216: a producer whose target the cell can sustain for the whole run stays on rate, delivers
 /// its target and follows the closed-cell ODE. The oracle values are
 /// `python3 tools/blackoil_control_switch/oracle.py tools/blackoil_control_switch/ladder.json`,

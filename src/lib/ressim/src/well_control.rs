@@ -300,7 +300,7 @@ impl ReservoirSimulator {
         }
     }
 
-    fn well_control_group_indices(&self, well: &Well) -> Vec<usize> {
+    pub(crate) fn well_control_group_indices(&self, well: &Well) -> Vec<usize> {
         let group_key = self.well_control_group_key(well);
         self.wells
             .iter()
@@ -575,9 +575,14 @@ impl ReservoirSimulator {
             return None;
         }
 
-        // Hysteresis margin: stay BHP-limited until achievable rate exceeds
-        // target by this fraction, preventing control mode oscillation.
-        let bhp_margin = target_rate * 0.05;
+        // Single-completion producers use the intersection of the rate target and the
+        // BHP connection law. Switching ahead of that intersection overdelivers.
+        // Other well configurations retain their existing margin.
+        let bhp_margin = if !well.injector && wells.len() == 1 {
+            0.0
+        } else {
+            target_rate * 0.05
+        };
 
         if well.injector {
             let bhp_limit = config.bhp_limit;
