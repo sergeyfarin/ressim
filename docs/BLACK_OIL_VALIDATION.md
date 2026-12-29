@@ -1311,6 +1311,61 @@ No row is inconclusive. The gated regressions this leaves are
 with one completion. Multi-completion allocation is #217's; phase appearance is #218's. Nothing
 here exercises a PVT table, an injector, or a well that switches back from BHP to rate.
 
+### #209 — single-completion IMPES producer transition
+
+The pressure solve now uses the smaller of the requested rate and the producer's deliverability
+at its BHP floor, with zero flow for nonpositive drawdown. It applies the same constraint during the
+volume-balance correction and in transport. The old trial rejected a control change even after
+the pressure and volume solves had converged. The regression
+`physics_wells_sources_impes_producer_crosses_minimum_bhp` reproduces the stall on `164e54fb`
+at day 0.01354 and checks the repaired connection law and independent component inventory closure.
+
+Replay on `4f45cade` with the commands in the
+[control-switch audit README](../tools/blackoil_control_switch/README.md).
+All 60 runs reached day 2 with no solver warning. Native and the production WASM worker matched
+bit for bit at every report. At the finest report spacing (0.0625 d), each IMPES switch was in
+the accepted substep containing the oracle's switch. The reported flowing BHP was 290 bar after
+the switch.
+
+| Target (m³/day) | Accepted switch bracket (d) | Maximum relative component closure error | Maximum relative interval-average oil-rate error |
+|---:|---:|---:|---:|
+| 0.025 | 0.5625–0.625 | 9.6e-9 | 1.96e-2 |
+| 0.3 | 0.0435524–0.0484084 | 4.3e-9 | 3.4e-4 |
+| 1 | 0.0135742–0.0136123 | 1.8e-9 | 9.5e-5 |
+
+The 0.025 m³/day case still exceeds the 0.1% interval-average rate band. The rate-change measure
+is insensitive at this scale. [#222](https://github.com/sergeyfarin/ressim/issues/222)
+The 0.3 and 1 m³/day cases meet the finest-level bands. All three crossing rows still fail at
+least part of the existing refinement rule. The zero and stays-on-rate controls remain supported.
+The BHP-from-start control meets every band at all five levels and still fails the refinement rule.
+The broader sensitivity audit and release disposition remain open.
+[#212](https://github.com/sergeyfarin/ressim/issues/212)
+
+#### SPE1 cross-solver scorecard
+
+The 30-day cross-solver scorecard changes two IMPES final pressure errors. SPE1 Case 1 improves
+from 1.673 to 1.124 bar. Case 2 rises from 0.406 to 0.662 bar. The Case 2 rerun on canonical
+`164e54fb` reproduced the 0.406 bar result and produced up to 3,208.55 Sm³/day at the
+3,179.74 Sm³/day oil target. On `4f45cade` the maximum is 3,179.74 Sm³/day at each report
+spacing tested. For Case 2, the Flow references at 3 and 1.5 days differ by at most 0.041 bar
+in final cell pressure.
+
+The table uses Flow at 1.5 days and a common grid of 120 checkpoints spaced 30 days apart.
+The mean averages each checkpoint's maximum absolute cell pressure error.
+
+| IMPES report spacing (days) | Base mean / final pressure error (bar) | Fixed mean / final pressure error (bar) |
+|---:|---:|---:|
+| 30 | 2.155 / 0.386 | 2.126 / 0.913 |
+| 15 | 1.264 / 0.318 | 1.275 / 0.318 |
+| 7.5 | 0.693 / 0.186 | 0.685 / 0.199 |
+
+The repaired Case 2 run enforces the oil target and its final pressure error falls under
+report refinement. The 30-day scorecard records the resulting discretization change with
+the existing bands. Repeat the Case 2 pressure checks using
+`OPM_SMALL_CASE=spe1-case2-10x10x3 OPM_SMALL_SOLVER=impes OPM_SMALL_REPORT_DT=<spacing>`
+with `tests::opm_small_direct::opm_small_direct_run_ressim` in release, and generate the
+refined Flow decks with `tests::opm_small_direct::opm_small_direct_write_decks` as in #225 above.
+
 ## #219 — the #216 ladder with FIM honouring the stability limits (2026-12-13)
 
 **Question.** #216 found FIM wrong near a rate-to-BHP switch because it ignored all three user
