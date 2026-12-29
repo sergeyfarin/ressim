@@ -31,6 +31,22 @@ describe('compositionalWellState', () => {
         ]);
         expect(wells.map((w) => w.bhp)).toEqual([150, 50]);
     });
+
+    it('takes the direction of a rate well from the sign of its target, not from its stream', () => {
+        const injectors = (sign: 1 | -1) => {
+            const [injector] = config.wells;
+            const well = { id: injector.id, completions: injector.completions, injection_composition: [1, 0, 0] };
+            return compositionalWellState({
+                ...config,
+                wells: [
+                    { ...well, control: 'molar-rate', target_moles_per_day: sign * 1000, bhp_limit_bar: 100 },
+                    { ...well, control: 'surface-rate', target_m3_per_day: sign * 10, phase: 'vapour', bhp_limit_bar: 100 },
+                ],
+            }).map((w) => w.injector);
+        };
+        expect(injectors(1)).toEqual([true, true]);
+        expect(injectors(-1)).toEqual([false, false]);
+    });
 });
 
 describe('compositionalWellState flowing BHP', () => {

@@ -22,9 +22,9 @@
 //!
 //! **Crossflow is explicitly rejected, not clipped.** The plan permits either implementing it or
 //! rejecting it as outside V1, and forbids silently clipping it. Rejection is what is implemented:
-//! a producer whose connection would take fluid *from* the wellbore, or an injector whose
-//! connection would draw formation fluid *into* it, returns [`WellError::Crossflow`] naming the
-//! completion.
+//! a well that flows from one connection while another would flow against it, a producer's taking
+//! fluid *from* the wellbore or an injector's drawing formation fluid *into* it, returns
+//! [`WellError::Crossflow`] naming the completion.
 //!
 //! The reason it is rejected rather than implemented is that crossflow is the one thing in this
 //! model that genuinely requires a wellbore state. Without it, a producer's stream is just the sum
@@ -33,9 +33,10 @@
 //! depends on every other connection — a coupled wellbore equation that would have to be posed,
 //! solved and validated, and which nothing in V1's scope needs.
 //!
-//! A **single-completion** producer at or above its cell pressure is a different case and is shut
-//! in rather than rejected: there is no other connection for fluid to have come from, so there is
-//! no wellbore mixture being silently invented.
+//! A well **none** of whose completions flows the way it is meant to is a different case and is
+//! shut in rather than rejected: a producer at or above every cell pressure, or an injector at or
+//! below them (#295). There is no other connection for fluid to have come from, so there is no
+//! wellbore mixture being silently invented.
 //!
 //! # With water (V1b, #46)
 //!
@@ -239,7 +240,7 @@ pub struct CompositionalWell {
     /// Connections, in no particular order. At least one.
     pub completions: Vec<Completion>,
     pub control: WellControl,
-    /// What the well injects. Required for an injector.
+    /// What the well injects. Required for an injector; see [`Self::injects`].
     pub injection: Option<InjectedFluid>,
 }
 
@@ -285,6 +286,16 @@ impl CompositionalWell {
             }],
             control,
             injection: None,
+        }
+    }
+
+    /// Whether the well is an injector: a rate control's direction is the sign of its target, and
+    /// any other well injects when it prescribes a stream. The direction does not follow the
+    /// pressures, so a well past its shut-off closes instead of changing sides (#295).
+    pub fn injects(&self) -> bool {
+        match self.control.rate_target_and_limit() {
+            Some((target, _)) => target > 0.0,
+            None => self.injection.is_some(),
         }
     }
 
@@ -677,6 +688,12 @@ pub fn source_at_bhp(
             well: well.id.clone(),
         });
     }
+    // Before the pressures are looked at, so that it does not depend on whether the well flows now.
+    if well.injects() && well.injection.is_none() {
+        return Err(WellError::MissingInjectionComposition {
+            well: well.id.clone(),
+        });
+    }
     // Slots: the cell's block (`N`, or `N+1` with water), then BHP.
     macro_rules! sized {
         ($n:literal, $dry:literal, $wet:literal) => {
@@ -704,8 +721,8 @@ pub fn source_at_bhp(
 /// Seed a flash-derivative row into the well's slot layout.
 ///
 /// `N` is the component count and `M` the slot count (`N + 1`, or `N + 2` with water), so the row
-/// occupies slots `0..N` and the `Sw` and BHP slots stay zero. Writing this over `M` alone is an off-by-one that indexes
-/// a length-`N` row with `N + 1` and panics, which is how it was found.
+/// occupies slots `0..N` and the `Sw` and BHP slots stay zero. Writing this over `M` alone is an
+/// off-by-one that indexes a length-`N` row with `N + 1` and panics, which is how it was found.
 fn seed_cell<const N: usize, const M: usize>(row: &[f64]) -> [f64; M] {
     let mut out = [0.0; M];
     if !row.is_empty() {
@@ -758,12 +775,15 @@ fn source_ad<const N: usize, const M: usize>(
     let p_conn = bhp + completion.head_offset_bar;
     let dp = p_cell - p_conn;
 
-    let injecting = dp.value() < 0.0 && well.injection.is_some();
+    // The rate has a corner at zero drawdown, where it is zero from either side. Its derivatives
+    // there are the flowing side's, so a Newton step that stops on the corner sees the well (#291,
+    // #295, *A well's shut-off* in `newton`).
+    let injector = well.injects();
 
     let mut component_flux = vec![Ad::<M>::constant(0.0); b];
     let reservoir_rate;
 
-    if injecting {
+    if injector && dp.value() <= 0.0 {
         // --- Injector: the prescribed stream, moving at the **perforation cell's** total
         // mobility.
         //
@@ -804,7 +824,7 @@ fn source_ad<const N: usize, const M: usize>(
         // Positive into the cell. The composition carries a BHP derivative and no cell-primary
         // derivative; the mobility carries cell-primary derivatives and none in BHP. Both are
         // right, and keeping them separate is what makes an injector's Jacobian auditable.
-        let q = (-dp) * lambda * completion.well_index;
+        let q = (p_conn - p_cell) * lambda * completion.well_index;
         reservoir_rate = q.value();
         match injection {
             InjectedFluid::Hydrocarbon(z_inj) => {
@@ -826,10 +846,8 @@ fn source_ad<const N: usize, const M: usize>(
                 component_flux[N] = q * w.properties.molar_density(p_conn);
             }
         }
-    } else if dp.value() > 0.0 || (dp.value() == 0.0 && well.injection.is_none()) {
-        // --- Producer: the cell's own fluid. The rate has a corner at zero drawdown, where it is
-        // zero from either side; its derivatives there are the flowing side's, so a Newton step
-        // that stops on the corner sees the well (#291, *A producer's shut-off* in `newton`).
+    } else if !injector && dp.value() >= 0.0 {
+        // --- Producer: the cell's own fluid.
         let mut total_rate = Ad::<M>::constant(0.0);
         for liquid in [true, false] {
             let Some(phase) = cell_phase::<N, M>(spec, relperm, cell, liquid, sw)
@@ -853,9 +871,9 @@ fn source_ad<const N: usize, const M: usize>(
         }
         reservoir_rate = 0.0 - total_rate.value();
     } else {
-        // A producer with dp < 0 and no injection composition, or an injector at dp == 0. A
-        // single-completion producer flowing backwards is not production, and there is no specified
-        // wellbore composition to inject, so the rate is zero rather than something invented.
+        // Past its shut-off the well is closed: a producer whose cell is below the connection
+        // pressure, or an injector whose cell is above it (#295). Flowing the other way would
+        // invent a wellbore composition for the one and produce through the other.
         reservoir_rate = 0.0;
     }
 
@@ -1493,8 +1511,8 @@ fn surface_volume_gradient_single_stage(
 ///
 /// The well's overall direction is decided by the sum of the completions' potentials weighted by
 /// their well indices — a well whose connections mostly draw is a producer — and any completion
-/// flowing against that direction is [`WellError::Crossflow`]. A single-completion well cannot
-/// cross-flow against itself, so its at-or-above-cell-pressure case stays the shut-in it was.
+/// flowing against that direction is [`WellError::Crossflow`]. A well none of whose completions
+/// flows the way it is meant to ([`CompositionalWell::injects`]) is shut in instead.
 pub fn well_source_at_bhp(
     spec: &FluidSpecification,
     relperm: &RelativePermeabilityModel,

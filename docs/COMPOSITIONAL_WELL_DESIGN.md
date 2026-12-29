@@ -63,10 +63,17 @@ re-entering the formation is the wellbore mixture, which depends on every other 
 coupled wellbore equation that would have to be posed, solved and validated, and which nothing in
 V1's scope needs.
 
-A **single-completion** producer at or above its cell pressure is a different case and is shut in
-rather than rejected: there is no other connection for wellbore fluid to have come from, so
-nothing is being silently invented. The distinction between those two cases is the whole content
-of the policy.
+A well **none** of whose completions flows the way it is meant to is a different case and is shut in
+rather than rejected: a producer whose BHP is at or above every cell it is connected to, or an
+injector whose BHP is at or below them (#295). There is no other connection for wellbore fluid to
+have come from, so nothing is being silently invented. The distinction between those two cases is
+the whole content of the policy.
+
+**The pressures never choose a well's direction.** A rate control's direction is the sign of its
+target. Any other well injects when it prescribes a stream and produces when it does not
+(`CompositionalWell::injects`), so turning an injector into a producer on BHP control means clearing
+its stream. Until #295 an injector below its cell pressure produced the cell's fluid, and a rate
+producer that carried a stream injected it when its BHP limit was above the cell pressure.
 
 | Control | Unknowns | Equations |
 | --- | --- | --- |
@@ -237,10 +244,10 @@ answers; since #313 the target wins there. Measurements:
 
 The clip judges "flowing" by the potential the source term evaluates, `p_cell − (bhp + head)`, not
 by `p_cell − head`: one ulp short of the edge the two can round differently, and a clipped BHP that
-the source sees past the edge has a zero `d(rate)/d(bhp)` again. At exactly zero potential that is
-still so for an injector; a producer has the flowing derivative there since #291. The clip requires
-a strictly positive drawdown from both, because a producer started on the edge has no margin against
-its cells' next step. The potential decides on its own: a BHP that flows at the source is kept even
+the source sees past the edge has a zero `d(rate)/d(bhp)` again. At exactly zero potential a well has
+the flowing derivative (producers since #291, injectors since #295). The clip still requires a
+strictly positive drawdown, because a well started on the edge has no margin against its cells' next
+step. The potential decides on its own: a BHP that flows at the source is kept even
 when it is not below the rounded `p_cell − head`. When the 99% point rounds onto the edge, the clip
 bisects between the anchor and that point for the flowing BHP nearest it; the potential never
 increases with the BHP, so the flowing BHPs form one interval and the bisection ends within a few
@@ -350,6 +357,16 @@ The plan's failure mode is avoided because the mobility is a **sum over the phas
 actually holds**, not the injected phase's relative permeability evaluated at the cell's
 saturation. A vapour injector into a single-phase liquid cell still injects, at the liquid's
 mobility, which is the physically right answer rather than a special case.
+
+**At or below its cell pressure an injector is shut in (#295)**, as the black-oil engine's is. That
+gives it the producer's corner, mirrored: filling a cell up to the BHP can overshoot it, and the next
+linearization sees no well. The source at `dp = 0` has the flowing side's derivatives, and a step that
+would take the cell back below its connection pressure lands on it instead. Unlike a producer's, an
+injector's **first** such crossing is stopped too: in the survey that converges solves that otherwise
+fail, and no solve of a single-completion injector was found that needs the jump. Only the first stop
+of a solve is at the first injector to open. A later one is at the last, so that many injectors
+opening at different points of a step do not use up the iteration budget. The rules for several
+completions are the producer's. Evidence: `docs/COMPOSITIONAL_VALIDATION.md`, *C10 / #295*.
 
 The injected **composition** is prescribed and is what enters the cell exactly — `sum_i source_i`
 distributed in the proportions `z_inj`. No flash of the cell's fluid enters the injected stream's
