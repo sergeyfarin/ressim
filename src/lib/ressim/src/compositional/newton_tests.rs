@@ -1117,6 +1117,16 @@ fn solve_rate_producer(
     solve_newton(&problem, &case.state, options)
 }
 
+/// The default options with every rate-controlled well started at its control's plain guess, half
+/// way to its limit. The defects of #163, #175 and #291 appear on the way from there; from the
+/// solved start (#275) most of these solves never meet them, and their tests would pass untested.
+fn from_control_guess() -> NewtonOptions {
+    NewtonOptions {
+        well_bhp_start: super::newton::WellBhpStart::ControlGuess,
+        ..NewtonOptions::default()
+    }
+}
+
 /// #175 (reproduction from the issue): a producer accepted on its 50 bar limit and restarted
 /// rate-controlled at that limit under `WellBhpStart::LastAccepted` gets a first direction that
 /// lowers its BHP below the limit. The BHP is held at the limit and the cells take their step,
@@ -1165,7 +1175,32 @@ fn comp_newton_a_rate_producer_on_its_bhp_limit_still_steps() {
     );
 }
 
-/// #175 (default start, from the issue's first comment): a producer started at its control guess
+/// #275: the solved start leaves the first residual to the cells, and flashes no cell the first
+/// assembly would not have flashed.
+#[test]
+fn comp_newton_the_solved_start_leaves_no_rate_residual_and_costs_no_cell_flash() {
+    let solve = |options| {
+        count_flashes_for_test(|| {
+            solve_rate_producer(100.0, &[0.2, 0.5], 1.0, 0.02, 10.0, 1.0, options, None)
+        })
+    };
+    let ((guessed, from_guess), _) = solve(from_control_guess());
+    let ((solved, from_solved), counts) = solve(NewtonOptions::default());
+    let (guessed, solved) = (guessed.expect("converges"), solved.expect("converges"));
+
+    // The guess, 55 bar, delivers far more than the target; the solved BHP delivers the target.
+    assert_eq!(from_guess.starting_well_bhp, [55.0]);
+    assert!(from_solved.starting_well_bhp[0] > 90.0);
+    // What is left is the cell's own balance for 2% of its moles. The guess starts at the rate row.
+    assert!(from_guess.residual_history[0] > 1.0);
+    assert!(from_solved.residual_history[0] < 0.1);
+    // One flash for the previous inventory and one per iteration.
+    assert_eq!(counts.cell, 1 + from_solved.iterations);
+    let moved = (guessed.cell(0).pressure_bar - solved.cell(0).pressure_bar).abs();
+    assert!(moved < 1e-5, "the two starts disagree by {moved} bar");
+}
+
+/// #175 (from the issue's first comment): a producer started at its control guess
 /// used to creep onto its 25 bar limit, each step bound by the well to 1% of the remaining gap,
 /// until the gap rounded to zero and the bound collapsed. The BHP no longer bounds the cell step.
 #[test]
@@ -1177,7 +1212,7 @@ fn comp_newton_a_rate_producer_does_not_creep_onto_its_bhp_limit() {
         0.5,
         25.0,
         1.0,
-        NewtonOptions::default(),
+        from_control_guess(),
         None,
     );
     outcome.unwrap_or_else(|e| {
@@ -1205,7 +1240,7 @@ fn comp_newton_a_rate_producer_bhp_update_stays_below_its_completion() {
         0.02,
         10.0,
         1.0,
-        NewtonOptions::default(),
+        from_control_guess(),
         None,
     );
     outcome.unwrap_or_else(|e| {
@@ -1267,7 +1302,7 @@ fn solve_two_completion_producer(
         dt_days,
         accepted_well_bhp: None,
     };
-    solve_newton(&problem, &case.state, NewtonOptions::default())
+    solve_newton(&problem, &case.state, from_control_guess())
 }
 
 /// #163 with two completions, as SPE3's producer has: the first full step put the BHP above both
@@ -1563,30 +1598,38 @@ fn comp_newton_a_damped_collapse_names_no_site() {
 }
 
 /// #163/#175 diagnostic: one-cell rate-producer solves over a grid of pressures, compositions,
-/// limits, well indices, targets and timesteps, counted by outcome. Prints the counts; asserts
-/// nothing. `cargo test --release --lib comp_newton_rate_producer_sweep -- --ignored --nocapture`
+/// limits, well indices, targets and timesteps, counted by outcome. A solve that fails from the
+/// solved start is tried again from the control's guess, as the timestep loop does (#275). Prints
+/// the counts; asserts nothing. `cargo test --release --lib comp_newton_rate_producer_sweep -- --ignored --nocapture`
 #[test]
 #[ignore = "diagnostic sweep; prints outcome counts"]
 fn comp_newton_rate_producer_sweep() {
+    use super::newton::WellBhpStart;
     let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
     let mut iterations = 0usize;
     let mut solves = 0usize;
+    let mut second_starts = 0usize;
     for p0 in [50.0, 100.0, 200.0] {
         for z in [[0.2, 0.5], [0.0, 0.3], [0.5, 0.2]] {
             for limit_fraction in [0.1, 0.25, 0.5, 0.8] {
                 for well_index in [0.1, 1.0, 10.0] {
                     for target in [0.01, 0.02, 0.05, 0.1, 0.2, 0.5] {
                         for dt in [1.0, 0.5, 0.25] {
-                            let (outcome, report) = solve_rate_producer(
-                                p0,
-                                &z,
-                                well_index,
-                                target,
-                                limit_fraction * p0,
-                                dt,
-                                NewtonOptions::default(),
-                                None,
-                            );
+                            let solve = |well_bhp_start| {
+                                let options = NewtonOptions {
+                                    well_bhp_start,
+                                    ..NewtonOptions::default()
+                                };
+                                let limit = limit_fraction * p0;
+                                solve_rate_producer(
+                                    p0, &z, well_index, target, limit, dt, options, None,
+                                )
+                            };
+                            let (mut outcome, mut report) = solve(WellBhpStart::SolvedRate);
+                            if outcome.is_err() {
+                                second_starts += 1;
+                                (outcome, report) = solve(WellBhpStart::ControlGuess);
+                            }
                             solves += 1;
                             let key = match outcome {
                                 Ok(_) => {
@@ -1620,7 +1663,7 @@ fn comp_newton_rate_producer_sweep() {
             }
         }
     }
-    println!("rate-producer sweep: {solves} solves");
+    println!("rate-producer sweep: {solves} solves, {second_starts} from the second start");
     for (key, count) in &counts {
         println!("  {count:5}  {key}");
     }
@@ -2599,7 +2642,7 @@ fn comp_newton_a_rate_producer_held_at_its_limit_does_not_cycle_across_its_shut_
             target,
             limit_fraction * p0,
             dt,
-            NewtonOptions::default(),
+            from_control_guess(),
             None,
         );
         let label = format!("{p0} bar, limit {limit_fraction}, target {target}, {dt} d");

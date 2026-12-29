@@ -38,7 +38,9 @@ pub(super) fn seed() -> CompositionalCase {
         .join("../../../opm/compositional/spe5/stall_218_from_scratch.json");
     let text = std::fs::read_to_string(path).expect("read the seed");
     let checkpoint: Checkpoint = serde_json::from_str(&text).expect("parse the seed");
-    CompositionalCase::restore(&checkpoint).expect("restore the seed")
+    CompositionalCase::restore(&checkpoint)
+        .expect("restore the seed")
+        .from_control_guess_for_test()
 }
 
 /// One attempt: its residual history, every linear report, and each iterate's state and BHPs.

@@ -113,7 +113,7 @@ run_thermo() {
     run_filter comp_transport_  11   # C5 LBC and saturations
     run_filter comp_surface_    10   # C5 surface separation
     run_filter comp_domain_      5   # C6 domain sweep, and #75's SPE5 dew-point sweep
-    run_filter comp_api_        30   # C13 engine boundary: payload, snapshot, checkpoint; #263 no second flash
+    run_filter comp_api_        31   # C13 engine boundary: payload, snapshot, checkpoint; #263 no second flash; #275 restored well start
     run_filter comp_layout_     12   # C7 component layout
     run_filter comp_state_      18   # C7 accepted/trial state, checkpoints; #159 dependent roundoff; #263 removed the unused flash cache and its three tests
     run_filter comp_accumulation_ 12  # C8 cell inventory, residual and Jacobian
@@ -122,10 +122,10 @@ run_thermo() {
     run_filter comp_assembly_    10   # C9 global residual and Jacobian assembly; #263 one flash per cell
     run_filter comp_gravity_      9   # C9 gravity subtask
     run_filter comp_relperm_      8   # relative permeability models
-    run_filter comp_newton_      56   # C10 Newton solve and update policy; #170 numerically zero direction on a zero coordinate; #172 step-bound site; #163/#175 rate-well BHP update; #179/#200 step-bound rounding; #174 dependent re-anchoring; #273 dependent-row rounding; #284 starting evaluations; #291 producer shut-off; #295 injector shut-off
-    run_filter comp_rollback_    14   # C10 timestep lifecycle, retry and commit; #263 accepted flashes, fluid-property failure kind; #284 their reuse
+    run_filter comp_newton_      57   # C10 Newton solve and update policy; #170 numerically zero direction on a zero coordinate; #172 step-bound site; #163/#175 rate-well BHP update; #179/#200 step-bound rounding; #174 dependent re-anchoring; #273 dependent-row rounding; #284 starting evaluations; #291 producer shut-off; #275 solved well start; #295 injector shut-off
+    run_filter comp_rollback_    17   # C10 timestep lifecycle, retry and commit; #263 accepted flashes, fluid-property failure kind; #284 their reuse; #275 second well start
     run_filter comp_linear_      11   # C10 block-sparse Jacobian, sparse LU and CPR (#49)
-    run_filter comp_well_        52   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern; #208 zero and small rate targets, multi-completion start; #291 zero-drawdown derivatives; #295 direction and injector shut-in
+    run_filter comp_well_        53   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern; #208 zero and small rate targets, multi-completion start; #291 zero-drawdown derivatives; #275 solved start; #295 direction and injector shut-in
     run_filter comp_reference_   11   # C12 on 1D_COMP and #47's 2-D quarter five spot, against OPM
     run_filter comp_skin_         3   # C12's well-conditioned 1D variant: the cumulative target
     run_filter comp_depletion_   14   # C12's second fixture: single-cell depletion, rate and BHP; #218 phase appearance across a BHP bracket

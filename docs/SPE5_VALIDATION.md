@@ -926,7 +926,8 @@ the flash tolerance, the linear-solve accuracy, or the Jacobian's consistency ne
 state before the failing call is committed as `opm/compositional/spe5/stall_218_from_scratch.json`.
 `comp_spe5_from_scratch_218_seed_reproduces_signature_b` replays the call from it in about a
 minute: it asserts the ten failed halvings and, for the last attempt, no flips, a best iterate
-between `1e-8` and `1e-6`, and signed imbalance below `1e-12` from iteration 4 on. It reproduces
+between `1e-8` and `1e-6`, and signed imbalance below `1e-12` from iteration 4 on. It starts the wells
+from the control's guess, as the recorded run did (#275 changed the default). It reproduces
 the from-scratch numbers above bit for bit.
 
 At 0.0886 d the 20th iterate meets **both** of Jutul's reservoir tolerances (CNV 9.1e-4 < 1e-3, MB 4.9e-8 <
@@ -1285,11 +1286,14 @@ What it shows:
 #### BHP warm start (separate experiment, `1e-8` unchanged)
 
 `NewtonOptions::well_bhp_start = WellBhpStart::LastAccepted`, **off by default**, starts each
-rate-controlled well's BHP at its last accepted value instead of the control's guess. The default
-path is unchanged. Run with `cargo test --release --lib comp_spe5_bhp_warm_start_experiment --
+rate-controlled well's BHP at its last accepted value instead of the control's guess, which was the
+default until #275
+([C10 / #275](COMPOSITIONAL_VALIDATION.md#c10--275--rate-wells-start-at-the-bhp-that-meets-their-target-2026-12-29)).
+The experiment changed no default. The #116 diagnostics on this page still start from the control's
+guess, so they reproduce their records. Run with `cargo test --release --lib comp_spe5_bhp_warm_start_experiment --
 --ignored --nocapture` (~3 min).
 
-| | Control guess (default) | Last accepted BHP |
+| | Control guess (default then) | Last accepted BHP |
 |---|---|---|
 | A, dt 0.02 d | no (best 1.35e-3) | no (9.8e-4) |
 | A, dt 1.95e-5 / 9.77e-6 / 4.88e-6 d | no (best 1.8e-6 / 1.2e-6 / 8.9e-7) | no (best 9.6e-7 / 4.8e-7 / 2.4e-7) |

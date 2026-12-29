@@ -36,13 +36,14 @@ use super::assembly::AssemblyError;
 use super::flux::FluxError;
 use super::layout::CompositionalLayout;
 use super::newton::{
-    NewtonError, NewtonOptions, NewtonProblem, NewtonReport, solve_newton_observed,
+    NewtonError, NewtonOptions, NewtonProblem, NewtonReport, WellBhpStart, solve_newton_observed,
 };
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalState, RockView};
 use super::water::WaterProperties;
 use super::wells::{
-    WellError, WellSurfaceRates, WellSurfaceVolumes, surface_rates_from_components,
+    WellError, WellSurfaceRates, WellSurfaceVolumes, initial_bhp_guesses,
+    surface_rates_from_components,
 };
 
 /// What kind of failure a rejected attempt hit.
@@ -100,7 +101,8 @@ impl StepReport {
 pub struct TimestepOptions {
     /// Factor applied to `dt` after a failed attempt.
     pub cut_factor: f64,
-    /// Maximum number of attempts, including the first.
+    /// Maximum number of timestep sizes tried, including the first. A size can take two attempts:
+    /// see [`CompositionalRun::step`].
     pub max_attempts: usize,
     /// Smallest `dt` worth attempting. Below this the problem is not a timestep problem.
     pub min_dt_days: f64,
@@ -180,8 +182,9 @@ pub struct CompositionalRun {
     cumulative_well_surface_production_volumes: Option<Vec<WellSurfaceVolumes>>,
     /// Flowing BHP per well at the last accepted state. Empty until a step with wells is accepted.
     ///
-    /// Carried for reporting and restart evidence, not as a Newton initial guess: the solve starts
-    /// from the control's own pressure interval so a retry and a fresh run follow the same path.
+    /// Carried for reporting and restart evidence, not as a Newton initial guess: a solve starts from
+    /// the wells and the accepted cells alone ([`WellBhpStart`]), so a retry and a fresh run follow
+    /// the same path.
     well_bhp_bar: Vec<f64>,
     /// Each well's control in the last accepted solve. Reporting only, like
     /// [`Self::well_bhp_bar`]; empty until a step with wells is accepted, and after a restore.
@@ -399,6 +402,10 @@ impl CompositionalRun {
     ///
     /// On success the accepted state, the clock, the cumulative source totals and the accepted
     /// evaluations all advance together. On failure **none of them move**, and the report says why.
+    ///
+    /// A solve that fails from [`WellBhpStart::SolvedRate`] is tried once more at the same `dt` from
+    /// the control's guess, when that is a different start: the two fail on different steps, and a
+    /// second solve costs less than a cut (#275). Each solve is its own attempt in the report.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -449,7 +456,9 @@ impl CompositionalRun {
         };
 
         let mut dt = dt_days;
-        for _ in 0..options.max_attempts {
+        let mut sizes_tried = 0;
+        let mut newton_options = options.newton;
+        while sizes_tried < options.max_attempts {
             if dt < options.min_dt_days {
                 break;
             }
@@ -469,7 +478,7 @@ impl CompositionalRun {
                 &problem,
                 &self.state,
                 self.accepted_evaluations.as_deref(),
-                options.newton,
+                newton_options,
                 None,
             );
 
@@ -597,18 +606,28 @@ impl CompositionalRun {
                 }
                 Err(e) => {
                     let failure = classify(&e);
+                    let retry_from_guess = newton_options.well_bhp_start
+                        == WellBhpStart::SolvedRate
+                        && newton.starting_well_bhp
+                            != initial_bhp_guesses(wells, self.state.cells());
                     report.attempts.push(AttemptReport {
                         dt_days: dt,
                         newton,
                         failure: Some(failure.clone()),
                     });
                     report.failure = Some(failure);
-                    dt *= options.cut_factor;
+                    if retry_from_guess {
+                        newton_options.well_bhp_start = WellBhpStart::ControlGuess;
+                    } else {
+                        newton_options.well_bhp_start = options.newton.well_bhp_start;
+                        sizes_tried += 1;
+                        dt *= options.cut_factor;
+                    }
                 }
             }
         }
 
-        if report.failure.is_none() || report.attempts.len() >= options.max_attempts {
+        if report.failure.is_none() || sizes_tried >= options.max_attempts {
             let detail = report
                 .failure
                 .as_ref()

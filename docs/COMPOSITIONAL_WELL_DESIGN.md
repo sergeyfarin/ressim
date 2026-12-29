@@ -201,7 +201,7 @@ different things.
   The cells' direction is not wrong in this case, only the nonlinear BHP update overshot, so the
   cells keep their step and the stepped BHP alone is put 99% of the way from where it was to the
   edge. If it started past the edge too, it is put 99% of the way from the limit.
-- **The first guess is bounded the same way.** A rate control's guess is halfway between its
+- **The first guess is bounded the same way.** A rate control's plain guess is halfway between its
   limit and the *mean* connection pressure, so for a multi-completion well it can lie past a
   deeper completion's edge. Started there, that completion cross-flows on the first assembly, and
   every retry fails the same way because a retry starts from the same guess. The guess is now put
@@ -214,6 +214,27 @@ different things.
   #208 let small feasible targets reach the rate equation: a two-completion SPE5 producer (heads
   0 and 5 bar, limit 269 bar) guessed 270.52 bar against a 269.54 bar edge and failed all ten
   attempts (`comp_well_a_two_completion_small_target_starts_on_the_flowing_side`).
+
+**Where a solve starts (#275).** The plain guess usually misses the target by far, and the first
+Newton iterations then only correct the well. So before the first assembly each rate well's own
+equation is solved at the starting cells: one unknown, a few Newton updates from the plain guess,
+each clipped as above (`solved_bhp_guesses`). It reads the cell evaluations the first assembly uses,
+so no cell is flashed again. A well on its limit has no equation to solve and keeps the plain guess,
+as does one whose equation cannot be evaluated or met. The start depends on the wells and the cells
+alone, so a restarted run starts from the same BHPs. Because it meets the rate row before the cells
+have moved, a solve with an active rate row always takes at least one update; otherwise a step below
+the tolerance would be booked but not taken.
+
+Neither start converges everywhere, and they fail on different steps. When a solve fails from the
+solved start, the timestep loop tries the same `dt` once more from the plain guess before cutting it,
+if that is a different start. Each solve is its own attempt in `StepReport`, and `max_attempts` bounds
+the timestep sizes, not the solves.
+
+The start does not change the equations, but inside the 5% switching margin they have two solutions,
+the well on its target or on its limit, and the start can decide which one is reached. The solved
+start mostly picks the limit in the few cases measured
+([#313](https://github.com/sergeyfarin/ressim/issues/313)). Measurements:
+[C10 / #275](COMPOSITIONAL_VALIDATION.md#c10--275--rate-wells-start-at-the-bhp-that-meets-their-target-2026-12-29).
 
 The clip judges "flowing" by the potential the source term evaluates, `p_cell − (bhp + head)`, not
 by `p_cell − head`: one ulp short of the edge the two can round differently, and a clipped BHP that
@@ -249,7 +270,8 @@ A one-cell rate-producer sweep (`comp_newton_rate_producer_sweep`; 3 pressures �
 converged solves of 1,944. The 163 singular rate rows and 122 collapsed step bounds are gone, and
 the 17 solves that still fail all failed before. They cycle between rate and BHP control on
 targets of up to half the cell's inventory per day, which only a shorter timestep resolves.
-Stopping at a producer's shut-off (#291, under *Producer* below) leaves 4 of the 17.
+Stopping at a producer's shut-off (#291, under *Producer* below) leaves 4 of the 17. Those counts are
+from the plain guess. With the solved start and the second start (#275) all 1,944 converge.
 
 A two-completion producer that cannot meet a small target without crossflow now fails by
 exhausting its Newton iterations instead of failing at the second assembly. With completions
