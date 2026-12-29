@@ -176,6 +176,100 @@ fn comp_well_a_producer_at_zero_drawdown_has_the_flowing_derivatives() {
     assert!(shut.bhp_derivative.iter().all(|d| *d == 0.0));
 }
 
+/// #295: an injector at or below its cell pressure is shut in, whatever fixes its BHP and however
+/// many completions it has. It used to draw the cell's own fluid.
+#[test]
+fn comp_well_an_injector_below_cell_pressure_is_shut_in() {
+    let spec = pinned::ternary().unwrap();
+    let cells = vec![cell(150.0, &[0.2, 0.5]); 2];
+    for completions in [1, 2] {
+        for at_rate_limit in [false, true] {
+            for bhp in [50.0, 140.0, 150.0, 160.0] {
+                let mut well = multi_producer(bhp, [WELL_INDEX; 3], [0.0; 3]);
+                well.completions.truncate(completions);
+                well.injection = Some(InjectedFluid::Hydrocarbon(vec![0.7, 0.3, 0.0]));
+                if at_rate_limit {
+                    well.control = WellControl::MolarRate {
+                        target_mol_per_day: 1.0e12,
+                        bhp_limit_bar: bhp,
+                    };
+                }
+                let result = well_source(&spec, &relperm(), &well, &cells).unwrap();
+                let label = format!("{completions} completions, limit {at_rate_limit}, bhp {bhp}");
+                assert_eq!(result.on_bhp_limit, at_rate_limit, "{label}");
+                assert_eq!(result.completions.len(), completions, "{label}");
+                for source in &result.completions {
+                    if bhp > 150.0 {
+                        assert!(source.reservoir_rate_m3_per_day > 0.0, "{label}");
+                        assert!(source.component_moles_per_day[0] > 0.0, "{label}");
+                    } else {
+                        assert_eq!(source.component_moles_per_day, vec![0.0; 3], "{label}");
+                        assert_eq!(source.reservoir_rate_m3_per_day, 0.0, "{label}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// #295: a rate control's direction is the sign of its target, so a producer that carries an
+/// injection stream does not inject it when its BHP limit is above the cell pressure.
+#[test]
+fn comp_well_a_rate_controls_direction_is_the_sign_of_its_target() {
+    let spec = pinned::ternary().unwrap();
+    let cells = one(cell(150.0, &[0.2, 0.5]));
+    let at = |target: f64, limit: f64, stream: bool| {
+        let mut well = producer(0.0);
+        well.control = WellControl::MolarRate {
+            target_mol_per_day: target,
+            bhp_limit_bar: limit,
+        };
+        well.injection = stream.then(|| InjectedFluid::Hydrocarbon(vec![1.0, 0.0, 0.0]));
+        well_source(&spec, &relperm(), &well, &cells)
+    };
+    let shut = at(-1.0e6, 160.0, true).unwrap();
+    assert!(shut.on_bhp_limit);
+    assert_eq!(shut.total_moles_per_day(), 0.0);
+    let (with, without) = (at(-1.0e6, 100.0, true), at(-1.0e6, 100.0, false));
+    assert!(with.as_ref().unwrap().total_moles_per_day() < 0.0);
+    assert_eq!(with, without);
+}
+
+/// #295: the mirror of [`comp_well_a_producer_at_zero_drawdown_has_the_flowing_derivatives`].
+#[test]
+fn comp_well_an_injector_at_zero_drawdown_has_the_flowing_derivatives() {
+    let spec = pinned::ternary().unwrap();
+    let (p, head) = (150.0, 5.0);
+    let stream = [0.7, 0.3, 0.0];
+    let at = |p_cell: f64, bhp: f64| {
+        let mut well = injector(bhp, stream.to_vec());
+        well.completions[0].head_offset_bar = head;
+        let cells = one(cell(p_cell, &[0.2, 0.5]));
+        only(&well_source(&spec, &relperm(), &well, &cells).unwrap()).clone()
+    };
+    let corner = at(p, p - head);
+    assert_eq!(corner.potential_bar, 0.0);
+    assert_eq!(corner.component_moles_per_day, vec![0.0; 3]);
+    assert_eq!(corner.reservoir_rate_m3_per_day, 0.0);
+
+    let h = 1e-5;
+    let (lowered, raised) = (at(p - h, p - head), at(p, p - head + h));
+    for i in 0..2 {
+        let by_pressure = -lowered.component_moles_per_day[i] / h;
+        let by_bhp = raised.component_moles_per_day[i] / h;
+        assert!(by_pressure < 0.0 && by_bhp > 0.0, "component {i}");
+        assert!(rel(corner.cell_jacobian[i][0], by_pressure) < 1e-5);
+        assert!(rel(corner.bhp_derivative[i], by_bhp) < 1e-5);
+        assert_eq!(corner.cell_jacobian[i][1..], [0.0, 0.0]);
+    }
+    // The stream has none of the last component.
+    assert_eq!(corner.cell_jacobian[2], vec![0.0; 3]);
+
+    let shut = at(p + h, p - head);
+    assert!(shut.cell_jacobian.iter().flatten().all(|d| *d == 0.0));
+    assert!(shut.bhp_derivative.iter().all(|d| *d == 0.0));
+}
+
 /// The head offset shifts the connection pressure, so a deeper completion draws harder at the same
 /// datum BHP.
 #[test]
@@ -313,18 +407,24 @@ fn comp_well_a_vapour_injector_into_a_liquid_cell_still_injects() {
     assert!(only(&s).reservoir_rate_m3_per_day > 0.0);
 }
 
+/// A positive rate target makes the well an injector, so one with nothing to inject is an error,
+/// whether or not its BHP limit lets it flow now. It used to be shut in without a word (#295). On
+/// BHP control a well without a stream is a producer.
 #[test]
 fn comp_well_an_injector_without_a_composition_is_rejected() {
     let spec = pinned::ternary().unwrap();
-    let c = cell(150.0, &[0.2, 0.5]);
-    // A "producer" with the BHP above the cell pressure and no injection composition is shut in
-    // rather than inventing a stream — checked above. Here the composition is explicitly absent
-    // while the well is configured as an injector by its control, which cannot be represented:
-    // the type requires the composition for the injection branch to be taken at all.
-    let mut well = producer(250.0);
-    well.injection = None;
-    let s = well_source(&spec, &relperm(), &well, &one(c.clone())).unwrap();
-    assert_eq!(s.total_moles_per_day(), 0.0);
+    for bhp_limit_bar in [140.0, 150.0, 160.0] {
+        let mut well = producer(0.0);
+        well.control = WellControl::MolarRate {
+            target_mol_per_day: 1.0e6,
+            bhp_limit_bar,
+        };
+        let result = well_source(&spec, &relperm(), &well, &one(cell(150.0, &[0.2, 0.5])));
+        assert!(
+            matches!(result, Err(WellError::MissingInjectionComposition { .. })),
+            "limit {bhp_limit_bar} bar: {result:?}"
+        );
+    }
 }
 
 #[test]
@@ -1807,8 +1907,8 @@ fn comp_well_multi_completion_rate_schur_correction_equals_the_full_dense_solve(
 
 /// #162 review: only a rate control adds completion-pair blocks to the Jacobian pattern. A
 /// BHP-controlled or shut-in multi-completion well contributes no elimination, so its case keeps
-/// the face graph's pattern exactly; a rate-controlled one gains the blocks between completions that
-/// share no face.
+/// the face graph's pattern exactly; a rate-controlled one gains the blocks between completions
+/// that share no face.
 #[test]
 fn comp_well_completion_pair_blocks_are_added_only_for_rate_controls() {
     let spec = pinned::ternary().unwrap();

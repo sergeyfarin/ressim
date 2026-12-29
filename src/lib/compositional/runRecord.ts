@@ -14,7 +14,7 @@
 
 import type { GridState, SimulatorSnapshot, WellState } from '../simulator-types';
 import { buildCompositionalRunSeries, type CompositionalRunSeries } from './runSeries';
-import type { CompositionalCaseConfig, CompositionalSnapshot } from './types';
+import type { CompositionalCaseConfig, CompositionalSnapshot, CompositionalWellConfig } from './types';
 
 export type CompositionalRunStopReason = 'completed' | 'user' | 'failed';
 
@@ -48,12 +48,24 @@ export function buildCompositionalRunRecord(input: {
   };
 }
 
+function injects(well: CompositionalWellConfig): boolean {
+  switch (well.control) {
+    case 'molar-rate':
+      return well.target_moles_per_day > 0;
+    case 'surface-rate':
+      return well.target_m3_per_day > 0;
+    default:
+      return well.injection_composition !== undefined || well.inject_water === true;
+  }
+}
+
 /**
  * The wells as the 3D view draws them.
  *
  * A completion stores a flat cell index. A 1D column is therefore `i = cell`; a structured box
- * (#47) decodes it with the same row-major `(k*ny + j)*nx + i` order the engine builds. A well with
- * a hydrocarbon stream or `inject_water` is an injector; that is the engine's own rule.
+ * (#47) decodes it with the same row-major `(k*ny + j)*nx + i` order the engine builds. Whether a
+ * well injects follows the engine's own rule: the sign of a rate target, and otherwise whether the
+ * well has a hydrocarbon stream or `inject_water` (`CompositionalWell::injects`).
  *
  * `bhp` is the configured pressure a BHP-controlled well asks for. `flowing_bhp`, when a snapshot
  * supplies it, is the pressure the accepted solve actually ran at — for a rate-controlled well
@@ -73,7 +85,7 @@ export function compositionalWellState(
     return well.completions.map((completion) => ({
       physical_well_id: well.id,
       ...location(completion.cell),
-      injector: well.injection_composition !== undefined || well.inject_water === true,
+      injector: injects(well),
       ...(well.control === 'bhp' ? { bhp: well.target_bar } : {}),
       ...(flowing !== undefined && Number.isFinite(flowing) ? { flowing_bhp: flowing } : {}),
     }));

@@ -122,10 +122,10 @@ run_thermo() {
     run_filter comp_assembly_    10   # C9 global residual and Jacobian assembly; #263 one flash per cell
     run_filter comp_gravity_      9   # C9 gravity subtask
     run_filter comp_relperm_      8   # relative permeability models
-    run_filter comp_newton_      52   # C10 Newton solve and update policy; #170 numerically zero direction on a zero coordinate; #172 step-bound site; #163/#175 rate-well BHP update; #179/#200 step-bound rounding; #174 dependent re-anchoring; #273 dependent-row rounding; #284 starting evaluations; #291 producer shut-off; #275 solved well start
+    run_filter comp_newton_      57   # C10 Newton solve and update policy; #170 numerically zero direction on a zero coordinate; #172 step-bound site; #163/#175 rate-well BHP update; #179/#200 step-bound rounding; #174 dependent re-anchoring; #273 dependent-row rounding; #284 starting evaluations; #291 producer shut-off; #275 solved well start; #295 injector shut-off
     run_filter comp_rollback_    17   # C10 timestep lifecycle, retry and commit; #263 accepted flashes, fluid-property failure kind; #284 their reuse; #275 second well start
     run_filter comp_linear_      11   # C10 block-sparse Jacobian, sparse LU and CPR (#49)
-    run_filter comp_well_        50   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern; #208 zero and small rate targets, multi-completion start; #291 zero-drawdown derivatives; #275 solved start
+    run_filter comp_well_        53   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern; #208 zero and small rate targets, multi-completion start; #291 zero-drawdown derivatives; #275 solved start; #295 direction and injector shut-in
     run_filter comp_reference_   11   # C12 on 1D_COMP and #47's 2-D quarter five spot, against OPM
     run_filter comp_skin_         3   # C12's well-conditioned 1D variant: the cumulative target
     run_filter comp_depletion_   14   # C12's second fixture: single-cell depletion, rate and BHP; #218 phase appearance across a BHP bracket
@@ -135,7 +135,7 @@ run_thermo() {
     run_filter comp_spe3_        22   # #51/#52/#157 fluid/separator/CVD/1D and payload; #164 separator roundoff; #96 separator switch; #186 payload switch; #97 gas recycle
     run_filter comp_spe5_        10   # #52: payload, EOS gradient, closed-well equilibrium, seed states, #154 shut-in policy, #159 seed
     run_filter comp_water_       18   # #46: immiscible water, Stone II, FD Jacobian, conservation, JutulDarcy
-    run_filter comp_schedule_    11   # #50: WAG, both short boundaries, restore policy, mass ledger and restart; #157 accepted control at a shut-in
+    run_filter comp_schedule_    12   # #50: WAG, both short boundaries, restore policy, mass ledger and restart; #157 accepted control at a shut-in; #295 rate injector without a stream
     run_filter schedule::tests::  5   # #50/#17: the engine-neutral event envelope, ordering and clock rules
 }
 

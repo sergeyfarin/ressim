@@ -728,6 +728,21 @@ fn fgmres(
 #[cfg(test)]
 pub(crate) mod shadow {
     use super::{BlockSparseMatrix, LinearRoute, solve_dense};
+    use std::cell::Cell;
+
+    thread_local! {
+        static OFF: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Run `solve` without the shadow. For a survey that counts outcomes over deliberately extreme
+    /// steps, whose worst-conditioned systems put two correct solutions more than [`TOLERANCE`]
+    /// apart.
+    pub fn without<T>(solve: impl FnOnce() -> T) -> T {
+        let before = OFF.replace(true);
+        let result = solve();
+        OFF.set(before);
+        result
+    }
 
     /// Largest system the shadow solves, in rows. Dense LU is cubic; above this a fixture would be
     /// paying for the oracle rather than testing anything.
@@ -742,7 +757,7 @@ pub(crate) mod shadow {
     pub const TOLERANCE: f64 = 1e-9;
 
     pub fn check(route: LinearRoute, matrix: &BlockSparseMatrix, rhs: &[f64], x: &[f64]) {
-        if route != LinearRoute::SparseLu || matrix.rows() > MAX_ROWS {
+        if route != LinearRoute::SparseLu || matrix.rows() > MAX_ROWS || OFF.get() {
             return;
         }
         let mut dense = matrix.to_dense();
