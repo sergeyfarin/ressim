@@ -28,12 +28,12 @@ use crate::fim::flow_resv::{
     FimWellRoute, FlowResvInjectorResidual, FlowResvReportStepContext, fim_well_route,
     flow_resv_context_for_perforation, flow_resv_injector_residual,
 };
-#[cfg(test)]
-use crate::fim::flux::face_flux_jacobian_blocks_from_inputs;
 use crate::fim::flux::{
     FaceCellInput, FaceCellProps, face_cell_props, face_flux_jacobian_blocks, face_flux_residual,
     face_flux_residual_f64,
 };
+#[cfg(test)]
+use crate::fim::flux::{cell_evaluation_count, face_flux_jacobian_blocks_from_inputs};
 use crate::fim::properties::{
     accumulation_jacobian_block, cell_accumulation_from_props, cell_accumulation_generic,
     cell_props_generic, previous_inventory,
@@ -77,7 +77,7 @@ pub(crate) fn accumulation_jacobian_blocks_for_state(
         .enumerate()
         .map(|(cell_idx, cell)| {
             #[cfg(test)]
-            cell_evaluation_count::note(cell_evaluation_count::Site::Elsewhere);
+            cell_evaluation_count::note(cell_evaluation_count::Site::SeparateAccumulation);
             let prev_cell = previous_state.cell(cell_idx);
             accumulation_jacobian_block(
                 sim,
@@ -605,8 +605,6 @@ fn evaluate_cells<S: Scalar>(
         .zip(previous_inventories)
         .enumerate()
         .map(|(cell_idx, (cell, &previous))| {
-            #[cfg(test)]
-            cell_evaluation_count::note(cell_evaluation_count::Site::Assembler);
             let [p, sw, hydrocarbon_var] = seed(cell);
             let drsdt0 = cell_drsdt0_base_rs(sim, cell_idx);
             let props = cell_props_generic(sim, cell.regime, p, sw, hydrocarbon_var, drsdt0);
@@ -877,35 +875,6 @@ pub(crate) fn audit_face_breakdown(
         ));
     }
     out
-}
-
-/// Test-only count of whole-grid cell evaluations on this thread (#265).
-#[cfg(test)]
-pub(crate) mod cell_evaluation_count {
-    use std::cell::Cell;
-
-    #[derive(Clone, Copy)]
-    pub(crate) enum Site {
-        Assembler,
-        Elsewhere,
-    }
-
-    thread_local! {
-        static COUNTS: Cell<[usize; 2]> = const { Cell::new([0; 2]) };
-    }
-
-    pub(crate) fn note(site: Site) {
-        COUNTS.with(|counts| {
-            let mut next = counts.get();
-            next[site as usize] += 1;
-            counts.set(next);
-        });
-    }
-
-    /// Returns the `[assembler, elsewhere]` counts since the last call and clears them.
-    pub(crate) fn take() -> [usize; 2] {
-        COUNTS.with(|counts| counts.replace([0; 2]))
-    }
 }
 
 /// AD-based drop-in replacement for `assembly::assemble_fim_system`.

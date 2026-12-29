@@ -1,7 +1,7 @@
 //! #265: a FIM step evaluates cell properties in the assembler and nowhere else on the whole grid.
 
 use super::trace_cost::{Fluids, corner_pair};
-use crate::fim::assembly_ad::cell_evaluation_count;
+use crate::fim::flux::cell_evaluation_count;
 
 #[test]
 fn a_cpr_step_evaluates_cells_only_in_the_assembler() {
@@ -15,8 +15,8 @@ fn a_cpr_step_evaluates_cells_only_in_the_assembler() {
             stats.linear_preconditioner_ms.unwrap() > 0.0,
             "{fluids:?}: CPR did not run"
         );
-        let [assembler, elsewhere] = cell_evaluation_count::take();
-        assert!(assembler > 0, "{fluids:?}");
-        assert_eq!(elsewhere, 0, "{fluids:?}");
+        let [face_props, separate_accumulation] = cell_evaluation_count::take();
+        assert!(face_props > 0, "{fluids:?}");
+        assert_eq!(separate_accumulation, 0, "{fluids:?}");
     }
 }

@@ -58,6 +58,38 @@ pub(crate) struct FaceCellProps<S> {
     bg: S,
 }
 
+/// Test-only count of cell evaluations on this thread (#265). It sits in [`face_cell_props`], which
+/// every evaluation for a face goes through, so a face evaluating its own two cells is counted too.
+#[cfg(test)]
+pub(crate) mod cell_evaluation_count {
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy)]
+    pub(crate) enum Site {
+        /// [`face_cell_props`], whoever calls it.
+        FaceProps,
+        /// `accumulation_jacobian_blocks_for_state`, which evaluates every cell on its own.
+        SeparateAccumulation,
+    }
+
+    thread_local! {
+        static COUNTS: Cell<[usize; 2]> = const { Cell::new([0; 2]) };
+    }
+
+    pub(crate) fn note(site: Site) {
+        COUNTS.with(|counts| {
+            let mut next = counts.get();
+            next[site as usize] += 1;
+            counts.set(next);
+        });
+    }
+
+    /// Returns the `[face props, separate accumulation]` counts since the last call and clears them.
+    pub(crate) fn take() -> [usize; 2] {
+        COUNTS.with(|counts| counts.replace([0; 2]))
+    }
+}
+
 /// Evaluate [`FaceCellProps`] from a cell's pressure, water saturation and derived properties.
 pub(crate) fn face_cell_props<S: Scalar>(
     sim: &ReservoirSimulator,
@@ -66,6 +98,8 @@ pub(crate) fn face_cell_props<S: Scalar>(
     depth: f64,
     props: &CellProps<S>,
 ) -> FaceCellProps<S> {
+    #[cfg(test)]
+    cell_evaluation_count::note(cell_evaluation_count::Site::FaceProps);
     FaceCellProps {
         p,
         depth,
