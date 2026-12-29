@@ -21,12 +21,11 @@ pub(crate) struct ResolvedWellControl {
     pub(crate) producer_state: Option<ProducerControlState>,
     /// Bottomhole pressure the well is actually flowing at this step [bar].
     ///
-    /// For a BHP-controlled well this is simply the target. For a *rate*-
-    /// controlled well it is the pressure `solve_well_bhp_for_pressures`
-    /// found in order to meet the rate, which is otherwise discarded — the
-    /// `Well::bhp` field keeps holding the configured limit. Reporting-only:
-    /// nothing in the solve reads it back, so it cannot change a trajectory.
-    /// `None` for a disabled well, which has no flowing pressure.
+    /// For BHP control this is the target. For rate control it is the pressure
+    /// `solve_well_bhp_for_pressures` resolved from the supplied cell pressures.
+    /// IMPES uses it to seed the BHP unknown for a multi-completion rate well.
+    /// Reporting resolves it again at the accepted pressure. The `Well::bhp`
+    /// field holds the configured BHP. A disabled well has no flowing pressure.
     pub(crate) flowing_bhp: Option<f64>,
 }
 
