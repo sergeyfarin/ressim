@@ -681,6 +681,81 @@ fn comp_schedule_t0_applies_at_construction_and_bad_schedules_are_refused() {
     assert!(error(dry).contains("no water block"));
 }
 
+/// #295: a well told to inject at a rate needs a stream. The check follows the schedule, because
+/// the
+/// control and the stream can come from different events. Accepted, such a well stayed closed until
+/// its cell fell to the limit, and then failed every retry of that step.
+#[test]
+fn comp_schedule_a_rate_injector_without_a_stream_is_rejected() {
+    let rate = |target_moles_per_day: f64| {
+        Some(WellControlConfig::MolarRate {
+            target_moles_per_day,
+            bhp_limit_bar: 260.0,
+        })
+    };
+    let event = |time_days: f64, control, injection| WellEventConfig {
+        time_days,
+        well: "INJ".to_string(),
+        change: WellChangeConfig { control, injection },
+    };
+    let cleared = || Some(WellInjectionConfig::NoInjection);
+    let water = || Some(WellInjectionConfig::Water);
+    // The base well injects water.
+    let run = |starts_with_a_stream: bool, schedule: Vec<WellEventConfig>| {
+        let mut config = wag_case();
+        config.wells[0].control = WellControlConfig::ShutIn;
+        config.wells[0].inject_water = starts_with_a_stream;
+        config.schedule = schedule;
+        config.validate().map_err(|e| e.to_string())
+    };
+
+    for (label, starts_with_a_stream, schedule) in [
+        ("no stream yet", false, vec![event(1.0, rate(1.0), None)]),
+        (
+            "cleared with the control",
+            true,
+            vec![event(1.0, rate(1.0), cleared())],
+        ),
+        (
+            "cleared before the control",
+            true,
+            vec![event(1.0, None, cleared()), event(2.0, rate(1.0), None)],
+        ),
+        (
+            "cleared after the control",
+            true,
+            vec![event(1.0, rate(1.0), None), event(2.0, None, cleared())],
+        ),
+    ] {
+        let error = run(starts_with_a_stream, schedule.clone()).expect_err(label);
+        let last = format!("schedule[{}]", schedule.len() - 1);
+        assert!(error.contains(&last), "{label}: {error}");
+        assert!(error.contains("no stream to inject"), "{label}: {error}");
+    }
+    for (label, starts_with_a_stream, schedule) in [
+        ("the base stream", true, vec![event(1.0, rate(1.0), None)]),
+        (
+            "a stream from an earlier event",
+            false,
+            vec![event(1.0, None, water()), event(2.0, rate(1.0), None)],
+        ),
+        (
+            "a producer needs none",
+            true,
+            vec![event(1.0, rate(-1.0), cleared())],
+        ),
+    ] {
+        run(starts_with_a_stream, schedule).unwrap_or_else(|e| panic!("{label}: {e}"));
+    }
+
+    let mut base = wag_case();
+    base.schedule.clear();
+    base.wells[0].control = rate(1.0).unwrap();
+    base.wells[0].inject_water = false;
+    let error = base.validate().unwrap_err().to_string();
+    assert!(error.contains("wells[INJ].control"), "{error}");
+}
+
 /// `ShutIn` is a control on the well itself, not a removed well: the source is exactly zero and the
 /// per-well cumulative row keeps its place.
 #[test]

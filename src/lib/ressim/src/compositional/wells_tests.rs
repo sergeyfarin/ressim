@@ -176,7 +176,7 @@ fn comp_well_a_producer_at_zero_drawdown_has_the_flowing_derivatives() {
     assert!(shut.bhp_derivative.iter().all(|d| *d == 0.0));
 }
 
-/// #295: an injector at or above its cell pressure is shut in, whatever fixes its BHP and however
+/// #295: an injector at or below its cell pressure is shut in, whatever fixes its BHP and however
 /// many completions it has. It used to draw the cell's own fluid.
 #[test]
 fn comp_well_an_injector_below_cell_pressure_is_shut_in() {
@@ -407,20 +407,24 @@ fn comp_well_a_vapour_injector_into_a_liquid_cell_still_injects() {
     assert!(only(&s).reservoir_rate_m3_per_day > 0.0);
 }
 
-/// A positive rate target makes the well an injector, so one with nothing to inject is an error. It
-/// used to be shut in without a word (#295). On BHP control a well without a stream is a producer.
+/// A positive rate target makes the well an injector, so one with nothing to inject is an error,
+/// whether or not its BHP limit lets it flow now. It used to be shut in without a word (#295). On
+/// BHP control a well without a stream is a producer.
 #[test]
 fn comp_well_an_injector_without_a_composition_is_rejected() {
     let spec = pinned::ternary().unwrap();
-    let mut well = producer(0.0);
-    well.control = WellControl::MolarRate {
-        target_mol_per_day: 1.0e6,
-        bhp_limit_bar: 160.0,
-    };
-    assert!(matches!(
-        well_source(&spec, &relperm(), &well, &one(cell(150.0, &[0.2, 0.5]))),
-        Err(WellError::MissingInjectionComposition { .. })
-    ));
+    for bhp_limit_bar in [140.0, 150.0, 160.0] {
+        let mut well = producer(0.0);
+        well.control = WellControl::MolarRate {
+            target_mol_per_day: 1.0e6,
+            bhp_limit_bar,
+        };
+        let result = well_source(&spec, &relperm(), &well, &one(cell(150.0, &[0.2, 0.5])));
+        assert!(
+            matches!(result, Err(WellError::MissingInjectionComposition { .. })),
+            "limit {bhp_limit_bar} bar: {result:?}"
+        );
+    }
 }
 
 #[test]
@@ -1903,8 +1907,8 @@ fn comp_well_multi_completion_rate_schur_correction_equals_the_full_dense_solve(
 
 /// #162 review: only a rate control adds completion-pair blocks to the Jacobian pattern. A
 /// BHP-controlled or shut-in multi-completion well contributes no elimination, so its case keeps
-/// the face graph's pattern exactly; a rate-controlled one gains the blocks between completions that
-/// share no face.
+/// the face graph's pattern exactly; a rate-controlled one gains the blocks between completions
+/// that share no face.
 #[test]
 fn comp_well_completion_pair_blocks_are_added_only_for_rate_controls() {
     let spec = pinned::ternary().unwrap();

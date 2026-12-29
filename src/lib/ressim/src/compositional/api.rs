@@ -942,6 +942,7 @@ impl CaseConfig {
                 reason,
             }
         })?;
+        self.validate_rate_injector_streams()?;
         if let Some(switch) = &self.separator_switch {
             self.validate_separator_switch(switch)?;
         }
@@ -950,6 +951,43 @@ impl CaseConfig {
         Ok(CaseAdvisories {
             relperm_is_verification_only: matches!(self.relperm, RelPermConfig::Linear),
         })
+    }
+
+    /// Refuse a well that is told to inject at a rate while it has no stream, from the start or
+    /// from an event on. The control and the stream can change in different events, so each event
+    /// is checked against what is in force when it applies.
+    fn validate_rate_injector_streams(&self) -> Result<(), ConfigError> {
+        let check = |field: String, control: &WellControlConfig, has_stream: bool| {
+            let injects_at_a_rate = control_from_config(control)
+                .rate_target_and_limit()
+                .is_some_and(|(target, _)| target > 0.0);
+            if injects_at_a_rate && !has_stream {
+                return Err(ConfigError::Rejected {
+                    field,
+                    reason: "a positive rate target injects, and the well has no stream to inject"
+                        .to_string(),
+                });
+            }
+            Ok(())
+        };
+        for well in &self.wells {
+            let mut control = &well.control;
+            let mut has_stream = well.inject_water || well.injection_composition.is_some();
+            check(format!("wells[{}].control", well.id), control, has_stream)?;
+            for (index, event) in self.schedule.iter().enumerate() {
+                if event.well != well.id {
+                    continue;
+                }
+                if let Some(changed) = &event.change.control {
+                    control = changed;
+                }
+                if let Some(changed) = &event.change.injection {
+                    has_stream = changed.to_injected().is_some();
+                }
+                check(format!("schedule[{index}]"), control, has_stream)?;
+            }
+        }
+        Ok(())
     }
 
     fn validate_gas_recycle(&self) -> Result<(), ConfigError> {
