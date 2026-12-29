@@ -122,7 +122,7 @@ run_thermo() {
     run_filter comp_assembly_    10   # C9 global residual and Jacobian assembly; #263 one flash per cell
     run_filter comp_gravity_      9   # C9 gravity subtask
     run_filter comp_relperm_      8   # relative permeability models
-    run_filter comp_newton_      52   # C10 Newton solve and update policy; #170 numerically zero direction on a zero coordinate; #172 step-bound site; #163/#175 rate-well BHP update; #179/#200 step-bound rounding; #174 dependent re-anchoring; #273 dependent-row rounding; #284 starting evaluations; #291 producer shut-off; #275 solved well start
+    run_filter comp_newton_      56   # C10 Newton solve and update policy; #170 numerically zero direction on a zero coordinate; #172 step-bound site; #163/#175 rate-well BHP update; #179/#200 step-bound rounding; #174 dependent re-anchoring; #273 dependent-row rounding; #284 starting evaluations; #291 producer shut-off; #275 solved well start; #313 target kept inside the switching margin
     run_filter comp_rollback_    17   # C10 timestep lifecycle, retry and commit; #263 accepted flashes, fluid-property failure kind; #284 their reuse; #275 second well start
     run_filter comp_linear_      11   # C10 block-sparse Jacobian, sparse LU and CPR (#49)
     run_filter comp_well_        50   # C11 wells: sources, derivatives, controls, multi-completion, #162 Schur and pattern; #208 zero and small rate targets, multi-completion start; #291 zero-drawdown derivatives; #275 solved start

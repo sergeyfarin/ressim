@@ -43,7 +43,9 @@ use super::flux::{FluxError, Gravity, face_flux};
 use super::layout::CompositionalLayout;
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalCellState, CompositionalState, RockView};
-use super::wells::{CompositionalWell, WellError, evaluate_well_control, initial_bhp_guesses};
+use super::wells::{
+    CompositionalWell, WellError, evaluate_well_control_keeping, initial_bhp_guesses,
+};
 
 /// One connection between two cells.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -174,6 +176,9 @@ pub struct AssemblyResult {
     pub well_bhp: Vec<f64>,
     /// Whether each well was on its BHP limit at this iterate.
     pub well_on_bhp_limit: Vec<bool>,
+    /// How far each well on its BHP limit delivers past its rate target, scaled
+    /// ([`super::wells::WellEvaluation::limit_surplus`]).
+    pub well_limit_surplus: Vec<f64>,
     /// One rate-control row per well whose rate equation is active. The BHP unknown is eliminated
     /// locally by [`Self::reduce_well_unknowns`]; this is everything that elimination needs.
     pub well_eliminations: Vec<WellElimination>,
@@ -406,6 +411,41 @@ pub fn assemble_with_well_bhp(
     well_bhp: &[f64],
     known_evaluations: Option<&[CellEvaluation]>,
 ) -> Result<AssemblyResult, AssemblyError> {
+    assemble_keeping_targets(
+        spec,
+        layout,
+        rock,
+        relperm,
+        state,
+        faces,
+        wells,
+        previous_moles,
+        sources,
+        dt_days,
+        well_bhp,
+        known_evaluations,
+        &[],
+    )
+}
+
+/// [`assemble_with_well_bhp`], holding each rate-controlled well marked in `keep_target` to its target
+/// unless its limit falls short of it (#313). A well past the end of `keep_target` is not marked.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn assemble_keeping_targets(
+    spec: &FluidSpecification,
+    layout: &CompositionalLayout,
+    rock: &RockView<'_>,
+    relperm: &RelativePermeabilityModel,
+    state: &CompositionalState,
+    faces: &[Face],
+    wells: &[CompositionalWell],
+    previous_moles: &[Vec<f64>],
+    sources: &[Vec<f64>],
+    dt_days: f64,
+    well_bhp: &[f64],
+    known_evaluations: Option<&[CellEvaluation]>,
+    keep_target: &[bool],
+) -> Result<AssemblyResult, AssemblyError> {
     // Rows and columns per cell: `N`, or `N+1` with water.
     let n = layout.cell_block_size();
     let cells = layout.cell_count();
@@ -604,14 +644,22 @@ pub fn assemble_with_well_bhp(
     let mut well_rates = Vec::with_capacity(wells.len());
     let mut well_bhp_values = Vec::with_capacity(wells.len());
     let mut well_on_bhp_limit = Vec::with_capacity(wells.len());
+    let mut well_limit_surplus = Vec::with_capacity(wells.len());
     let mut well_eliminations = Vec::new();
     for (well_index, well) in wells.iter().enumerate() {
-        let evaluation =
-            evaluate_well_control(spec, relperm, well, &evaluations, well_bhp[well_index])
-                .map_err(|source| AssemblyError::Well {
-                    well: well.id.clone(),
-                    source,
-                })?;
+        let evaluation = evaluate_well_control_keeping(
+            spec,
+            relperm,
+            well,
+            &evaluations,
+            well_bhp[well_index],
+            keep_target.get(well_index).copied().unwrap_or(false),
+        )
+        .map_err(|source| AssemblyError::Well {
+            well: well.id.clone(),
+            source,
+        })?;
+        well_limit_surplus.push(evaluation.limit_surplus);
         let result = evaluation.result;
         well_rates.push(result.total_component_moles_per_day(n));
         well_bhp_values.push(result.bhp_bar);
@@ -660,6 +708,7 @@ pub fn assemble_with_well_bhp(
         well_rates,
         well_bhp: well_bhp_values,
         well_on_bhp_limit,
+        well_limit_surplus,
         well_eliminations,
     })
 }

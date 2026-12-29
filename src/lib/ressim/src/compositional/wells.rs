@@ -458,6 +458,9 @@ pub struct WellEvaluation {
     /// The active rate equation, or `None` when the well is on BHP control — either because that
     /// is its declared control or because its rate target binds its BHP limit.
     pub constraint: Option<RateConstraint>,
+    /// How far a rate-controlled well on its BHP limit delivers past its target, over
+    /// [`RateConstraint::scale`]. Zero for a well that is not, or that falls short of its target.
+    pub limit_surplus: f64,
 }
 
 /// Each well's plain BHP guess, in the caller's well order. A Newton solve improves on it first
@@ -639,7 +642,12 @@ fn check_rate_target(well: &CompositionalWell, target: f64) -> Result<(), WellEr
 /// delivered many times the target. The injector side is `target > 0`, the same test as
 /// [`rate_bhp_interval`]; a zero target is refused before it reaches either.
 pub(super) fn rate_limit_binds(achieved_at_limit: f64, target: f64) -> bool {
-    let margin = 0.05 * target.abs();
+    limit_binds_within(0.05, achieved_at_limit, target)
+}
+
+/// Whether the limit delivers less than the target and `margin` of it.
+fn limit_binds_within(margin: f64, achieved_at_limit: f64, target: f64) -> bool {
+    let margin = margin * target.abs();
     if target > 0.0 {
         achieved_at_limit < target + margin
     } else {
@@ -1060,10 +1068,24 @@ pub fn evaluate_well_control(
     cells: &[CellEvaluation],
     bhp_bar: f64,
 ) -> Result<WellEvaluation, WellError> {
+    evaluate_well_control_keeping(spec, relperm, well, cells, bhp_bar, false)
+}
+
+/// [`evaluate_well_control`], where a well with `keep_target` set goes to its BHP limit only when
+/// the limit falls short of the target, without the 5% switching margin (#313).
+pub(super) fn evaluate_well_control_keeping(
+    spec: &FluidSpecification,
+    relperm: &RelativePermeabilityModel,
+    well: &CompositionalWell,
+    cells: &[CellEvaluation],
+    bhp_bar: f64,
+    keep_target: bool,
+) -> Result<WellEvaluation, WellError> {
     match &well.control {
         WellControl::Bhp { target_bar } => Ok(WellEvaluation {
             result: well_source_at_bhp(spec, relperm, well, cells, *target_bar)?,
             constraint: None,
+            limit_surplus: 0.0,
         }),
         WellControl::MolarRate {
             target_mol_per_day,
@@ -1077,6 +1099,7 @@ pub fn evaluate_well_control(
             *bhp_limit_bar,
             RateMeasure::Molar,
             bhp_bar,
+            keep_target,
         ),
         WellControl::SurfaceRate {
             target_m3_per_day,
@@ -1091,6 +1114,7 @@ pub fn evaluate_well_control(
             *bhp_limit_bar,
             RateMeasure::Surface(*phase),
             bhp_bar,
+            keep_target,
         ),
         WellControl::ShutIn => Ok(WellEvaluation {
             result: WellResult {
@@ -1099,6 +1123,7 @@ pub fn evaluate_well_control(
                 on_bhp_limit: false,
             },
             constraint: None,
+            limit_surplus: 0.0,
         }),
     }
 }
@@ -1116,6 +1141,11 @@ pub fn rate_constraint_at_bhp(
 ) -> Result<RateConstraint, WellError> {
     let result = well_source_at_bhp(spec, relperm, well, cells, bhp_bar)?;
     rate_constraint_from_result(spec, relperm, &well.id, &result, target, measure)
+}
+
+/// What a rate residual is judged against: the target, floored at one unit.
+fn rate_scale(target: f64) -> f64 {
+    target.abs().max(1.0)
 }
 
 fn rate_constraint_from_result(
@@ -1163,7 +1193,7 @@ fn rate_constraint_from_result(
         residual: achieved - target,
         bhp_derivative,
         cell_jacobian: by_cell,
-        scale: target.abs().max(1.0),
+        scale: rate_scale(target),
         achieved,
     })
 }
@@ -1209,6 +1239,7 @@ fn evaluate_rate_control(
     bhp_limit_bar: f64,
     measure: RateMeasure,
     bhp_bar: f64,
+    keep_target: bool,
 ) -> Result<WellEvaluation, WellError> {
     check_rate_target(well, target)?;
     let (lo, hi) = rate_bhp_interval(target, bhp_limit_bar);
@@ -1216,7 +1247,19 @@ fn evaluate_rate_control(
 
     let mut at_limit = well_source_at_bhp(spec, relperm, well, cells, limit_bhp)?;
     let (achieved_at_limit, _) = measure.value_and_gradient(spec, relperm, &well.id, &at_limit)?;
-    if lo >= hi || rate_limit_binds(achieved_at_limit, target) {
+    let binds = if keep_target {
+        limit_binds_within(0.0, achieved_at_limit, target)
+    } else {
+        rate_limit_binds(achieved_at_limit, target)
+    };
+    if lo >= hi || binds {
+        // With no room between the limit and the search interval there is no rate to go back to.
+        let past = (achieved_at_limit - target) * target.signum();
+        let limit_surplus = if lo < hi {
+            past.max(0.0) / rate_scale(target)
+        } else {
+            0.0
+        };
         at_limit.on_bhp_limit = true;
         for source in &mut at_limit.completions {
             source.on_bhp_limit = true;
@@ -1224,6 +1267,7 @@ fn evaluate_rate_control(
         return Ok(WellEvaluation {
             result: at_limit,
             constraint: None,
+            limit_surplus,
         });
     }
 
@@ -1234,6 +1278,7 @@ fn evaluate_rate_control(
     Ok(WellEvaluation {
         result,
         constraint: Some(constraint),
+        limit_surplus: 0.0,
     })
 }
 

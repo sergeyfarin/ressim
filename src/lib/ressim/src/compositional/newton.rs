@@ -160,7 +160,7 @@
 use crate::fluid::specification::FluidSpecification;
 
 use super::accumulation::{CellEvaluation, evaluate_cell};
-use super::assembly::{AssemblyError, AssemblyResult, Face, assemble_with_well_bhp};
+use super::assembly::{AssemblyError, AssemblyResult, Face, assemble_keeping_targets};
 use super::layout::{CellPrimary, CompositionalLayout};
 use super::linear::{self, LinearFailure, LinearOptions, LinearSolveReport};
 use super::relperm::RelativePermeabilityModel;
@@ -370,6 +370,29 @@ pub struct NewtonReport {
     /// Whether each rate-controlled well ran at its BHP limit in the accepted solve, in the order
     /// the wells were given. Always `false` for a BHP-controlled or shut-in well.
     pub accepted_well_on_bhp_limit: Vec<bool>,
+    /// How far each well on its BHP limit in the accepted solve delivers past its rate target,
+    /// scaled. Above the tolerance only when no solution on the target was found (#313).
+    pub accepted_limit_surplus: Vec<f64>,
+}
+
+impl NewtonReport {
+    /// Add the work of a continued solve, and take over its accepted results if it was `accepted`.
+    fn continue_with(&mut self, continued: Self, accepted: bool) {
+        self.iterations += continued.iterations;
+        self.residual_history.extend(continued.residual_history);
+        self.step_scale_history.extend(continued.step_scale_history);
+        self.line_search_history
+            .extend(continued.line_search_history);
+        self.min_pivot = self.min_pivot.min(continued.min_pivot);
+        self.linear_history.extend(continued.linear_history);
+        if accepted {
+            self.accepted_evaluations = continued.accepted_evaluations;
+            self.accepted_well_rates = continued.accepted_well_rates;
+            self.accepted_well_bhp = continued.accepted_well_bhp;
+            self.accepted_well_on_bhp_limit = continued.accepted_well_on_bhp_limit;
+            self.accepted_limit_surplus = continued.accepted_limit_surplus;
+        }
+    }
 }
 
 /// Convergence and iteration settings.
@@ -922,6 +945,7 @@ fn line_search(
     initial_tau: f64,
     iteration: usize,
     trials: &mut Vec<LineSearchTrial>,
+    keep_target: &[bool],
 ) -> Result<(CompositionalState, Vec<f64>, f64, f64, AssemblyResult), NewtonError> {
     let mut tau = initial_tau;
     for _ in 0..=MAX_LINE_SEARCH_HALVINGS {
@@ -937,10 +961,12 @@ fn line_search(
                     tau,
                     state.cells(),
                 );
-                assemble_at(problem, &state, &bhp, None).ok().map(|trial| {
-                    let norm = trial.scaled_residual_norm(problem.layout);
-                    (state, bhp, norm, trial)
-                })
+                assemble_at(problem, &state, &bhp, None, keep_target)
+                    .ok()
+                    .map(|trial| {
+                        let norm = trial.scaled_residual_norm(problem.layout);
+                        (state, bhp, norm, trial)
+                    })
             });
         match candidate {
             Some((state, bhp, norm, trial)) => {
@@ -1219,6 +1245,10 @@ pub(crate) fn scaled_residual_vector_difference(
 ///
 /// `observer` is called with every assembled iterate. Diagnostic only (#116): it reads, it cannot
 /// change the iteration, so a run with an observer is bit-identical to one without.
+///
+/// Inside the 5% switching margin a well can converge on its BHP limit although it would meet its
+/// target at another BHP. The target wins (#313): the solve continues from there with that well held
+/// to its target, and keeps the answer on the limit only if that does not converge.
 pub(crate) fn solve_newton_observed(
     problem: &NewtonProblem<'_>,
     state: &CompositionalState,
@@ -1226,6 +1256,72 @@ pub(crate) fn solve_newton_observed(
     options: NewtonOptions,
     mut observer: Option<&mut dyn FnMut(&NewtonIterate<'_>)>,
 ) -> (Result<CompositionalState, NewtonError>, NewtonReport) {
+    let (outcome, mut report) = solve_newton_from(
+        problem,
+        state,
+        evaluations,
+        options,
+        observer.as_mut().map(|observe| &mut **observe as _),
+        None,
+    );
+    let Ok(mut accepted) = outcome else {
+        return (outcome, report);
+    };
+    let mut keep_target = vec![false; problem.wells.len()];
+    // Each pass holds at least one more well to its target.
+    loop {
+        let mut added = false;
+        for (keep, surplus) in keep_target.iter_mut().zip(&report.accepted_limit_surplus) {
+            if !*keep && *surplus > options.tolerance {
+                *keep = true;
+                added = true;
+            }
+        }
+        if !added {
+            return (Ok(accepted), report);
+        }
+        let (outcome, continued) = solve_newton_from(
+            problem,
+            &accepted,
+            Some(&report.accepted_evaluations),
+            options,
+            observer.as_mut().map(|observe| &mut **observe as _),
+            Some(Continuation {
+                keep_target: &keep_target,
+                well_bhp: &report.accepted_well_bhp,
+            }),
+        );
+        match outcome {
+            Ok(on_target) => {
+                accepted = on_target;
+                report.continue_with(continued, true);
+            }
+            Err(_) => {
+                report.continue_with(continued, false);
+                return (Ok(accepted), report);
+            }
+        }
+    }
+}
+
+/// Where [`solve_newton_from`] picks up a solve that converged with a well on its limit (#313).
+struct Continuation<'a> {
+    /// The wells held to their targets.
+    keep_target: &'a [bool],
+    /// Every well's BHP in the converged solve.
+    well_bhp: &'a [f64],
+}
+
+/// One Newton solve from `state`: a step's own, or the continuation of one that has converged.
+fn solve_newton_from(
+    problem: &NewtonProblem<'_>,
+    state: &CompositionalState,
+    evaluations: Option<&[CellEvaluation]>,
+    options: NewtonOptions,
+    mut observer: Option<&mut dyn FnMut(&NewtonIterate<'_>)>,
+    continuation: Option<Continuation<'_>>,
+) -> (Result<CompositionalState, NewtonError>, NewtonReport) {
+    let keep_target = continuation.as_ref().map_or(&[][..], |c| c.keep_target);
     let mut report = NewtonReport {
         iterations: 0,
         residual_history: Vec::new(),
@@ -1240,6 +1336,7 @@ pub(crate) fn solve_newton_observed(
         accepted_well_rates: Vec::new(),
         accepted_well_bhp: Vec::new(),
         accepted_well_on_bhp_limit: Vec::new(),
+        accepted_limit_surplus: Vec::new(),
     };
     #[cfg(test)]
     {
@@ -1289,7 +1386,10 @@ pub(crate) fn solve_newton_observed(
     if own_evaluations.is_some() {
         starting_evaluations = own_evaluations.as_deref();
     }
-    let mut current_bhp = starting_well_bhp(problem, &current, starting_evaluations, &options);
+    let mut current_bhp = match &continuation {
+        Some(continuation) => continuation.well_bhp.to_vec(),
+        None => starting_well_bhp(problem, &current, starting_evaluations, &options),
+    };
     report.starting_well_bhp.clone_from(&current_bhp);
     // Test-only (#116): the winning line-search trial was assembled before the step, so reuse
     // that assembly at the next iteration instead of assembling the same state twice.
@@ -1309,10 +1409,11 @@ pub(crate) fn solve_newton_observed(
             Some((assembled, norm)) => (assembled, norm),
             None => {
                 let known = starting_evaluations.take();
-                let assembled = match assemble_at(problem, &current, &current_bhp, known) {
-                    Ok(a) => a,
-                    Err(e) => return (Err(NewtonError::Assembly(e)), report),
-                };
+                let assembled =
+                    match assemble_at(problem, &current, &current_bhp, known, keep_target) {
+                        Ok(a) => a,
+                        Err(e) => return (Err(NewtonError::Assembly(e)), report),
+                    };
                 let norm = assembled.scaled_residual_norm(problem.layout);
                 (assembled, norm)
             }
@@ -1341,7 +1442,7 @@ pub(crate) fn solve_newton_observed(
             #[cfg(test)]
             if crate::fluid::flash::seed_recovery_enabled_for_test() {
                 let cold = crate::fluid::flash::with_seed_recovery_for_test(false, || {
-                    assemble_at(problem, &current, &current_bhp, None)
+                    assemble_at(problem, &current, &current_bhp, None, keep_target)
                 });
                 match cold {
                     Ok(cold) => {
@@ -1381,6 +1482,7 @@ pub(crate) fn solve_newton_observed(
             report.accepted_well_rates = assembled.well_rates;
             report.accepted_well_bhp = assembled.well_bhp;
             report.accepted_well_on_bhp_limit = assembled.well_on_bhp_limit;
+            report.accepted_limit_surplus = assembled.well_limit_surplus;
             return (Ok(current), report);
         }
 
@@ -1463,7 +1565,7 @@ pub(crate) fn solve_newton_observed(
             };
             // Only the well controls differ, so the cells are not flashed again.
             let known = Some(assembled.evaluations.as_slice());
-            match assemble_at(&held_problem, &current, &current_bhp, known) {
+            match assemble_at(&held_problem, &current, &current_bhp, known, keep_target) {
                 Ok(system) => held_assembly = Some(system),
                 Err(e) => return (Err(NewtonError::Assembly(e)), report),
             }
@@ -1502,6 +1604,7 @@ pub(crate) fn solve_newton_observed(
                 tau_bound,
                 iteration,
                 &mut line_search_trials,
+                keep_target,
             ) {
                 Ok((state, bhp, trial_norm, tau, trial_assembly)) => {
                     pending_assembly = Some((trial_assembly, trial_norm));
@@ -1820,7 +1923,7 @@ pub(crate) fn assemble_for_test(
     state: &CompositionalState,
     well_bhp: &[f64],
 ) -> Result<AssemblyResult, AssemblyError> {
-    assemble_at(problem, state, well_bhp, None)
+    assemble_at(problem, state, well_bhp, None, &[])
 }
 
 fn assemble_at(
@@ -1828,8 +1931,9 @@ fn assemble_at(
     state: &CompositionalState,
     well_bhp: &[f64],
     evaluations: Option<&[CellEvaluation]>,
+    keep_target: &[bool],
 ) -> Result<AssemblyResult, AssemblyError> {
-    assemble_with_well_bhp(
+    assemble_keeping_targets(
         problem.spec,
         problem.layout,
         &problem.rock,
@@ -1842,6 +1946,7 @@ fn assemble_at(
         problem.dt_days,
         well_bhp,
         evaluations,
+        keep_target,
     )
 }
 
