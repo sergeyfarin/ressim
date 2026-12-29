@@ -682,6 +682,44 @@ No existing black-oil benchmark tolerance is changed by any of this.
 
 ## 8. Completion records
 
+### C10 / #313 — a rate well keeps its target inside the switching margin (2026-12-29)
+
+**Defect.** Within 5% of what its BHP limit delivers, a rate well had two answers for a step: on its
+target, or on its limit delivering up to 5% more. Newton reported whichever it reached, so the start
+could decide.
+
+**Rule (owner's decision).** The target wins. A solve that converges with a well on its limit past its
+target continues from there with that well held to its target, and keeps the answer on the limit only
+if that does not converge. The switching margin itself is unchanged
+([the well design](COMPOSITIONAL_WELL_DESIGN.md#control-switching-and-hysteresis)).
+
+**Effect.** Before is `5d322bb`, after is `5d26f79`; release, Linux x86-64.
+
+| | Before | After |
+| --- | ---: | ---: |
+| One-cell producer grid from both starts (`comp_newton_rate_well_two_start_grid`): pairs that end on different controls, of 12,549 that converge from both | 16 | 0 |
+| The same grid: steps accepted on the limit past the target, from the old guess / the solved start | 67 / 73 | 0 / 0 |
+| The same grid: Newton iterations, both starts | 112,890 | 113,318 |
+| `comp_newton_rate_producer_sweep`: failures of 1,944 | 0 | 0 |
+| SPE5 Case 1 to its shut-in: Newton iterations (1,239 steps, no failed attempt) | 5,065 | 5,075 |
+| SPE3, 15 years: Newton iterations (180 steps, no failed attempt) | 702 | 702 |
+
+The grid's before row is the same code with the rule switched off.
+
+- **SPE3 is bit-identical.** No step of it lands in the margin.
+- **SPE5 moves where its producer leaves the plateau.** Two reports, at 471.8 and 476.9 d, had it on its
+  1000 psia limit, producing 2.64% and 0.26% more oil than its 12,000 STB/d target. Both are now on
+  target. The largest pressure difference is 0.25 bar, in the first 2,000 d, and 0.0034 bar after that.
+  It stops on the same day, with cumulatives within 2e-5.
+- **It agrees better with JutulDarcy there.** The worst producer-oil difference was the report at
+  471.8 d: 2.00% before, 1.21% now. The worst GOR difference goes from 0.86% to 0.93%.
+- **A target that cannot be reached** without crossflow leaves the well on its limit, as before
+  (`comp_newton_a_rate_producer_that_cannot_reach_its_target_stays_on_its_limit`).
+
+```bash
+cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_newton_rate_ -- --ignored --nocapture
+```
+
 ### C10 / #275 — rate wells start at the BHP that meets their target (2026-12-29)
 
 **Change.** Newton starts a rate-controlled well at the BHP that meets its target at the starting
@@ -704,7 +742,7 @@ tolerance, iteration budget and `dt` cuts are unchanged.
 - **Same answers on the two replays.** SPE5 stops on the same day, 6285.34375 d. Over all its reports pressures differ by
   at most 5.8e-6 bar, saturations by 1.6e-8 and cumulative volumes by 4.1e-8 relative. SPE3 pressures
   differ by at most 2.5e-8 bar and surface rates by 3.1e-9 relative.
-- **Not the same answer near a BHP limit.** Inside the 5% switching margin two results satisfy the
+- **Not the same answer near a BHP limit, until #313.** Inside the 5% switching margin two results satisfy the
   equations: the well on its target, or on its limit delivering up to 5% more. Which one Newton
   reaches depends on where it starts, before this change too. The review of PR #309 solved a one-cell
   producer grid from both starts: of 11,470 cases that converge from both, 15 end on different
@@ -719,9 +757,7 @@ tolerance, iteration budget and `dt` cuts are unchanged.
   | 200 bar, `z = [0.5, 0.2]` | on target, 75.74 bar | on its limit, 71.84 bar, +4.0% | −0.01% |
 
   Only the first step chose a different control, and the pressures were never further apart than after
-  it. At 0.25 d steps no control differed. Whether a well should
-  stay on its target inside the margin is a control rule, not a starting guess:
-  [#313](https://github.com/sergeyfarin/ressim/issues/313).
+  it. At 0.25 d steps no control differed. Since #313 (above) both starts end on the target.
 - **A step always moves the cells.** The solved start meets the rate row before the first update, so a
   step that takes less than 1e-8 of each cell's inventory would pass the convergence test as it stands
   while its production is booked. A solve with an active rate row therefore takes at least one update

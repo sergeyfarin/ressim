@@ -134,6 +134,14 @@ at capacity flips mode on every Newton iterate. This is stateless, so a retry an
 the same decision from the same state. The switch is per assembly, and `WellResult.on_bhp_limit`
 reports the active mode; a BHP-limited well contributes no rate row and no BHP unknown.
 
+**The target wins inside the margin (#313, owner's decision 2026-12-29).** The margin keeps Newton from
+flipping, but it also accepted a well on its limit delivering up to 5% more than was asked. So when a
+solve converges with a well on its limit past its target, it continues from that state with the well
+held to its target: the limit then binds only if it falls short, with no margin. If that converges, it
+is the step's answer. If not, for instance because the target needs crossflow, the well stays on its
+limit. The extra iterations count in the attempt's report. Black-oil has the same margin and no such
+rule.
+
 The margin is 5% of the target with no floor, as in black-oil. Until #208 it was 5% of
 `max(|target|, 1)`, so a target smaller than one m³/day or mol/day stayed on its limit while the
 limit delivered many times the target: a −0.001 m³/day SPE5 liquid target produced −0.034
@@ -166,7 +174,7 @@ used a zero target.
 **The active control is reported.** Each accepted step's `StepOutcome.well_controls` gives, per
 well in configuration order, the control the solve ran under (`bhp`, `rate`, `bhp-limit` or
 `shut-in`) and its BHP. `bhp-limit` means the solve selected the limit under the 5% switching
-rule, so it includes a limit that delivers up to 5% more than the target; the snapshot's surface
+rule, so it includes a limit that delivers up to 5% more than a target the well could not be held to; the snapshot's surface
 rates and cumulative volumes are then what the limit achieved. An event at the end of the
 step does not rewrite the report, so a step that ends on a shut-in still says what it ran.
 
@@ -223,10 +231,8 @@ solved start, the timestep loop tries the same `dt` once more from the plain gue
 if that is a different start. Each solve is its own attempt in `StepReport`, and `max_attempts` bounds
 the timestep sizes, not the solves.
 
-The start does not change the equations, but inside the 5% switching margin they have two solutions,
-the well on its target or on its limit, and the start can decide which one is reached. The solved
-start mostly picks the limit in the few cases measured
-([#313](https://github.com/sergeyfarin/ressim/issues/313)). Measurements:
+The start does not change the equations. Inside the 5% switching margin it used to decide between two
+answers; since #313 the target wins there. Measurements:
 [C10 / #275](COMPOSITIONAL_VALIDATION.md#c10--275--rate-wells-start-at-the-bhp-that-meets-their-target-2026-12-29).
 
 The clip judges "flowing" by the potential the source term evaluates, `p_cell − (bhp + head)`, not
