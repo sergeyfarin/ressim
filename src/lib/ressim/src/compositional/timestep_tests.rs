@@ -344,6 +344,50 @@ fn comp_rollback_the_second_start_does_not_shorten_the_ladder() {
     assert_eq!(sizes(1e6, WellBhpStart::SolvedRate), once);
 }
 
+/// #275: a step too small for its cells to miss their balance is still taken. The solved start meets
+/// the rate row before the first update, so such a step used to be accepted with the cell unchanged
+/// while its production was booked (PR #309 review).
+#[test]
+fn comp_rollback_a_tiny_rate_controlled_step_leaves_the_cell_what_it_books() {
+    const STEPS: usize = 200;
+    for per_step in [5e-9, 1e-9] {
+        let (spec, layout, faces, mut run) = setup(1, 100.0);
+        let rock = rock();
+        let inventory = |run: &CompositionalRun| -> f64 {
+            let moles = run.accepted_inventory(&spec, &rock).unwrap();
+            moles[0].iter().sum()
+        };
+        let start = inventory(&run);
+        let control = WellControl::MolarRate {
+            target_mol_per_day: -per_step * start,
+            bhp_limit_bar: 10.0,
+        };
+        let well = CompositionalWell::single("P", 0, 1.0, control);
+        for _ in 0..STEPS {
+            let report = run.step(
+                &spec,
+                &layout,
+                &rock,
+                &relperm(),
+                &faces,
+                std::slice::from_ref(&well),
+                &zero_sources(1),
+                1.0,
+                TimestepOptions::default(),
+            );
+            assert!(report.succeeded(), "{report:?}");
+        }
+        let booked = -run.cumulative_well_moles()[0].iter().sum::<f64>() / start;
+        let left = (start - inventory(&run)) / start;
+        let expected = per_step * STEPS as f64;
+        assert!((booked / expected - 1.0).abs() < 1e-6, "booked {booked:e}");
+        assert!(
+            (left / booked - 1.0).abs() < 1e-3,
+            "{left:e} against {booked:e}"
+        );
+    }
+}
+
 /// The retry ladder halves `dt` and records every attempt, so what was tried is inspectable
 /// rather than inferred.
 #[test]

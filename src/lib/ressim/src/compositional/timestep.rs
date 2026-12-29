@@ -182,8 +182,9 @@ pub struct CompositionalRun {
     cumulative_well_surface_production_volumes: Option<Vec<WellSurfaceVolumes>>,
     /// Flowing BHP per well at the last accepted state. Empty until a step with wells is accepted.
     ///
-    /// Carried for reporting and restart evidence, not as a Newton initial guess: the solve starts
-    /// from the control's own pressure interval so a retry and a fresh run follow the same path.
+    /// Carried for reporting and restart evidence, not as a Newton initial guess: a solve starts from
+    /// the wells and the accepted cells alone ([`WellBhpStart`]), so a retry and a fresh run follow
+    /// the same path.
     well_bhp_bar: Vec<f64>,
     /// Each well's control in the last accepted solve. Reporting only, like
     /// [`Self::well_bhp_bar`]; empty until a step with wells is accepted, and after a restore.

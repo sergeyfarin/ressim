@@ -460,20 +460,20 @@ pub struct WellEvaluation {
     pub constraint: Option<RateConstraint>,
 }
 
-/// The first BHP a Newton solve tries for each well, in the caller's well order.
+/// Each well's plain BHP guess, in the caller's well order. A Newton solve improves on it first
+/// ([`solved_bhp_guesses`]) and falls back to it when the solve from there fails (#275).
 ///
 /// A BHP-controlled well starts at its target. A rate-controlled well starts halfway between its
 /// BHP limit and the mean connection pressure: those are the two pressures its answer lies
-/// between, so the midpoint is the least arbitrary guess that needs no history. A rejected
-/// timestep therefore starts from the same place as a fresh one, which is what keeps a retry
-/// reproducible.
+/// between, so the midpoint is the least arbitrary guess that needs no history. It depends on the
+/// wells and cells alone, which is what keeps a retry reproducible.
 ///
 /// The midpoint uses the *mean* connection pressure, so for a multi-completion well it can lie
 /// above a deeper completion's `p_cell - head`, where that completion cross-flows. Every guess is
 /// therefore put on the flowing side of every completion by the same bound a Newton step gets
 /// ([`super::newton::admissible_rate_bhp`]); one that already flows is unchanged. Without it a
-/// feasible target failed every retry, because a retry starts from the same guess (PR #214
-/// review).
+/// feasible target failed at every timestep size, because each one starts from the same guess
+/// (PR #214 review).
 pub fn initial_bhp_guesses(
     wells: &[CompositionalWell],
     cells: &[CompositionalCellState],

@@ -1326,7 +1326,14 @@ pub(crate) fn solve_newton_observed(
             });
         }
 
-        if norm <= options.tolerance {
+        // The solved start meets the rate rows before anything has moved. A step that takes less
+        // than the tolerance of a cell's inventory would then be accepted as it stands, while the
+        // caller books its production, with the same sign on every step. So a solve with an active
+        // rate row always takes one update, as it did from the guess.
+        let nothing_moved = iteration == 1
+            && options.well_bhp_start == WellBhpStart::SolvedRate
+            && !assembled.well_eliminations.is_empty();
+        if norm <= options.tolerance && !nothing_moved {
             // A carried-K recovery is admissible only if a cold re-evaluation at the same
             // primaries agrees. Otherwise the accepted state (and the inventory/reporting flash
             // after it) would depend on the seed history and could not be reproduced from a
