@@ -2339,3 +2339,457 @@ fn comp_newton_a_non_finite_row_never_reads_as_converged() {
     broken.well_eliminations[0].residual = f64::NAN;
     assert_eq!(broken.scaled_residual_norm(&case.layout), f64::INFINITY);
 }
+
+/// A column starting at `p0` everywhere, produced by `wells` for `dt_days`, with its own fluid
+/// injected into the first cell at `volumes_per_day` cell volumes (removed when negative).
+fn solve_produced_column(
+    spec: &FluidSpecification,
+    cells: usize,
+    p0: f64,
+    z: &[f64],
+    wells: &[super::wells::CompositionalWell],
+    volumes_per_day: f64,
+    dt_days: f64,
+) -> (
+    Result<CompositionalState, NewtonError>,
+    super::newton::NewtonReport,
+) {
+    let case = column(spec.clone(), cells, p0, z);
+    let previous = case.previous();
+    let mut sources = case.zero_sources();
+    for (source, moles) in sources[0].iter_mut().zip(&previous[0]) {
+        *source = volumes_per_day * moles;
+    }
+    let problem = NewtonProblem {
+        spec: &case.spec,
+        layout: &case.layout,
+        rock: case.rock(),
+        relperm: &relperm(),
+        faces: &case.faces,
+        wells,
+        previous_moles: &previous,
+        sources: &sources,
+        dt_days,
+        accepted_well_bhp: None,
+    };
+    solve_newton(&problem, &case.state, NewtonOptions::default())
+}
+
+/// [`solve_produced_column`] with one producer in the last cell at a fixed BHP, and `cell_volumes`
+/// injected over the step.
+fn solve_bhp_producer(
+    spec: &FluidSpecification,
+    cells: usize,
+    p0: f64,
+    z: &[f64],
+    (bhp_bar, well_index): (f64, f64),
+    cell_volumes: f64,
+    dt_days: f64,
+) -> (
+    Result<CompositionalState, NewtonError>,
+    super::newton::NewtonReport,
+) {
+    let well = bhp_producer(bhp_bar, &[(cells - 1, well_index, 0.0)]);
+    solve_produced_column(spec, cells, p0, z, &[well], cell_volumes / dt_days, dt_days)
+}
+
+/// A producer at a fixed BHP, with one completion per `(cell, well index, head offset)`.
+fn bhp_producer(
+    bhp_bar: f64,
+    completions: &[(usize, f64, f64)],
+) -> super::wells::CompositionalWell {
+    use super::wells::{Completion, CompositionalWell, WellControl};
+    CompositionalWell {
+        completions: completions
+            .iter()
+            .map(|&(cell, well_index, head_offset_bar)| Completion {
+                cell,
+                well_index,
+                head_offset_bar,
+            })
+            .collect(),
+        ..CompositionalWell::single(
+            "PROD",
+            0,
+            1.0,
+            WellControl::Bhp {
+                target_bar: bhp_bar,
+            },
+        )
+    }
+}
+
+/// The SPE3 gas with a trace of its heaviest component, without its last fraction.
+fn spe3_lean_gas() -> Vec<f64> {
+    let lean = &pinned::SPE3_COMPOSITION[..8];
+    let sum: f64 = lean.iter().sum();
+    lean.iter().map(|z| z / sum * (1.0 - 1e-9)).collect()
+}
+
+/// #291: a producer that draws its cell down to its BHP within one step. Newton stepped to just
+/// below the BHP, where the well is shut off and has no derivative, was sent back up by the
+/// withdrawn gas, and alternated until its budget ran out. With a source it did so at every step
+/// size, so no timestep cut could rescue it.
+#[test]
+fn comp_newton_a_producer_that_draws_its_cell_to_its_bhp_converges() {
+    let spec = pinned::spe3().unwrap();
+    let z = spe3_lean_gas();
+    for (cells, bhp, well_index, cell_volumes, dt) in [
+        (1, 150.0, 1.0e4, 0.0, 30.0),
+        (3, 199.0, 1.0e5, 0.1, 30.0),
+        (3, 199.0, 1.0e5, 1.0e-4, 0.03),
+    ] {
+        let label = format!("{cells} cells, {dt} d");
+        let (outcome, report) =
+            solve_bhp_producer(&spec, cells, 200.0, &z, (bhp, well_index), cell_volumes, dt);
+        let state =
+            outcome.unwrap_or_else(|e| panic!("{label}: {e}; {:?}", report.residual_history));
+        assert!(
+            report.iterations <= 12,
+            "{label}: {:?}",
+            report.residual_history
+        );
+        let drawdown = state.cell(cells - 1).pressure_bar - bhp;
+        assert!(
+            drawdown > 0.0 && drawdown < 1.0,
+            "{label}: drawdown {drawdown}"
+        );
+        let produced: f64 = report.accepted_well_rates[0].iter().sum();
+        assert!(produced < 0.0, "{label}: produced {produced}");
+    }
+}
+
+/// #291: the issue's two tables, well index against step length and fluid against pressure. 22 of
+/// their 48 entries used to run out of iterations.
+#[test]
+fn comp_newton_a_drawdown_to_the_bhp_converges_over_step_length_and_fluid() {
+    let spe3 = pinned::spe3().unwrap();
+    let lean = spe3_lean_gas();
+    for well_index in [1.0, 10.0, 100.0, 1.0e4] {
+        for dt in [30.0, 3.0, 0.3, 0.03, 0.003, 0.0003] {
+            let (outcome, report) =
+                solve_bhp_producer(&spe3, 1, 200.0, &lean, (150.0, well_index), 0.0, dt);
+            outcome.unwrap_or_else(|e| {
+                panic!(
+                    "well index {well_index}, {dt} d: {e}; {:?}",
+                    report.residual_history
+                )
+            });
+        }
+    }
+    let trace = |z: &[f64]| z.iter().map(|z| z * (1.0 - 1e-9)).collect::<Vec<_>>();
+    for (name, spec, z) in [
+        ("ternary", pinned::ternary().unwrap(), trace(&[0.3, 0.7])),
+        (
+            "SPE5 light gas",
+            pinned::spe5().unwrap(),
+            trace(&[0.77, 0.20, 0.03, 0.0, 0.0]),
+        ),
+        ("SPE3 lean gas", spe3.clone(), lean.clone()),
+        (
+            "SPE3 gas",
+            spe3.clone(),
+            pinned::SPE3_COMPOSITION[..8].to_vec(),
+        ),
+    ] {
+        for p0 in [100.0, 150.0, 200.0, 250.0, 300.0, 350.0] {
+            let (outcome, report) =
+                solve_bhp_producer(&spec, 1, p0, &z, (p0 - 50.0, 1.0e4), 0.0, 30.0);
+            outcome.unwrap_or_else(|e| {
+                panic!("{name} at {p0} bar: {e}; {:?}", report.residual_history)
+            });
+        }
+    }
+}
+
+/// #291: the first time a step takes a cell back above its producer's BHP it is left alone. These
+/// oil cells near their bubble point need that jump: stopped at the BHP on the first crossing, they
+/// flip between liquid and two-phase until the budget runs out.
+#[test]
+fn comp_newton_the_first_crossing_back_above_the_bhp_is_not_stopped() {
+    let spec = pinned::spe5().unwrap();
+    let z = [0.4, 0.05, 0.1, 0.15, 0.2];
+    for (well_index, dt) in [(1.0, 3.0), (1.0e4, 0.3)] {
+        let (outcome, report) =
+            solve_bhp_producer(&spec, 1, 120.0, &z, (40.0, well_index), 0.0, dt);
+        outcome.unwrap_or_else(|e| {
+            panic!(
+                "well index {well_index}, {dt} d: {e}; {:?}",
+                report.residual_history
+            )
+        });
+        assert!(
+            report.step_scale_history.iter().all(|tau| *tau == 1.0),
+            "well index {well_index}, {dt} d: {:?}",
+            report.step_scale_history
+        );
+    }
+}
+
+/// #291: stopping at the BHP does not hold a cell there. One whose sink takes it below the BHP ends
+/// below it with the well shut off, whether it starts above the BHP, on it or below it.
+#[test]
+fn comp_newton_a_cell_that_belongs_below_the_bhp_still_shuts_its_producer_off() {
+    let spec = pinned::spe3().unwrap();
+    let z = spe3_lean_gas();
+    for bhp in [150.0, 200.0, 210.0] {
+        for well_index in [1.0, 1.0e4] {
+            let (outcome, report) =
+                solve_bhp_producer(&spec, 1, 200.0, &z, (bhp, well_index), -0.5, 30.0);
+            let state = outcome.unwrap_or_else(|e| {
+                panic!(
+                    "BHP {bhp}, well index {well_index}: {e}; {:?}",
+                    report.residual_history
+                )
+            });
+            assert!(state.cell(0).pressure_bar < bhp);
+            assert!(
+                report.accepted_well_rates[0].iter().all(|q| *q == 0.0),
+                "BHP {bhp}, well index {well_index}: {:?}",
+                report.accepted_well_rates
+            );
+        }
+    }
+}
+
+/// #291: a rate-controlled producer whose target its BHP limit cannot deliver runs at that limit,
+/// and has the same shut-off there. These solves cycled between the two controls until their budget
+/// ran out (#177); `comp_newton_rate_producer_sweep` found them.
+#[test]
+fn comp_newton_a_rate_producer_held_at_its_limit_does_not_cycle_across_its_shut_off() {
+    for (p0, limit_fraction, target, dt) in [
+        (100.0, 0.8, 0.2, 1.0),
+        (100.0, 0.8, 0.5, 1.0),
+        (200.0, 0.5, 0.1, 1.0),
+        (200.0, 0.5, 0.2, 1.0),
+        (200.0, 0.5, 0.2, 0.5),
+        (200.0, 0.5, 0.5, 1.0),
+        (200.0, 0.5, 0.5, 0.5),
+        (200.0, 0.8, 0.05, 1.0),
+        (200.0, 0.8, 0.1, 1.0),
+        (200.0, 0.8, 0.2, 1.0),
+        (200.0, 0.8, 0.2, 0.5),
+        (200.0, 0.8, 0.5, 1.0),
+        (200.0, 0.8, 0.5, 0.5),
+    ] {
+        let (outcome, report) = solve_rate_producer(
+            p0,
+            &[0.0, 0.3],
+            10.0,
+            target,
+            limit_fraction * p0,
+            dt,
+            NewtonOptions::default(),
+            None,
+        );
+        let label = format!("{p0} bar, limit {limit_fraction}, target {target}, {dt} d");
+        outcome.unwrap_or_else(|e| panic!("{label}: {e}; {:?}", report.residual_history));
+        assert!(
+            report.iterations <= 12,
+            "{label}: {:?}",
+            report.residual_history
+        );
+    }
+}
+
+/// #291: a producer with several completions reopens all of them at once. Stopped where the first
+/// one reopens, the well flows from that completion with the others still shut off, which the well
+/// model rejects as crossflow (PR #297 review).
+#[test]
+fn comp_newton_a_producer_with_several_completions_reopens_without_crossflow() {
+    let spec = pinned::spe3().unwrap();
+    let z = spe3_lean_gas();
+    for (p0, bhp, well_index, cell_volumes) in [
+        (196.26, 134.56, 17.1, 0.1),
+        (196.26, 134.56, 17.1, 0.5),
+        (200.0, 150.0, 100.0, 0.0),
+        (200.0, 150.0, 100.0, 0.2),
+    ] {
+        for completions in [2, 3] {
+            let open: Vec<_> = (0..completions).map(|k| (3 - k, well_index, 0.0)).collect();
+            let well = bhp_producer(bhp, &open);
+            let (outcome, report) =
+                solve_produced_column(&spec, 4, p0, &z, &[well], cell_volumes / 30.0, 30.0);
+            let state = outcome.unwrap_or_else(|e| {
+                panic!(
+                    "{completions} completions, BHP {bhp}, {cell_volumes} volumes: {e}; {:?}",
+                    report.residual_history
+                )
+            });
+            for (cell, _, _) in open {
+                assert!(state.cell(cell).pressure_bar >= bhp);
+            }
+        }
+    }
+}
+
+/// #291: stopping the step for one producer must not cut it where another has only partly reopened,
+/// which is crossflow in that other well. Two producers of two completions each.
+#[test]
+fn comp_newton_stopping_for_one_producer_does_not_leave_another_in_crossflow() {
+    let spec = pinned::ternary().unwrap();
+    for (p0, far, near) in [
+        (210.1, (200.4, 178.0), (185.2, 192.0)),
+        (294.1, (223.1, 118.0), (272.5, 85.0)),
+        (198.1, (176.0, 181.0), (169.4, 59.0)),
+    ] {
+        let wells = [(3, 2, far), (1, 0, near)].map(|(a, b, (bhp, well_index))| {
+            bhp_producer(bhp, &[(a, well_index, 0.0), (b, well_index, 0.0)])
+        });
+        let (outcome, report) = solve_produced_column(&spec, 4, p0, &[0.3, 0.3], &wells, 0.0, 3.0);
+        outcome.unwrap_or_else(|e| panic!("{p0} bar: {e}; {:?}", report.residual_history));
+    }
+}
+
+/// Counts for [`comp_newton_producer_shut_off_survey`]: single solves by outcome, and what the
+/// timestep ladder makes of the same steps.
+#[derive(Default)]
+struct ShutOffSurvey {
+    outcomes: std::collections::BTreeMap<&'static str, usize>,
+    steps: usize,
+    exhausted: usize,
+    ladder_iterations: usize,
+}
+
+impl ShutOffSurvey {
+    /// Solve one step of `dt`, and again at half the step while it fails, up to ten attempts.
+    fn add(
+        &mut self,
+        dt: f64,
+        solve: impl Fn(
+            f64,
+        ) -> (
+            Result<CompositionalState, NewtonError>,
+            super::newton::NewtonReport,
+        ),
+    ) {
+        self.steps += 1;
+        for attempt in 0..10 {
+            let (outcome, report) = solve(dt / f64::powi(2.0, attempt));
+            self.ladder_iterations += report.iterations;
+            let key = match &outcome {
+                Ok(_) => "converged",
+                Err(NewtonError::NotConverged { .. }) => "not converged",
+                Err(NewtonError::Assembly(e)) if e.to_string().contains("cross-flow") => {
+                    "crossflow"
+                }
+                Err(_) => "other",
+            };
+            if attempt == 0 {
+                *self.outcomes.entry(key).or_default() += 1;
+            }
+            if let Ok(state) = &outcome {
+                if attempt == 0 && std::env::var_os("SHUT_OFF_STATES").is_some() {
+                    let pressures: Vec<f64> =
+                        state.cells().iter().map(|c| c.pressure_bar).collect();
+                    println!("state {} {pressures:?}", self.steps);
+                }
+                return;
+            }
+        }
+        self.exhausted += 1;
+    }
+
+    fn print(&self, name: &str) {
+        println!(
+            "{name}: {} steps, first attempts {:?}, {} exhaust the ladder, {} iterations",
+            self.steps, self.outcomes, self.exhausted, self.ladder_iterations
+        );
+    }
+}
+
+/// #291: how often a producer that draws its cells towards its BHP fails, over a grid of
+/// single-completion producers and over seeded random wells of several shapes. Prints counts and
+/// asserts nothing. With `SHUT_OFF_STATES` set it also prints the cell pressures of every first
+/// attempt that converged, to compare two revisions. The record in
+/// `docs/COMPOSITIONAL_VALIDATION.md` (*C10 / #291*) says how to run it on the code before #291.
+#[test]
+#[ignore]
+fn comp_newton_producer_shut_off_survey() {
+    let fluids = [
+        (pinned::ternary().unwrap(), vec![0.3, 0.3]),
+        (pinned::ternary().unwrap(), vec![0.1, 0.8]),
+        (pinned::spe5().unwrap(), vec![0.73, 0.19, 0.03, 0.02, 0.02]),
+        (pinned::spe5().unwrap(), vec![0.4, 0.05, 0.1, 0.15, 0.2]),
+        (pinned::spe3().unwrap(), spe3_lean_gas()),
+    ];
+
+    let mut grid = ShutOffSurvey::default();
+    for cells in [1, 2, 4] {
+        for (spec, z) in &fluids {
+            for p0 in [120.0, 200.0, 280.0] {
+                for drawdown in [-5.0, 1.0, 20.0, 80.0] {
+                    for well_index in [1.0, 100.0, 1.0e4] {
+                        for volumes in [0.0, 0.2, 2.0] {
+                            for dt in [30.0, 3.0, 0.3] {
+                                let well =
+                                    bhp_producer(p0 - drawdown, &[(cells - 1, well_index, 0.0)]);
+                                grid.add(dt, |dt| {
+                                    solve_produced_column(
+                                        spec,
+                                        cells,
+                                        p0,
+                                        z,
+                                        std::slice::from_ref(&well),
+                                        volumes / 30.0,
+                                        dt,
+                                    )
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    grid.print("one completion, grid");
+
+    // A fixed linear congruential sequence, and `crate::math` for the exponential: the same cases
+    // on every machine and revision.
+    let mut seed = 291_u64;
+    let mut uniform = |lo: f64, hi: f64| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        lo + (hi - lo) * ((seed >> 11) as f64 / (1_u64 << 53) as f64)
+    };
+    for (name, cells, wells, completions, head) in [
+        ("two producers", 4, 2, 1, 0.0),
+        ("two completions", 4, 1, 2, 0.0),
+        ("three completions", 4, 1, 3, 0.0),
+        ("three completions, head", 4, 1, 3, 0.1),
+        ("two producers, two completions", 4, 2, 2, 0.0),
+    ] {
+        let mut survey = ShutOffSurvey::default();
+        for case in 0..400 {
+            let (spec, z) = &fluids[case % fluids.len()];
+            let p0 = uniform(100.0, 300.0);
+            let wells: Vec<_> = (0..wells)
+                .map(|well| {
+                    let well_index = 10.0 * crate::math::exp(uniform(0.0, 3.0));
+                    let bhp = p0 - uniform(1.0, 0.5 * p0);
+                    let completions: Vec<_> = (0..completions)
+                        .map(|k: usize| {
+                            (
+                                cells - 1 - completions * well - k,
+                                well_index,
+                                -head * k as f64,
+                            )
+                        })
+                        .collect();
+                    bhp_producer(bhp, &completions)
+                })
+                .collect();
+            let volumes = if case % 2 == 0 {
+                0.0
+            } else {
+                uniform(0.0, 2.0)
+            };
+            let dt = if uniform(0.0, 1.0) < 0.5 { 30.0 } else { 3.0 };
+            survey.add(dt, |dt| {
+                solve_produced_column(spec, cells, p0, z, &wells, volumes / 30.0, dt)
+            });
+        }
+        survey.print(name);
+    }
+}

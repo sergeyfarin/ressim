@@ -682,6 +682,57 @@ No existing black-oil benchmark tolerance is changed by any of this.
 
 ## 8. Completion records
 
+### C10 / #291 — Newton stops cycling across a producer's shut-off (2026-12-27)
+
+**Defect.** A producer that drew its cell down to its BHP within one step made Newton alternate
+between the flowing side and the shut-off side of the BHP until its 20 iterations ran out. It needed
+a large well index or a long step, and with a source it could fail at every step size.
+
+**Change.** A step that would take a well's cell back above its shut-off for the second time in a
+solve lands on it instead, and the source there has the flowing side's derivatives. A well with
+several completions stops where the last of them reopens. The rule is in
+[the well design](COMPOSITIONAL_WELL_DESIGN.md#producer). Tolerance, iteration budget, timestep
+ladder and converged equations are unchanged.
+
+**Effect.** `comp_newton_producer_shut_off_survey` solves each step once, then at half the step while
+it fails, up to ten attempts. The grid is columns of 1, 2 and 4 cells with one producer: five fluid
+compositions, 120 to 280 bar, BHP from 5 bar above to 80 bar below that, well indices 1 to 1e4, 0 to 2
+cell volumes injected per 30 days, and steps of 0.3, 3 and 30 days. The other rows are 400 seeded
+random cases each. Before is `f82c1b9`, after is `8708417`.
+
+| Producers | Steps | First attempts that fail, before → after | Steps that exhaust the ladder | Newton iterations |
+| --- | ---: | ---: | ---: | ---: |
+| One, one completion (grid) | 4,860 | 1,492 → 70 | 448 → 0 | 202,742 → 29,751 |
+| Two, one completion each | 400 | 96 → 17 | 9 → 0 | 12,745 → 3,638 |
+| One, two completions | 400 | 167 → 22 | 27 → 0 | 19,864 → 3,280 |
+| One, three completions | 400 | 180 → 34 | 33 → 0 | 20,562 → 3,414 |
+| One, three completions 0.1 bar of head apart | 400 | 308 → 243 | 34 → 0 | 21,716 → 6,020 |
+| Two, two completions each | 400 | 254 → 214 | 81 → 49 | 13,194 → 6,240 |
+
+- **Same answers.** 4,361 first attempts converge both ways: 4,291 end at bit-identical pressures, and
+  the other 70 differ by at most 1.5e-8 bar.
+- **Two solves are lost**, both SPE5 oil in two cells that start 5 bar below the BHP. They converge at
+  a shorter step.
+- **What still fails.** With one completion, solves that run out of iterations; the oil cases that were
+  traced flip between liquid and two-phase at the well, a different cycle
+  ([#296](https://github.com/sergeyfarin/ressim/issues/296)). With several completions, mostly
+  `Crossflow` at an iterate ([#302](https://github.com/sergeyfarin/ressim/issues/302)).
+- **Rate wells.** `comp_newton_rate_producer_sweep` fails on 4 of 1,944 solves, 17 before. The 13 that
+  now converge are a gated test.
+- **Replays.** SPE3 to 15 years (8,761 values) and SPE5 Case 1 to its shut-in (562,540 values) are
+  identical to those before the change, wall time aside.
+
+Reproduce, release build (the survey takes under a minute after the change and about three before it):
+
+```bash
+cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_newton_producer_shut_off_survey -- --ignored --nocapture
+```
+
+For the *before* column, first run
+`git checkout f82c1b9 -- src/lib/ressim/src/compositional/newton.rs src/lib/ressim/src/compositional/wells.rs`
+in a scratch worktree. `SHUT_OFF_STATES=1` prints the pressures behind *Same answers*. Machine: 4-core
+Intel Xeon at 2.30 GHz, rustc 1.97.0.
+
 ### C14 / #284 — no second evaluation of the accepted state (2026-12-24)
 
 **What changed.** The run keeps the whole evaluation of the accepted state (flash and derivatives),

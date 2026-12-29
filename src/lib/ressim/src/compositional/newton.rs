@@ -133,6 +133,29 @@
 //! a water cut or any other output moves between them is a separate measurement (SPE5's, in
 //! `docs/SPE5_VALIDATION.md`). A run is bit-identical only if no iteration of it activated any of
 //! these bounds.
+//!
+//! # A producer's shut-off (#291)
+//!
+//! A producer held at a BHP stops flowing when its cell falls to the connection pressure
+//! `bhp + head`. The rate has a corner there: below it the rate and all its derivatives are zero.
+//! A step that draws the cell down to the BHP can land just below the corner, where the next
+//! linearization sees no well and the withdrawn moles send the pressure far back up. Newton then
+//! alternated between the two sides until its budget ran out.
+//!
+//! So once a step has taken a well's cell back above its shut-off, a later step in the same solve
+//! that would do it again is shortened to land the cell **on** the shut-off. The source there has
+//! the flowing side's derivatives ([`super::wells`]), so the next iteration sees the well. If the
+//! cell belongs below, that iteration takes it there and the well stays shut off.
+//!
+//! A well with several completions has reopened where the last one it is shut off from does, and a
+//! stop that would leave any well flowing from one completion and shut off from another is passed
+//! over ([`shut_off_stop`]). Nothing here keeps a well out of crossflow when the whole step takes
+//! only some of its cells across their edges, in either direction: that is still rejected.
+//!
+//! The first crossing is left alone because some solves need the jump. Oil cells near their bubble
+//! point that are stopped on the first one flip between liquid and two-phase instead of converging.
+//! It also keeps every solve that never crosses twice on the path it took before #291, bit for bit,
+//! unless an iterate lands on zero drawdown exactly.
 
 use crate::fluid::specification::FluidSpecification;
 
@@ -768,9 +791,11 @@ pub(super) fn admissible_rate_bhp(
     // Whether the well flows the right way through every completion at `bhp`, judged by the
     // potential the source term evaluates, `p_cell - (bhp + head)`, and by nothing else: within an
     // ulp or two of the edge that expression and the rounded `p_cell - head` can disagree either
-    // way, and a zero potential is a zero `d(rate)/d(bhp)`. Rounding is monotone, so the potential
-    // never increases with the BHP: a producer's flowing BHPs run from the bottom of the interval
-    // up to some point, an injector's from some point to the top.
+    // way, and past the edge `d(rate)/d(bhp)` is zero. The test is strict although a producer has
+    // the flowing derivative on the edge itself (#291): an injector has none there, and a well that
+    // starts with no drawdown has no margin against the cells' next step. Rounding is monotone, so
+    // the potential never increases with the BHP: a producer's flowing BHPs run from the bottom of
+    // the interval up to some point, an injector's from some point to the top.
     let flows = |bhp: f64| {
         well.completions.iter().all(|completion| {
             let dp = cells[completion.cell].pressure_bar - (bhp + completion.head_offset_bar);
@@ -1226,6 +1251,8 @@ pub(crate) fn solve_newton_observed(
     // that assembly at the next iteration instead of assembling the same state twice.
     #[cfg(test)]
     let mut pending_assembly: Option<(AssemblyResult, f64)> = None;
+    // Which wells have had a cell stepped back above their shut-off in this solve (#291).
+    let mut reopened = vec![false; problem.wells.len()];
 
     for iteration in 1..=options.max_iterations {
         report.iterations = iteration;
@@ -1312,7 +1339,7 @@ pub(crate) fn solve_newton_observed(
         // passes as wells.
         let mut held_assembly: Option<AssemblyResult> = None;
         let mut held = vec![false; problem.wells.len()];
-        let (rhs, bhp_updates, bound) = loop {
+        let (rhs, bhp_updates, bound, shut_off) = loop {
             let system = held_assembly.as_ref().unwrap_or(&assembled);
             let solved = match solve_direction(problem, &options, system, &mut report) {
                 Ok(solved) => solved,
@@ -1344,6 +1371,20 @@ pub(crate) fn solve_newton_observed(
                     ),
                     site: None,
                 };
+                let domain_bound = cell_bound.min(well_bound);
+                let shut_offs: Vec<ShutOff> = producer_shut_offs(problem.wells, system).collect();
+                let shut_off = shut_off_stop(
+                    problem.layout,
+                    &shut_offs,
+                    &reopened,
+                    &current,
+                    &rhs,
+                    domain_bound.tau,
+                );
+                let shut_off_bound = StepBound {
+                    tau: shut_off.as_ref().map_or(1.0, |stop| stop.tau),
+                    site: None,
+                };
                 // The rounding checks run at the scale the step will take, after every other
                 // bound, so they shorten only a trial that would otherwise round onto or past a
                 // face: the water-saturation one near one (#179), then every face below the
@@ -1352,14 +1393,14 @@ pub(crate) fn solve_newton_observed(
                     problem.layout,
                     &current,
                     &rhs,
-                    cell_bound.min(well_bound),
+                    domain_bound.min(shut_off_bound),
                 )
                 .and_then(|bound| rounded_trial_bound(problem.layout, &current, &rhs, bound))
                 {
                     Ok(bound) => bound,
                     Err(e) => return (Err(e), report),
                 };
-                break (rhs, bhp_updates, bound);
+                break (rhs, bhp_updates, bound, shut_off);
             }
             for well in on_limit {
                 held[well] = true;
@@ -1434,7 +1475,15 @@ pub(crate) fn solve_newton_observed(
         let (next_state, next_bhp, applied_tau) = match stepped {
             Some(step) => step,
             None => {
-                let trial = apply_step(problem.layout, &current, &rhs, tau_bound);
+                let mut trial = apply_step(problem.layout, &current, &rhs, tau_bound);
+                // Rounding must not leave a cell an ulp below the edge the step lands it on. When a
+                // rounding check shortened the step further, it does not land there.
+                if let Some(stop) = shut_off.filter(|stop| stop.tau == tau_bound) {
+                    for (cell, edge) in stop.edges {
+                        let cell = trial.cell_mut(cell);
+                        cell.pressure_bar = cell.pressure_bar.max(edge);
+                    }
+                }
                 match trial.commit() {
                     Ok(state) => {
                         let next_bhp = stepped_well_bhp(
@@ -1455,6 +1504,11 @@ pub(crate) fn solve_newton_observed(
             *last = applied_tau;
         }
         report.line_search_history.push(line_search_trials);
+        for shut_off in producer_shut_offs(problem.wells, system) {
+            reopened[shut_off.well] |= shut_off.edges.iter().any(|&(cell, edge)| {
+                current.cell(cell).pressure_bar < edge && next_state.cell(cell).pressure_bar > edge
+            });
+        }
         current = next_state;
         current_bhp = next_bhp;
     }
@@ -1567,6 +1621,105 @@ fn well_limit_bound(
             )
         })
         .fold(1.0, f64::min)
+}
+
+/// Where a producer shuts off: for each of its completions, the cell and the pressure below which
+/// that cell stops feeding it, `bhp + head` at the BHP the well is held at in this iteration.
+struct ShutOff {
+    well: usize,
+    edges: Vec<(usize, f64)>,
+}
+
+/// The shut-off of every producer whose BHP is fixed in `system`: one on BHP control, or a
+/// rate-controlled one at its limit. A rate-controlled well off its limit moves its BHP to keep
+/// flowing ([`admissible_rate_bhp`]), and an injector has no shut-off.
+fn producer_shut_offs<'a>(
+    wells: &'a [CompositionalWell],
+    system: &'a AssemblyResult,
+) -> impl Iterator<Item = ShutOff> + 'a {
+    wells
+        .iter()
+        .enumerate()
+        .filter(|(index, well)| {
+            well.injection.is_none()
+                && !matches!(well.control, WellControl::ShutIn)
+                && !system
+                    .well_eliminations
+                    .iter()
+                    .any(|elimination| elimination.well == *index)
+        })
+        .map(|(index, well)| ShutOff {
+            well: index,
+            edges: well
+                .completions
+                .iter()
+                .map(|c| (c.cell, system.well_bhp[index] + c.head_offset_bar))
+                .collect(),
+        })
+}
+
+/// Where a step stops short to land a producer on its shut-off.
+struct ShutOffStop {
+    tau: f64,
+    edges: Vec<(usize, f64)>,
+}
+
+/// Where to stop a step along `direction`, at most `tau` long, that would reopen a well in
+/// `reopened` again; `None` when it reopens none of them, or when there is nowhere to stop.
+///
+/// A well reopens when the step takes every cell it is shut off from up to that cell's edge, and it
+/// has reopened at the last of them. The step stops where the first such well has. Any stop leaves
+/// the other wells part way through the same step, though, and one that then flows from one
+/// completion while shut off from another is rejected as crossflow. So a stop that does that to
+/// any well is passed over for the next place at which a well has reopened.
+fn shut_off_stop(
+    layout: &CompositionalLayout,
+    shut_offs: &[ShutOff],
+    reopened: &[bool],
+    state: &CompositionalState,
+    direction: &[f64],
+    tau: f64,
+) -> Option<ShutOffStop> {
+    let start = |cell: usize| state.cell(cell).pressure_bar;
+    let step = |cell: usize| entry(layout, cell, direction, CellPrimary::Pressure);
+    let mut stops: Vec<(usize, ShutOffStop)> = shut_offs
+        .iter()
+        .filter_map(|shut_off| {
+            let mut edges = shut_off.edges.clone();
+            edges.retain(|&(cell, edge)| start(cell) < edge);
+            let last = edges.iter().try_fold(0.0_f64, |last, &(cell, edge)| {
+                (start(cell) + tau * step(cell) > edge)
+                    .then(|| last.max((edge - start(cell)) / step(cell)))
+            })?;
+            (!edges.is_empty()).then_some((shut_off.well, ShutOffStop { tau: last, edges }))
+        })
+        .collect();
+    let first = stops
+        .iter()
+        .filter(|(well, _)| reopened[*well])
+        .map(|(_, stop)| stop.tau)
+        .reduce(f64::min)?;
+    stops.sort_by(|(_, a), (_, b)| a.tau.total_cmp(&b.tau));
+    stops
+        .into_iter()
+        .filter(|(_, stop)| stop.tau >= first)
+        .find(|(well, stop)| {
+            !shut_offs.iter().any(|shut_off| {
+                let drawdowns = || {
+                    shut_off.edges.iter().map(|&(cell, edge)| {
+                        let drawdown = start(cell) + stop.tau * step(cell) - edge;
+                        // The stop puts this well's own shut-off cells on their edges or above.
+                        if shut_off.well == *well && start(cell) < edge {
+                            drawdown.max(0.0)
+                        } else {
+                            drawdown
+                        }
+                    })
+                };
+                drawdowns().any(|d| d > 0.0) && drawdowns().any(|d| d < 0.0)
+            })
+        })
+        .map(|(_, stop)| stop)
 }
 
 /// The eliminated wells already on their limit whose BHP update points past it: the ones whose

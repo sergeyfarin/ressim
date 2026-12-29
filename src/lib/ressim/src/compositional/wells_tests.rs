@@ -139,6 +139,43 @@ fn comp_well_a_producer_above_cell_pressure_is_shut_in() {
     }
 }
 
+/// #291: exactly at zero drawdown a producer's rate is zero, but its derivatives are the flowing
+/// well's. The rate has a corner there, and a Newton step that lands on it has to see the side the
+/// well flows on. Checked against one-sided differences from that side.
+#[test]
+fn comp_well_a_producer_at_zero_drawdown_has_the_flowing_derivatives() {
+    let spec = pinned::ternary().unwrap();
+    let z = [0.2, 0.5];
+    let (p, head) = (150.0, 5.0);
+    let at = |p_cell: f64, bhp: f64| {
+        let mut well = producer(bhp);
+        well.completions[0].head_offset_bar = head;
+        let result = well_source(&spec, &relperm(), &well, &one(cell(p_cell, &z))).unwrap();
+        only(&result).clone()
+    };
+    let corner = at(p, p - head);
+    assert_eq!(corner.potential_bar, 0.0);
+    assert_eq!(corner.component_moles_per_day, vec![0.0; 3]);
+    assert_eq!(corner.reservoir_rate_m3_per_day, 0.0);
+
+    let h = 1e-5;
+    let (raised, lowered) = (at(p + h, p - head), at(p, p - head - h));
+    for i in 0..3 {
+        let by_pressure = raised.component_moles_per_day[i] / h;
+        let by_bhp = -lowered.component_moles_per_day[i] / h;
+        assert!(by_pressure < 0.0 && by_bhp > 0.0, "component {i}");
+        assert!(rel(corner.cell_jacobian[i][0], by_pressure) < 1e-5);
+        assert!(rel(corner.bhp_derivative[i], by_bhp) < 1e-5);
+        // No flow, so the composition of what flows changes nothing yet.
+        assert_eq!(corner.cell_jacobian[i][1..], [0.0, 0.0]);
+    }
+
+    // Just past the corner the well is shut off, derivatives included.
+    let shut = at(p - h, p - head);
+    assert!(shut.cell_jacobian.iter().flatten().all(|d| *d == 0.0));
+    assert!(shut.bhp_derivative.iter().all(|d| *d == 0.0));
+}
+
 /// The head offset shifts the connection pressure, so a deeper completion draws harder at the same
 /// datum BHP.
 #[test]
