@@ -1285,11 +1285,13 @@ What it shows:
 #### BHP warm start (separate experiment, `1e-8` unchanged)
 
 `NewtonOptions::well_bhp_start = WellBhpStart::LastAccepted`, **off by default**, starts each
-rate-controlled well's BHP at its last accepted value instead of the control's guess. The default
-path is unchanged. Run with `cargo test --release --lib comp_spe5_bhp_warm_start_experiment --
+rate-controlled well's BHP at its last accepted value instead of the control's guess, which was the
+default until #275
+([C10 / #275](COMPOSITIONAL_VALIDATION.md#c10--275--rate-wells-start-at-the-bhp-that-meets-their-target-2026-12-29)).
+The default path is unchanged. Run with `cargo test --release --lib comp_spe5_bhp_warm_start_experiment --
 --ignored --nocapture` (~3 min).
 
-| | Control guess (default) | Last accepted BHP |
+| | Control guess (default then) | Last accepted BHP |
 |---|---|---|
 | A, dt 0.02 d | no (best 1.35e-3) | no (9.8e-4) |
 | A, dt 1.95e-5 / 9.77e-6 / 4.88e-6 d | no (best 1.8e-6 / 1.2e-6 / 8.9e-7) | no (best 9.6e-7 / 4.8e-7 / 2.4e-7) |

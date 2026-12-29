@@ -682,6 +682,42 @@ No existing black-oil benchmark tolerance is changed by any of this.
 
 ## 8. Completion records
 
+### C10 / #275 — rate wells start at the BHP that meets their target (2026-12-29)
+
+**Change.** Newton starts a rate-controlled well at the BHP that meets its target at the starting
+cells, instead of half way between its limit and the cell pressure. A solve that fails from there is
+tried once more from the old guess at the same `dt`. The rule is in
+[the well design](COMPOSITIONAL_WELL_DESIGN.md#the-bhp-update-163-175). The converged equations,
+tolerance, iteration budget and `dt` cuts are unchanged.
+
+**Effect.** Before is `164e54f`, after is `47ca23b`; release, Linux x86-64.
+
+| | Before | After |
+| --- | ---: | ---: |
+| SPE5 Case 1 to its shut-in: Newton iterations (1,239 steps, no failed attempt) | 6,228 | 5,065 |
+| SPE3, 15 years: Newton iterations (180 steps, no failed attempt) | 1,054 | 702 |
+| SPE3, worst relative component balance | 9.7e-11 | 1.9e-10 |
+| `comp_newton_rate_producer_sweep`: failures of 1,944 | 4 | 0 |
+
+- **Both starts are needed.** In the sweep the solved start alone fails 10 solves and the old guess
+  alone fails 4; none fails from both.
+- **Same answers.** SPE5 stops on the same day, 6285.34375 d. Over all its reports pressures differ by
+  at most 5.8e-6 bar, saturations by 1.6e-8 and cumulative volumes by 4.1e-8 relative. SPE3 pressures
+  differ by at most 2.5e-8 bar and surface rates by 3.1e-9 relative.
+- **The balance is looser by a factor of two on SPE3**, because fewer iterations run past the 1e-8
+  each row is asked for. It is five times inside the replay's 1e-9 bound.
+- **It does not get past the month-218 stall** (#116), which does not come from the wells: an
+  uncommitted probe on `2be2603` failed from `stall_218.json` at the same residual with either start.
+
+**Older tests.** The regressions for #163, #175 and #291 reproduce defects met on the way from the old
+guess, so they ask for it (`from_control_guess`).
+
+```bash
+cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_newton_rate_producer_sweep -- --ignored --nocapture
+SPE5_SHUT_IN_OUT=spe5.json cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe5_shut_in_replay_with_options -- --ignored --nocapture
+SPE3_REPLAY_OUT=spe3.json cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_full_horizon_replay -- --ignored --nocapture
+```
+
 ### C10 / #291 — Newton stops cycling across a producer's shut-off (2026-12-27)
 
 **Defect.** A producer that drew its cell down to its BHP within one step made Newton alternate
