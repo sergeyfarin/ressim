@@ -869,9 +869,9 @@ fn comp_newton_line_search_backtracks_across_the_switch() {
 
 /// #170 review: when an independent coordinate and the dependent one are both at zero, each is
 /// judged on the **solved** direction. Zeroing the independent entry first moves the dependent
-/// direction, from `-7.5e-13` to `-1.5e-12` here, and judging that would report a direction the solve
-/// never produced. Both are projected together instead, and the trial keeps both zeros. A dependent
-/// direction that is material as solved is still reported, with the solved value.
+/// direction, from `-7.5e-13` to `-1.5e-12` here, and judging that would report a direction the
+/// solve never produced. Both are projected together instead, and the trial keeps both zeros. A
+/// dependent direction that is material as solved is still reported, with the solved value.
 #[test]
 fn comp_newton_step_direction_judges_simultaneous_zero_coordinates_on_the_solved_direction() {
     use super::newton::{
@@ -886,7 +886,8 @@ fn comp_newton_step_direction_judges_simultaneous_zero_coordinates_on_the_solved
     .unwrap();
     assert_eq!(state.cell(0).dependent_z(), 0.0);
 
-    // Solved: z_0 by -0.75 TOL, the dependent by -(-0.75 + 1.5) TOL = -0.75 TOL. Both sub-tolerance.
+    // Solved: z_0 by -0.75 TOL, the dependent by -(-0.75 + 1.5) TOL = -0.75 TOL. Both
+    // sub-tolerance.
     let solved = vec![-1.0, -0.75 * TOL, 1.5 * TOL];
     let stepped = step_direction(&layout, &state, &solved)
         .unwrap_or_else(|e| panic!("both directions are within the tolerance as solved: {e}"));
@@ -1270,8 +1271,8 @@ fn solve_two_completion_producer(
 }
 
 /// #163 with two completions, as SPE3's producer has: the first full step put the BHP above both
-/// connection pressures, so neither completion flowed and the rate row was singular. The stepped BHP
-/// stays below the lower connection pressure.
+/// connection pressures, so neither completion flowed and the rate row was singular. The stepped
+/// BHP stays below the lower connection pressure.
 #[test]
 fn comp_newton_a_two_completion_rate_producer_bhp_update_stays_below_both_completions() {
     let (outcome, report) = solve_two_completion_producer(100.0, 2.0, 10.0, 0.1, 1.0);
@@ -2354,11 +2355,30 @@ fn solve_produced_column(
     Result<CompositionalState, NewtonError>,
     super::newton::NewtonReport,
 ) {
-    let case = column(spec.clone(), cells, p0, z);
+    let mut volumes = vec![0.0; cells];
+    volumes[0] = volumes_per_day;
+    solve_sourced_column(spec, p0, z, wells, &volumes, dt_days)
+}
+
+/// [`solve_produced_column`] with a rate for each cell of the column.
+fn solve_sourced_column(
+    spec: &FluidSpecification,
+    p0: f64,
+    z: &[f64],
+    wells: &[super::wells::CompositionalWell],
+    volumes_per_day: &[f64],
+    dt_days: f64,
+) -> (
+    Result<CompositionalState, NewtonError>,
+    super::newton::NewtonReport,
+) {
+    let case = column(spec.clone(), volumes_per_day.len(), p0, z);
     let previous = case.previous();
     let mut sources = case.zero_sources();
-    for (source, moles) in sources[0].iter_mut().zip(&previous[0]) {
-        *source = volumes_per_day * moles;
+    for ((source, moles), volumes) in sources.iter_mut().zip(&previous).zip(volumes_per_day) {
+        for (source, moles) in source.iter_mut().zip(moles) {
+            *source = volumes * moles;
+        }
     }
     let problem = NewtonProblem {
         spec: &case.spec,
@@ -2686,6 +2706,70 @@ fn comp_newton_an_injector_that_fills_its_cell_to_its_bhp_converges() {
     }
 }
 
+/// #295: injectors that open at different points of one step do not each cost an iteration, which
+/// would use up the budget from about 17 of them on. One cell per injector, all withdrawn alike,
+/// and each injector's BHP a little below the last one's.
+#[test]
+fn comp_newton_many_injectors_opening_in_one_step_converge() {
+    let (spec, z) = (pinned::ternary().unwrap(), [0.3, 0.3]);
+    for (count, gap, withdrawn, dt) in [
+        (8, 0.05, 0.1, 30.0),
+        (24, 0.05, 0.1, 30.0),
+        (32, 0.05, 0.1, 30.0),
+        (24, 0.2, 0.05, 3.0),
+    ] {
+        let (outcome, report) =
+            solve_staggered_injectors(&spec, &z, count, gap, 1.0, withdrawn, dt);
+        let label = format!("{count} injectors {gap} bar apart, {dt} d");
+        let state = outcome.unwrap_or_else(|e| panic!("{label}: {e}"));
+        assert!(report.iterations <= 10, "{label}: {}", report.iterations);
+        for (cell, state) in state.cells().iter().enumerate() {
+            let bhp = 199.0 - gap * cell as f64;
+            assert!(
+                state.pressure_bar < bhp,
+                "{label}: injector {cell} is closed"
+            );
+        }
+    }
+}
+
+/// #295: two injectors whose BHPs are far apart. The first stop of a solve has to be at the first
+/// one to open: with it at the last, these run out of iterations.
+#[test]
+fn comp_newton_two_injectors_far_apart_converge() {
+    let (spec, z) = (pinned::ternary().unwrap(), [0.3, 0.3]);
+    for (first, second, well_index) in [(160.0, 230.0, 20.0), (230.0, 160.0, 100.0)] {
+        let wells = [(0, second), (1, first)]
+            .map(|(cell, bhp)| injecting(bhp_producer(bhp, &[(cell, well_index, 0.0)]), &z, 0.0));
+        let (outcome, report) = solve_produced_column(&spec, 2, 150.0, &z, &wells, 0.0, 30.0);
+        outcome.unwrap_or_else(|e| panic!("{first} and {second} bar: {e}"));
+        assert!(report.iterations <= 10, "{}", report.iterations);
+    }
+}
+
+/// `count` injectors of the cells' own fluid, one per cell of a column at 200 bar, with BHPs from
+/// 199 bar down in steps of `gap`. `withdrawn` cell volumes leave every cell over the step.
+fn solve_staggered_injectors(
+    spec: &FluidSpecification,
+    z: &[f64],
+    count: usize,
+    gap: f64,
+    well_index: f64,
+    withdrawn: f64,
+    dt: f64,
+) -> (
+    Result<CompositionalState, NewtonError>,
+    super::newton::NewtonReport,
+) {
+    let wells: Vec<_> = (0..count)
+        .map(|cell| {
+            let well = bhp_producer(199.0 - gap * cell as f64, &[(cell, well_index, 0.0)]);
+            injecting(well, z, 0.0)
+        })
+        .collect();
+    solve_sourced_column(spec, 200.0, z, &wells, &vec![-withdrawn / dt; count], dt)
+}
+
 /// #295: a rate producer that carries an injection stream still produces when it is held at its
 /// limit, where BHP control would read the stream as the direction.
 #[test]
@@ -2787,6 +2871,35 @@ fn comp_newton_injector_shut_off_survey() {
         survey_shut_offs(-1.0, [1.0, 30.0, 1.0e3], 0.1, |z, well| {
             injecting(well, z, lighter)
         });
+    }
+}
+
+/// #295: the same counts for many injectors that open at different points of one step
+/// ([`solve_staggered_injectors`]).
+#[test]
+#[ignore]
+fn comp_newton_staggered_injector_survey() {
+    let ternary = (pinned::ternary().unwrap(), vec![0.3, 0.3]);
+    let spe5 = (pinned::spe5().unwrap(), vec![0.4, 0.05, 0.1, 0.15, 0.2]);
+    for count in [2, 4, 8, 16, 24, 32] {
+        let mut survey = ShutOffSurvey::default();
+        for (spec, z) in [&ternary, &spe5] {
+            for gap in [0.01, 0.05, 0.2, 1.0] {
+                for well_index in [1.0, 30.0, 1.0e3] {
+                    for volumes in [0.02, 0.05, 0.1, 0.2] {
+                        for dt in [30.0, 3.0, 0.3] {
+                            survey.add(dt, |step| {
+                                let volumes = volumes * step / dt;
+                                solve_staggered_injectors(
+                                    spec, z, count, gap, well_index, volumes, step,
+                                )
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        survey.print(&format!("{count} staggered injectors"));
     }
 }
 

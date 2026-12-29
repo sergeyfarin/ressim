@@ -153,8 +153,8 @@
 //! only some of its cells across their edges, in either direction: that is still rejected.
 //!
 //! An injector is the mirror image: it stops flowing when its cell rises to the connection
-//! pressure, and the same rule lands the cell on it from above. It differs in one thing, the first
-//! crossing.
+//! pressure, and the same rule lands the cell on it from above. It differs in two things: the first
+//! crossing, and what happens when many wells open in one step.
 //!
 //! A producer's first crossing is left alone because some solves need the jump. Oil cells near
 //! their bubble point that are stopped on the first one flip between liquid and two-phase instead
@@ -162,6 +162,12 @@
 //! #291, bit for bit, unless an iterate lands on zero drawdown exactly. An injector's is stopped
 //! like any other: `comp_newton_injector_shut_off_survey` has solves that fail without it, and none
 //! with one completion that need the jump.
+//!
+//! Stopping at every injector's first crossing would cost an iteration for each one that opens, and
+//! about 17 of them would use up the budget. So the first stop of a solve is at the first injector
+//! to open, and a later one is at the last. Stopping at the last from the start fails more often
+//! for two injectors whose BHPs are far apart (`comp_newton_staggered_injector_survey` and the
+//! survey above).
 
 use crate::fluid::specification::FluidSpecification;
 
@@ -355,9 +361,9 @@ pub struct NewtonReport {
     pub min_pivot: f64,
     /// One report per linear solve, in iteration order.
     pub linear_history: Vec<LinearSolveReport>,
-    /// Every cell's evaluation at the accepted state, from the assembly that accepted it. Empty when
-    /// the solve failed. [`super::timestep::CompositionalRun`] moves it out on commit, so a step
-    /// report does not carry it.
+    /// Every cell's evaluation at the accepted state, from the assembly that accepted it. Empty
+    /// when the solve failed. [`super::timestep::CompositionalRun`] moves it out on commit, so a
+    /// step report does not carry it.
     pub accepted_evaluations: Vec<CellEvaluation>,
     /// Each well's component rate [mol/day] at the **accepted** state, in the order the wells were
     /// given.
@@ -599,8 +605,8 @@ fn column(
         })
 }
 
-/// The largest `tau` in `[0, 1]` for which the whole step stays strictly inside the domain, and
-/// the cell that set it. Zero means no admissible step exists: a bound like `-z / dz` can underflow.
+/// The largest `tau` in `[0, 1]` for which the whole step stays strictly inside the domain, and the
+/// cell that set it. Zero means no admissible step exists: a bound like `-z / dz` can underflow.
 /// Each bound is [`FRACTION_TO_BOUNDARY`] of the way to its face, a margin that covers relative
 /// roundoff only; [`water_rounding_bound`] and [`rounded_trial_bound`] check the rounded trial at
 /// the scale the step takes.
@@ -1257,10 +1263,11 @@ pub(crate) fn solve_newton_observed(
     // that assembly at the next iteration instead of assembling the same state twice.
     #[cfg(test)]
     let mut pending_assembly: Option<(AssemblyResult, f64)> = None;
-    // Which wells have had a cell stepped back above their shut-off in this solve (#291).
     // The wells whose next reopening is stopped at the shut-off: injectors from the start,
     // producers once they have reopened. See *A well's shut-off* in the module docs.
     let mut stop_reopening: Vec<bool> = problem.wells.iter().map(|well| well.injects()).collect();
+    // Whether a step of this solve has stopped at a shut-off.
+    let mut stopped = false;
 
     for iteration in 1..=options.max_iterations {
         report.iterations = iteration;
@@ -1385,6 +1392,7 @@ pub(crate) fn solve_newton_observed(
                     problem.layout,
                     &shut_offs,
                     &stop_reopening,
+                    stopped,
                     &current,
                     &rhs,
                     domain_bound.tau,
@@ -1487,6 +1495,7 @@ pub(crate) fn solve_newton_observed(
                 // Rounding must not leave a cell an ulp below the edge the step lands it on. When a
                 // rounding check shortened the step further, it does not land there.
                 if let Some(stop) = shut_off.filter(|stop| stop.tau == tau_bound) {
+                    stopped = true;
                     for (cell, edge) in stop.edges {
                         let cell = trial.cell_mut(cell);
                         cell.pressure_bar = if stop.side > 0.0 {
@@ -1685,14 +1694,17 @@ struct ShutOffStop {
 /// `stop_reopening`; `None` when it reopens none of them, or when there is nowhere to stop.
 ///
 /// A well reopens when the step takes every cell it is shut off from up to that cell's edge, and it
-/// has reopened at the last of them. The step stops where the first such well has. Any stop leaves
-/// the other wells part way through the same step, though, and one that then flows from one
-/// completion while shut off from another is rejected as crossflow. So a stop that does that to
-/// any well is passed over for the next place at which a well has reopened.
+/// has reopened at the last of them. The step stops where the first such well has. Once a step of
+/// the solve has `stopped`, it stops where the last such **injector** has instead, so that many
+/// injectors opening at different points of a step cost one iteration and not one each. Any stop
+/// leaves the other wells part way through the same step, though, and one that then flows from one
+/// completion while shut off from another is rejected as crossflow. So a stop that does that to any
+/// well is passed over for the next place at which a well has reopened.
 fn shut_off_stop(
     layout: &CompositionalLayout,
     shut_offs: &[ShutOff],
     stop_reopening: &[bool],
+    stopped: bool,
     state: &CompositionalState,
     direction: &[f64],
     tau: f64,
@@ -1719,11 +1731,15 @@ fn shut_off_stop(
             ))
         })
         .collect();
-    let first = stops
-        .iter()
-        .filter(|(well, _)| stop_reopening[*well])
-        .map(|(_, stop)| stop.tau)
-        .reduce(f64::min)?;
+    let reopening = |side: f64| {
+        stops
+            .iter()
+            .filter(move |(well, stop)| stop_reopening[*well] && stop.side == side)
+            .map(|(_, stop)| stop.tau)
+    };
+    let producers = reopening(1.0).reduce(f64::min);
+    let injectors = reopening(-1.0).reduce(if stopped { f64::max } else { f64::min });
+    let first = producers.into_iter().chain(injectors).reduce(f64::min)?;
     stops.sort_by(|(_, a), (_, b)| a.tau.total_cmp(&b.tau));
     stops
         .into_iter()
