@@ -214,12 +214,19 @@ equation is solved at the starting cells: one unknown, a few Newton updates from
 each clipped as above (`solved_bhp_guesses`). It reads the cell evaluations the first assembly uses,
 so no cell is flashed again. A well on its limit has no equation to solve and keeps the plain guess,
 as does one whose equation cannot be evaluated or met. The start depends on the wells and the cells
-alone, so a restarted run starts from the same BHPs.
+alone, so a restarted run starts from the same BHPs. Because it meets the rate row before the cells
+have moved, a solve with an active rate row always takes at least one update; otherwise a step below
+the tolerance would be booked but not taken.
 
 Neither start converges everywhere, and they fail on different steps. When a solve fails from the
 solved start, the timestep loop tries the same `dt` once more from the plain guess before cutting it,
 if that is a different start. Each solve is its own attempt in `StepReport`, and `max_attempts` bounds
-the timestep sizes, not the solves. Measurements:
+the timestep sizes, not the solves.
+
+The start does not change the equations, but inside the 5% switching margin they have two solutions,
+the well on its target or on its limit, and the start can decide which one is reached. The solved
+start mostly picks the limit in the few cases measured
+([#313](https://github.com/sergeyfarin/ressim/issues/313)). Measurements:
 [C10 / #275](COMPOSITIONAL_VALIDATION.md#c10--275--rate-wells-start-at-the-bhp-that-meets-their-target-2026-12-29).
 
 The clip judges "flowing" by the potential the source term evaluates, `p_cell − (bhp + head)`, not

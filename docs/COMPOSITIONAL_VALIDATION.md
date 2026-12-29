@@ -701,16 +701,39 @@ tolerance, iteration budget and `dt` cuts are unchanged.
 
 - **Both starts are needed.** In the sweep the solved start alone fails 10 solves and the old guess
   alone fails 4; none fails from both.
-- **Same answers.** SPE5 stops on the same day, 6285.34375 d. Over all its reports pressures differ by
+- **Same answers on the two replays.** SPE5 stops on the same day, 6285.34375 d. Over all its reports pressures differ by
   at most 5.8e-6 bar, saturations by 1.6e-8 and cumulative volumes by 4.1e-8 relative. SPE3 pressures
   differ by at most 2.5e-8 bar and surface rates by 3.1e-9 relative.
+- **Not the same answer near a BHP limit.** Inside the 5% switching margin two results satisfy the
+  equations: the well on its target, or on its limit delivering up to 5% more. Which one Newton
+  reaches depends on where it starts, before this change too. The review of PR #309 solved a one-cell
+  producer grid from both starts: of 11,470 cases that converge from both, 15 end on different
+  controls. In 13 of them the solved start puts the well on its limit, 0.15% to 4.4% above target; in
+  the other 2 it is the reverse. Two were repeated over 20 days of depletion (ternary, PI 1, half the
+  cell's moles per day, limit 10% of the initial pressure, 1 d steps; uncommitted probe on `d290c43`
+  plus the review fixes):
+
+  | Start | First step from the old guess | First step from the solved start | Cumulative at 20 d |
+  | --- | --- | --- | --- |
+  | 150 bar, `z = [0.2, 0.5]` | on target, 58.30 bar | on its limit, 54.60 bar, +4.4% | +0.10% |
+  | 200 bar, `z = [0.5, 0.2]` | on target, 75.74 bar | on its limit, 71.84 bar, +4.0% | −0.01% |
+
+  Only the first step chose a different control, and the pressures were never further apart than after
+  it. At 0.25 d steps no control differed. Whether a well should
+  stay on its target inside the margin is a control rule, not a starting guess:
+  [#313](https://github.com/sergeyfarin/ressim/issues/313).
+- **A step always moves the cells.** The solved start meets the rate row before the first update, so a
+  step that takes less than 1e-8 of each cell's inventory would pass the convergence test as it stands
+  while its production is booked. A solve with an active rate row therefore takes at least one update
+  (`comp_rollback_a_tiny_rate_controlled_step_leaves_the_cell_what_it_books`).
 - **The balance is looser by a factor of two on SPE3**, because fewer iterations run past the 1e-8
   each row is asked for. It is five times inside the replay's 1e-9 bound.
 - **It does not get past the month-218 stall** (#116), which does not come from the wells: an
   uncommitted probe on `2be2603` failed from `stall_218.json` at the same residual with either start.
 
 **Older tests.** The regressions for #163, #175 and #291 reproduce defects met on the way from the old
-guess, so they ask for it (`from_control_guess`).
+guess, so they ask for it (`from_control_guess`). So do the #116 diagnostics
+(`from_control_guess_for_test`), whose recorded numbers are from that start.
 
 ```bash
 cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_newton_rate_producer_sweep -- --ignored --nocapture
