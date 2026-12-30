@@ -993,12 +993,15 @@ saturation pressure, natively and through the production worker?
 
 **Answer.** Yes. On all 40 runs the pressure, the time and the trajectory agree with an independent
 reference. `flowexp_comp` referees the 31 runs it completes at a Newton tolerance of 1e-10. It aborts
-on the other 9 just above the saturation pressure, and JutulDarcy referees those. The component balance misses the proposed band at
-every BHP, and at 112 and 109 bar that drift stops the late production totals from refining, so those
+on the other 9 just above the saturation pressure, and JutulDarcy referees those. The component
+balance misses its band at every BHP, and at 112 and 109 bar that drift stops the late production totals from refining, so those
 rows are *inconclusive* on refinement.
 
 **Revision and environment.** Runs recorded on master `ec3004f`'s engine and again after merging
-`47b6b8a` (#263's assembly change): the 40 native and 20 worker records are identical but for wall time. Node v22.24.0 driving the shipped wasm bundle through
+`47b6b8a` (#263's assembly change): the 40 native and 20 worker records are identical but for wall time.
+Rerun on 2026-12-27 at `f82c1b9f`, after #273 and #284 changed code these runs execute: the 40 native
+records are bit-identical to those of `a1d0e4f`, the 20 worker runs equal native bit for bit, and every
+verdict and number below stands. Node v22.24.0 driving the shipped wasm bundle through
 `src/lib/workers/sim.worker.ts`; rustc 1.97.0; `flowexp_comp` and PTFlash from the pinned OPM
 2026.04 build; JutulDarcy 0.3.7 on Julia 1.12.7. Commands: [`tools/compositional_phase_appearance`](../tools/compositional_phase_appearance/README.md).
 
@@ -1031,8 +1034,9 @@ the 0.05 bar band, so each fluid is judged against its own.
 
 #### Verdicts
 
-Bands are #218's **proposed** ones; the owner has not approved them. The five questions are judged
-separately because they have different oracles.
+The owner approved these bands as written on 2026-12-28, after seeing the results. That includes
+closure at 1e-8, so those rows stay *contradicted* until #254 is resolved. The five questions are
+judged separately because they have different oracles.
 
 | Question | Band |
 |---|---|

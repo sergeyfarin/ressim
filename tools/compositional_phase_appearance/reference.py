@@ -137,7 +137,10 @@ def attempt(study: dict, variant: dict, fluid: str, split: int, tolerance: str, 
     run_dir = work / f"{fluid}-{variant['key']}-{split}-{tolerance}"
     run_dir.mkdir()
     (run_dir / "RUN.DATA").write_text(deck(study, variant, fluid, split))
-    done = subprocess.run([binary, "RUN.DATA", f"--newton-tolerance={tolerance}"], cwd=run_dir,
+    # The output thread shares stdout and can write into the middle of a "Time step N done." line,
+    # which the count below then misses. Without it the results are the same, byte for byte.
+    done = subprocess.run([binary, "RUN.DATA", f"--newton-tolerance={tolerance}",
+                           "--enable-async-ecl-output=false"], cwd=run_dir,
                           capture_output=True, text=True,
                           env={**os.environ, "OMP_NUM_THREADS": "1"})
     (run_dir / "run.log").write_text(done.stdout + done.stderr)
@@ -145,6 +148,10 @@ def attempt(study: dict, variant: dict, fluid: str, split: int, tolerance: str, 
                    capture_output=True)
     steps = [s for s in ex.parse_formatted_restart(run_dir / "RUN.FUNRST") if "PRESSURE" in s]
     times = report_times(variant, split)
+    # Substeps count too, so a cut step shows as more than one per report.
+    accepted = len(re.findall(r"Time step \d+ done\.", done.stdout))
+    if accepted < len(steps):
+        raise SystemExit(f"{run_dir.name}: counted {accepted} timesteps for {len(steps)} reports")
     summary = ex.read_summary(run_dir / "RUN.SMSPEC", ["WBHP:PROD", "FOPT"])
 
     t_k = study["temperature_c"] + 273.15
@@ -188,8 +195,7 @@ def attempt(study: dict, variant: dict, fluid: str, split: int, tolerance: str, 
     return {
         "fluid": fluid, "variant": variant["key"], "split": split,
         "steps_requested": len(times), "steps_written": len(steps),
-        # Counts substeps too, so a cut step shows as more than one per report.
-        "steps_accepted": len(re.findall(r"Time step \d+ done\.", done.stdout)),
+        "steps_accepted": accepted,
         "exit_code": done.returncode,
         "worst_bhp_error_bar": max(abs(v - variant["bhp_bar"]) for v in summary["WBHP:PROD"]),
         "rows": rows,

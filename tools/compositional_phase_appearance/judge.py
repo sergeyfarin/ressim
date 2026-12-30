@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Judge #218's records against its two oracles and the *proposed* bands.
+"""Judge #218's records against its two oracles and its bands, approved 2026-12-28.
 
 Reads the committed study, saturation pressures and reference, and the run records
 `records/native.json` and `records/worker.json`. Compares ResSim with the reference at the same
@@ -35,7 +35,7 @@ from ptflash import FALLBACK, RECORDS, REFERENCE, ROOT, SATURATION, STUDY, load,
 sys.path.insert(0, str(ROOT / "tools" / "opm_flow"))
 from grid_refinement_referee import richardson  # noqa: E402
 
-# #218's proposed bands. The trajectory ones are C12's for this deck
+# #218's bands, approved by the owner on 2026-12-28. The trajectory ones are C12's for this deck
 # (`comp_depletion_bhp_*`); surface liquid takes the cumulative band, which is an extension.
 BANDS = {
     "appearance_pressure_bar": 0.05,
