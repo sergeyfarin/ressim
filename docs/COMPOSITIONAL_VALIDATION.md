@@ -716,8 +716,10 @@ The grid's before row is the same code with the rule switched off.
 - **A target that cannot be reached** without crossflow leaves the well on its limit, as before
   (`comp_newton_a_rate_producer_that_cannot_reach_its_target_stays_on_its_limit`). It does not keep
   other wells off their targets
-  (`comp_newton_one_unreachable_target_does_not_keep_another_well_off_its_own`).
-- **After the review of PR #317** (wells tried one by one, small targets, separate histories) and with
+  (`comp_newton_one_unreachable_target_does_not_keep_another_well_off_its_own`), and it is tried again
+  after another well moves the state, so the order of the wells does not matter
+  (`comp_newton_a_refused_target_is_tried_again_after_another_well_reaches_its_own`).
+- **After the review of PR #317** (wells tried one by one and again after a success, small targets, separate histories) and with
   #295 merged, the grid, the sweep and both replays give the same numbers as `5d26f79`, and the three
   shut-off surveys print the counts recorded for #291 and #295.
 

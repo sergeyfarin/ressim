@@ -1808,8 +1808,92 @@ fn comp_newton_one_unreachable_target_does_not_keep_another_well_off_its_own() {
         .collect();
     assert_eq!(
         tried,
-        [(&[0, 1][..], false), (&[0][..], false), (&[1][..], true)]
+        [
+            (&[0, 1][..], false),
+            (&[0][..], false),
+            (&[1][..], true),
+            // The producer again, now that the injector has moved the state.
+            (&[0, 1][..], false),
+        ]
     );
+}
+
+/// #313: a well refused its target is tried again once another continuation has changed the state, so
+/// the answer does not depend on the order of the wells. A and B share a cell: A reaches its target
+/// only after B has been put on its own. C needs crossflow for its target, which makes them all be
+/// tried alone (PR #317 review).
+#[test]
+fn comp_newton_a_refused_target_is_tried_again_after_another_well_reaches_its_own() {
+    use super::wells::{Completion, CompositionalWell, WellControl};
+    let case = column(pinned::ternary().unwrap(), 4, 100.0, &[0.2, 0.5]);
+    let previous = case.previous();
+    let well = |id: &str, cells: &[(usize, f64)], well_index, target_mol_per_day, bhp_limit_bar| {
+        CompositionalWell {
+            id: id.into(),
+            completions: cells
+                .iter()
+                .map(|&(cell, head_offset_bar)| Completion {
+                    cell,
+                    well_index,
+                    head_offset_bar,
+                })
+                .collect(),
+            control: WellControl::MolarRate {
+                target_mol_per_day,
+                bhp_limit_bar,
+            },
+            injection: None,
+        }
+    };
+    let a_limit = 97.834_402_440_881_46;
+    let a = well(
+        "A",
+        &[(0, 0.0), (1, 2.0)],
+        0.05,
+        -13_967.505_936_922,
+        a_limit,
+    );
+    let b = well("B", &[(1, 0.0)], 1.0, -10_006_212.293_073_025, 20.0);
+    let c = well("C", &[(2, 0.0), (3, 2.0)], 2.0, -504_852.380_913_196, 97.99);
+    let sources = case.zero_sources();
+    for wells in [
+        [a.clone(), b.clone(), c.clone()],
+        [b.clone(), a.clone(), c.clone()],
+        [c.clone(), a.clone(), b.clone()],
+        [c, b, a],
+    ] {
+        let order: String = wells.iter().map(|w| w.id.as_str()).collect();
+        let problem = NewtonProblem {
+            spec: &case.spec,
+            layout: &case.layout,
+            rock: case.rock(),
+            relperm: &relperm(),
+            faces: &[],
+            wells: &wells,
+            previous_moles: &previous,
+            sources: &sources,
+            dt_days: 5e-4,
+            accepted_well_bhp: None,
+        };
+        let (outcome, report) = solve_newton(&problem, &case.state, NewtonOptions::default());
+        outcome.unwrap_or_else(|e| panic!("{order}: {e}"));
+        for (k, well) in wells.iter().enumerate() {
+            let (target, _) = well.control.rate_target_and_limit().unwrap();
+            let past = report.accepted_well_rates[k].iter().sum::<f64>() / target - 1.0;
+            let on_limit = report.accepted_well_on_bhp_limit[k];
+            if well.id == "C" {
+                assert!(on_limit && past > 1e-3, "{order}: C {past:e}");
+            } else {
+                assert!(
+                    !on_limit && past.abs() < 1e-7,
+                    "{order}: {} {past:e}",
+                    well.id
+                );
+            }
+        }
+        // Three wells: at most three rounds, each a joint try and one alone per well.
+        assert!(report.continuations.len() <= 12, "{order}");
+    }
 }
 
 /// #313: a rejected continuation is not read as the step's outcome. Its residuals stay in its own

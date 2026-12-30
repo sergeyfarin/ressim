@@ -147,7 +147,10 @@ solve converges with a well on its limit past its target, it continues from that
 held to its target: the limit then binds only if it falls short, with no margin. If that converges, it
 is the step's answer. If not, for instance because the target needs crossflow, the well stays on its
 limit. Several such wells are held to their targets together first, and one by one if that fails, so a
-well that cannot reach its target does not keep another off its own. "Past its target" is judged
+well that cannot reach its target does not keep another off its own. Whenever one succeeds, the wells
+still past their targets are tried again from the new state, so the answer does not depend on the order
+of the wells: a neighbour coming off its limit can bring a target within reach. Each success holds at
+least one more well, so there are at most as many rounds as such wells, plus one. "Past its target" is judged
 against the target, however small, and a continuation always takes at least one update, because a tiny
 target is within the rate row's absolute tolerance of the limit. The extra iterations count in the
 attempt's report, and each continuation keeps its own histories there (`NewtonReport::continuations`).

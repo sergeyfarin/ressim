@@ -1262,7 +1262,9 @@ pub(crate) fn scaled_residual_vector_difference(
 /// target at another BHP. The target wins (#313): the solve continues from there with that well held
 /// to its target, and keeps the answer on the limit only if that does not converge. Several such
 /// wells are tried together first, then one by one from the last answer, so that one well without a
-/// solution on its target does not keep another off its own.
+/// solution on its target does not keep another off its own. Whenever one succeeds, those refused
+/// before it are tried again, because the state they were refused at is gone. A well left past its
+/// target has therefore been tried from the accepted state itself, whatever the order of the wells.
 pub(crate) fn solve_newton_observed(
     problem: &NewtonProblem<'_>,
     state: &CompositionalState,
@@ -1283,14 +1285,11 @@ pub(crate) fn solve_newton_observed(
     };
 
     let mut kept = vec![false; problem.wells.len()];
-    let mut refused = vec![false; problem.wells.len()];
-    // Every pass keeps or refuses at least one more well, so there are at most as many as wells.
+    // Every pass but the last keeps at least one more well on its target, so there are at most as
+    // many passes as wells, and one more.
     loop {
-        let past_target = |report: &NewtonReport, well: usize| {
-            report.accepted_limit_surplus[well] > options.tolerance
-        };
         let past: Vec<usize> = (0..problem.wells.len())
-            .filter(|&well| past_target(&report, well) && !kept[well] && !refused[well])
+            .filter(|&well| report.accepted_limit_surplus[well] > options.tolerance && !kept[well])
             .collect();
         if past.is_empty() {
             return (Ok(accepted), report);
@@ -1333,15 +1332,10 @@ pub(crate) fn solve_newton_observed(
         if hold(&past, &mut report) {
             continue;
         }
-        if let [only] = past[..] {
-            refused[only] = true;
-            continue;
-        }
-        for well in past {
-            // An earlier one can have moved this one off its limit or short of its target.
-            if past_target(&report, well) && !hold(&[well], &mut report) {
-                refused[well] = true;
-            }
+        // Alone, a single well would only repeat that.
+        let alone = if past.len() > 1 { &past[..] } else { &[] };
+        if !alone.iter().any(|&well| hold(&[well], &mut report)) {
+            return (Ok(accepted), report);
         }
     }
 }
