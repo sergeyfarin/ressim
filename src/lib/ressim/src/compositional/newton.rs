@@ -1264,7 +1264,8 @@ pub(crate) fn scaled_residual_vector_difference(
 /// wells are tried together first, then one by one from the last answer, so that one well without a
 /// solution on its target does not keep another off its own. Whenever one succeeds, those refused
 /// before it are tried again, because the state they were refused at is gone. A well left past its
-/// target has therefore been tried from the accepted state itself, whatever the order of the wells.
+/// target has therefore been tried from the accepted state itself. When wells compete, so that only
+/// some of them can be on target, the lowest well ID has priority, not the first in the list.
 pub(crate) fn solve_newton_observed(
     problem: &NewtonProblem<'_>,
     state: &CompositionalState,
@@ -1288,12 +1289,15 @@ pub(crate) fn solve_newton_observed(
     // Every pass but the last keeps at least one more well on its target, so there are at most as
     // many passes as wells, and one more.
     loop {
-        let past: Vec<usize> = (0..problem.wells.len())
+        let mut past: Vec<usize> = (0..problem.wells.len())
             .filter(|&well| report.accepted_limit_surplus[well] > options.tolerance && !kept[well])
             .collect();
         if past.is_empty() {
             return (Ok(accepted), report);
         }
+        // Wells can compete: with one on its target, another may have no solution on its own. The ID
+        // decides who goes first, so that the order the wells are listed in does not.
+        past.sort_by(|&a, &b| problem.wells[a].id.cmp(&problem.wells[b].id));
         // Hold `wells` to their targets too, and take the answer if there is one.
         let mut hold = |wells: &[usize], report: &mut NewtonReport| {
             let mut keep_target = kept.clone();

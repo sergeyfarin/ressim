@@ -1757,13 +1757,14 @@ fn solve_mixed_pair(
         target_mol_per_day,
         bhp_limit_bar,
     };
-    let mut producer = CompositionalWell::single("P", 0, 1.0, rate(producer_target, 97.99));
+    // The producer has the lower ID, so it is the first one tried alone.
+    let mut producer = CompositionalWell::single("A", 0, 1.0, rate(producer_target, 97.99));
     producer.completions.push(Completion {
         cell: 1,
         well_index: 1.0,
         head_offset_bar: 2.0,
     });
-    let mut injector = CompositionalWell::single("I", 2, 1.0, rate(injector_target, 130.0));
+    let mut injector = CompositionalWell::single("B", 2, 1.0, rate(injector_target, 130.0));
     injector.injection = Some(InjectedFluid::Hydrocarbon(vec![0.1, 0.9, 0.0]));
     let wells = [producer, injector];
     let problem = NewtonProblem {
@@ -1893,6 +1894,59 @@ fn comp_newton_a_refused_target_is_tried_again_after_another_well_reaches_its_ow
         }
         // Three wells: at most three rounds, each a joint try and one alone per well.
         assert!(report.continuations.len() <= 12, "{order}");
+    }
+}
+
+/// #313: when only one of two wells can be on its target, the well ID decides which, not the order the
+/// wells are listed in (PR #317 review). Holding either to its target leaves the other without a
+/// solution on its own.
+#[test]
+fn comp_newton_wells_competing_for_their_targets_are_ranked_by_id() {
+    use super::wells::{Completion, CompositionalWell, WellControl};
+    let case = column(pinned::ternary().unwrap(), 2, 100.0, &[0.2, 0.5]);
+    let previous = case.previous();
+    let target_mol_per_day = -256_347.883_626_737_46;
+    let well = |id: &str| CompositionalWell {
+        id: id.into(),
+        completions: [(0, 1.0, 0.0), (1, 0.1, 2.0)]
+            .map(|(cell, well_index, head_offset_bar)| Completion {
+                cell,
+                well_index,
+                head_offset_bar,
+            })
+            .to_vec(),
+        control: WellControl::MolarRate {
+            target_mol_per_day,
+            bhp_limit_bar: 97.99,
+        },
+        injection: None,
+    };
+    let sources = case.zero_sources();
+    for order in [["A", "B"], ["B", "A"]] {
+        let wells = order.map(well);
+        let problem = NewtonProblem {
+            spec: &case.spec,
+            layout: &case.layout,
+            rock: case.rock(),
+            relperm: &relperm(),
+            faces: &[],
+            wells: &wells,
+            previous_moles: &previous,
+            sources: &sources,
+            dt_days: 1e-3,
+            accepted_well_bhp: None,
+        };
+        let (outcome, report) = solve_newton(&problem, &case.state, NewtonOptions::default());
+        outcome.unwrap_or_else(|e| panic!("{order:?}: {e}"));
+        for (k, id) in order.iter().enumerate() {
+            let past = report.accepted_well_rates[k].iter().sum::<f64>() / target_mol_per_day - 1.0;
+            let on_limit = report.accepted_well_on_bhp_limit[k];
+            if *id == "A" {
+                assert!(!on_limit && past.abs() < 1e-7, "{order:?}: A {past:e}");
+            } else {
+                assert!(on_limit && past > 1e-3, "{order:?}: B {past:e}");
+            }
+        }
     }
 }
 

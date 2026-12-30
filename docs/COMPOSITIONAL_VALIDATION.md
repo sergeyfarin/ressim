@@ -717,9 +717,13 @@ The grid's before row is the same code with the rule switched off.
   (`comp_newton_a_rate_producer_that_cannot_reach_its_target_stays_on_its_limit`). It does not keep
   other wells off their targets
   (`comp_newton_one_unreachable_target_does_not_keep_another_well_off_its_own`), and it is tried again
-  after another well moves the state, so the order of the wells does not matter
+  after another well moves the state
   (`comp_newton_a_refused_target_is_tried_again_after_another_well_reaches_its_own`).
-- **After the review of PR #317** (wells tried one by one and again after a success, small targets, separate histories) and with
+- **Wells that compete for their targets** are ranked by ID, not by their position in the list
+  (`comp_newton_wells_competing_for_their_targets_are_ranked_by_id`). Two identical producers in two
+  separate cells at 100 bar can each meet a target of 256,348 mol/day only while the other stays on its
+  97.99 bar limit, 0.553% over. Whichever was listed first used to get its target; now A does.
+- **After the review of PR #317** (wells tried one by one by ID and again after a success, small targets, separate histories) and with
   #295 merged, the grid, the sweep and both replays give the same numbers as `5d26f79`, and the three
   shut-off surveys print the counts recorded for #291 and #295.
 

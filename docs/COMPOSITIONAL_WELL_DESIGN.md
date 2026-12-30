@@ -148,9 +148,12 @@ held to its target: the limit then binds only if it falls short, with no margin.
 is the step's answer. If not, for instance because the target needs crossflow, the well stays on its
 limit. Several such wells are held to their targets together first, and one by one if that fails, so a
 well that cannot reach its target does not keep another off its own. Whenever one succeeds, the wells
-still past their targets are tried again from the new state, so the answer does not depend on the order
-of the wells: a neighbour coming off its limit can bring a target within reach. Each success holds at
-least one more well, so there are at most as many rounds as such wells, plus one. "Past its target" is judged
+still past their targets are tried again from the new state, because a neighbour coming off its limit
+can bring a target within reach. Each success holds at least one more well, so there are at most as many
+rounds as such wells, plus one. Wells can also compete: with one on its target, another may have no
+solution on its own. They are tried in the order of their IDs (plain string order, so `P10` comes before
+`P2`), so the ID decides which of them gets its target and the order they are listed in does not. That
+priority is arbitrary but fixed, and renaming a well can change it. "Past its target" is judged
 against the target, however small, and a continuation always takes at least one update, because a tiny
 target is within the rate row's absolute tolerance of the limit. The extra iterations count in the
 attempt's report, and each continuation keeps its own histories there (`NewtonReport::continuations`).
