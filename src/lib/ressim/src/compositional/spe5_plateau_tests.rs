@@ -207,6 +207,7 @@ fn record_iterate(
     *previous_phase = Some(phases);
     json!({
         "iteration": it.iteration,
+        "continuation": it.continuation,
         "ressim_scaled_max": ressim_max,
         "well_rows": well_rows,
         "cells_above_1e-8": above,

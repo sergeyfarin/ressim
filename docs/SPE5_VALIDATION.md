@@ -367,17 +367,22 @@ the entry but does not require it. The nightly run checks it on `master`. Run `s
 change that can move a compositional answer, and re-baseline with `update-scorecard-spe5` on a
 committed tree.
 
-| Quantity, worst through the earlier stop | Band | Measured, `5be5522e` |
-|---|---|---|
-| Producer oil rate, relative to the larger of the two | ≤ 3% | 2.00% |
-| Producer GOR, same rule (unbounded GOR scored as in #154) | ≤ 1.5% | 0.86% |
-| Pore-volume-weighted average pressure | ≤ 0.3 bar | 0.1726 bar |
-| Producer water cut, absolute | ≤ 0.005 | 0.00218 |
-| Stops, reports apart | ≤ 1 | 0 |
-| Stop condition | same | same (water cut) |
+| Quantity, worst through the earlier stop | Band | Measured, `5be5522e` | Measured, `5d26f79` |
+|---|---|---|---|
+| Producer oil rate, relative to the larger of the two | ≤ 3% | 2.00% | 1.21% |
+| Producer GOR, same rule (unbounded GOR scored as in #154) | ≤ 1.5% | 0.86% | 0.93% |
+| Pore-volume-weighted average pressure | ≤ 0.3 bar | 0.1726 bar | 0.1726 bar |
+| Producer water cut, absolute | ≤ 0.005 | 0.00218 | 0.0022 |
+| Stops, reports apart | ≤ 1 | 0 | 0 |
+| Stop condition | same | same (water cut) | same (water cut) |
+
+The later column follows #313, which keeps the producer on its target at 471.8 d, where the oil
+difference was worst
+([C10 / #313](COMPOSITIONAL_VALIDATION.md#c10--313--a-rate-well-keeps-its-target-inside-the-switching-margin-2026-12-29)).
+The bands are unchanged. Older tables on this page predate it.
 
 **Why these values.** Each of the four trajectory bands is 1.5–2.3× its matched-interval
-difference: 3% / 2.00% oil, 1.5% / 0.86% GOR, 0.3 / 0.173 bar and 0.005 / 0.0022 water cut. The
+difference when they were set: 3% / 2.00% oil, 1.5% / 0.86% GOR, 0.3 / 0.173 bar and 0.005 / 0.0022 water cut. The
 stops agree to the report. Each trajectory band is also well below either simulator's own time-step error
 between the interval and 0.5 d:
 
