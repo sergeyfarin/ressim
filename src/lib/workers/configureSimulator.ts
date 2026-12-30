@@ -245,9 +245,18 @@ export function configureReservoirSimulator(simulator: ReservoirSimulator, paylo
     const producerBhp = Number(payload.producerBhp ?? 100);
     const injectorBhp = Number(payload.injectorBhp ?? 500);
     const prodIsRate = String(payload.producerControlMode ?? 'pressure') === 'rate';
-    // Engine-wide limits, inherited by any well whose schedule sets no limit of its own. They stay
-    // open at the bottom under rate control: the floor of the producer described by the top-level
-    // fields is on its schedule (`legacyProducerBhpLimit`).
+    // How a well uses its BHP:
+    // - Pressure control: the well's own `bhp` is the target; the limits below do not apply.
+    // - Rate control: the well holds its rate until it reaches a limit, a floor for a producer and a
+    //   ceiling for an injector. The limit is `schedule.bhpLimit` when set, otherwise the
+    //   engine-wide value set here, which every such well shares.
+    //
+    // For the two wells described by the top-level fields, under rate control:
+    // - The producer's floor is always on its schedule: `bhpMin`, else `producerBhp`
+    //   (`legacyProducerBhpLimit`). So the shared floor can stay open, and `producerBhp` does not
+    //   leak into wells that bring their own schedule.
+    // - The injector's ceiling is `bhpMax` on its schedule, else the shared default: the higher of
+    //   `injectorBhp` and `producerBhp`, normally `injectorBhp`.
     const defaultBhpMin = prodIsRate ? 0 : Math.min(producerBhp, injectorBhp);
     const defaultBhpMax = Math.max(producerBhp, injectorBhp);
     const bhpMin = Number(payload.bhpMin ?? defaultBhpMin);
