@@ -1341,6 +1341,15 @@ The BHP-from-start control meets every band at all five levels and still fails t
 The broader sensitivity audit and release disposition remain open.
 [#212](https://github.com/sergeyfarin/ressim/issues/212)
 
+The review added three gated IMPES cases. A zero-target producer delivers zero in a three-cell
+depletion even after its neighbour drains its cell below the BHP floor. The long-report
+regression covers four target and report-spacing pairs near a complete rate drop at the
+default 0.75 rate-change limit. After two consecutive rate-limited trials on a bounded
+producer switch show a saturated response, IMPES cuts the trial to at most half its size with
+the same acceptance limits and retry budget. The surface-oil regression uses a three-phase
+cell with mobile gas and a non-unit oil FVF, and checks stock-tank oil against the smaller
+of the target and Peaceman deliverability across the switch.
+
 #### SPE1 cross-solver scorecard
 
 The 30-day cross-solver scorecard changes two IMPES final pressure errors. SPE1 Case 1 improves

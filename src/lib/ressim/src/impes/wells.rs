@@ -252,6 +252,10 @@ impl WellSystem {
     pub(crate) fn update_bounded_producers(&mut self, solution: &DVector<f64>) -> bool {
         let mut changed = false;
         for well in &mut self.bounded_producers {
+            // Both branches give the same zero source for a zero target.
+            if well.target_m3_day == 0.0 {
+                continue;
+            }
             let current = well.assembled_constraint;
             let next = well.constraint(solution[well.cell]);
             if next != current {
@@ -431,17 +435,19 @@ impl ReservoirSimulator {
             {
                 // Transport uses the initial oil fraction and FVF, so freeze the
                 // surface-to-reservoir conversion here as it does for a fixed rate.
-                let target_m3_day = if let Some(target_oil) = config.target_surface_rate_m3_day {
-                    let state = self.producer_control_state_from_resolved_control(
-                        well,
-                        control,
-                        &self.pressure,
-                    );
-                    target_oil * state.oil_fvf / state.oil_fraction
-                } else {
-                    config.target_rate_m3_day.unwrap_or(0.0)
+                let target_m3_day = match config.target_surface_rate_m3_day {
+                    Some(0.0) => 0.0,
+                    Some(target_oil) => {
+                        let state = self.producer_control_state_from_resolved_control(
+                            well,
+                            control,
+                            &self.pressure,
+                        );
+                        target_oil * state.oil_fvf / state.oil_fraction
+                    }
+                    None => config.target_rate_m3_day.unwrap_or(0.0),
                 };
-                if target_m3_day.is_finite() && target_m3_day > 0.0 {
+                if target_m3_day.is_finite() && target_m3_day >= 0.0 {
                     let mut bounded = BoundedProducer {
                         entry,
                         cell,

@@ -58,11 +58,9 @@ fn physics_wells_sources_gas_injection_surface_totals_match_target_on_both_solve
     }
 }
 
-/// The #209/#216 one-cell producer, configured with the setter calls the production worker makes
-/// for that payload (recorded by `tools/blackoil_control_switch/run_worker.mjs`): 10 x 10 x 1 m,
-/// phi 0.2, 100 mD, 300 bar, Sw 0.3, a rate-controlled producer with a 290 bar floor.
-fn one_cell_rate_producer(fim_enabled: bool, target_m3_day: f64) -> ReservoirSimulator {
-    let mut sim = ReservoirSimulator::new(1, 1, 1, 0.2);
+/// Rock and fluid from the #209/#216 worker payload.
+fn producer_switch_grid(nx: usize, fim_enabled: bool) -> ReservoirSimulator {
+    let mut sim = ReservoirSimulator::new(nx, 1, 1, 0.2);
     sim.set_fim_enabled(fim_enabled);
     sim.set_cell_dimensions(10.0, 10.0, 1.0).unwrap();
     sim.set_fluid_properties(1.0, 0.5).unwrap();
@@ -77,11 +75,16 @@ fn one_cell_rate_producer(fim_enabled: bool, target_m3_day: f64) -> ReservoirSim
         .unwrap();
     sim.set_stability_params(0.1, 75.0, 0.75);
     sim.set_well_control_modes("pressure".to_string(), "rate".to_string());
-    sim.set_target_well_rates(350.0, target_m3_day).unwrap();
     sim.set_target_well_surface_rates(0.0, 0.0).unwrap();
     sim.set_well_bhp_limits(0.0, 500.0).unwrap();
     sim.set_permeability_per_layer(vec![100.0], vec![100.0], vec![10.0])
         .unwrap();
+    sim
+}
+
+fn one_cell_rate_producer(fim_enabled: bool, target_m3_day: f64) -> ReservoirSimulator {
+    let mut sim = producer_switch_grid(1, fim_enabled);
+    sim.set_target_well_rates(350.0, target_m3_day).unwrap();
     sim.add_well_with_id(0, 0, 0, 290.0, 0.1, 0.0, false, "producer-main".to_string())
         .unwrap();
     sim.set_well_schedule(
@@ -94,6 +97,11 @@ fn one_cell_rate_producer(fim_enabled: bool, target_m3_day: f64) -> ReservoirSim
     )
     .unwrap();
     sim
+}
+
+/// Peaceman well index without mobility for the square, isotropic fixture cell.
+fn producer_switch_well_index() -> f64 {
+    8.526_988_8e-3 * 2.0 * std::f64::consts::PI * 100.0 / (0.28 * 10.0 / 2.0_f64.sqrt() / 0.1).ln()
 }
 
 /// Surface oil in place from the cell state, through the documented property laws rather than
@@ -138,8 +146,7 @@ fn physics_wells_sources_impes_producer_crosses_minimum_bhp() {
             // with mobilities from the beginning of each IMPES substep.
             let se: f64 = (previous_sw - 0.1) / 0.8;
             let mobility = (1.0 - se).powi(2) + se.powi(2) / 0.5;
-            let pi = 8.526_988_8e-3 * 2.0 * std::f64::consts::PI * 100.0 * mobility
-                / (0.28 * 10.0 / 2.0_f64.sqrt() / 0.1).ln();
+            let pi = producer_switch_well_index() * mobility;
             let pressure = point.avg_reservoir_pressure;
             let deliverable = pi * (pressure - BHP_MIN).max(0.0);
             let rate = point.total_production_liquid_reservoir;
@@ -171,6 +178,140 @@ fn physics_wells_sources_impes_producer_crosses_minimum_bhp() {
         assert!((one_cell_oil_in_place_sm3(&sim) + produced_oil - 14.0).abs() < 14e-6);
         assert!((water_in_place + produced_water - 6.0).abs() < 14e-6);
     }
+}
+
+#[test]
+fn physics_wells_sources_impes_zero_target_allows_neighbour_to_drain_below_floor() {
+    let mut sim = producer_switch_grid(3, false);
+    for (cell, id, target, floor) in [(0, "shut", 0.0, 290.0), (2, "drain", 5.0, 250.0)] {
+        sim.add_well_with_id(cell, 0, 0, floor, 0.1, 0.0, false, id.to_string())
+            .unwrap();
+        sim.set_well_schedule(
+            id.to_string(),
+            "rate".to_string(),
+            target,
+            f64::NAN,
+            floor,
+            true,
+        )
+        .unwrap();
+    }
+    sim.test_completion_rates = Some(Vec::new());
+
+    for day in 1..=3 {
+        sim.step(1.0);
+        assert!(
+            (sim.get_time() - f64::from(day)).abs() < 1e-12 && sim.last_solver_warning.is_empty(),
+            "reached {} of {day} d: {}",
+            sim.get_time(),
+            sim.last_solver_warning
+        );
+    }
+    assert!(sim.pressure[0] < 290.0 && sim.wells[0].flowing_bhp == Some(290.0));
+    let completion_rates = sim.test_completion_rates.as_ref().unwrap();
+    assert!(
+        completion_rates
+            .iter()
+            .all(|point| point.rates[0] == [0.0; 4])
+    );
+    assert!(completion_rates.iter().any(|point| point.rates[1][1] > 0.0));
+}
+
+#[test]
+fn physics_wells_sources_impes_rate_drop_can_retry_long_reports() {
+    for (target, report_dt) in [
+        (3.075, 100.0),
+        (3.014, 365.0),
+        (3.075, 365.0),
+        (3.136, 365.0),
+    ] {
+        let mut sim = one_cell_rate_producer(false, target);
+        for report in 1..=2 {
+            sim.step(report_dt);
+            assert!(
+                (sim.get_time() - report_dt * f64::from(report)).abs() < 1e-9
+                    && sim.last_solver_warning.is_empty(),
+                "target {target}, report {report_dt} d: reached {} d, {}",
+                sim.get_time(),
+                sim.last_solver_warning
+            );
+        }
+        assert_eq!(sim.wells[0].flowing_bhp, Some(290.0));
+        assert!((sim.pressure[0] - 290.0).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn physics_wells_sources_impes_three_phase_surface_oil_target_crosses_minimum_bhp() {
+    const TARGET: f64 = 0.5;
+    const FLOOR: f64 = 290.0;
+    let mut sim = one_cell_rate_producer(false, 0.0);
+    sim.set_three_phase_rel_perm_props(0.10, 0.10, 0.05, 0.05, 0.10, 2.0, 2.0, 1.5, 0.8, 0.9, 0.7)
+        .unwrap();
+    sim.set_three_phase_mode_enabled(true);
+    sim.set_initial_gas_saturation(0.15);
+    sim.pvt_table = Some(PvtTable::new(
+        vec![PvtRow {
+            p_bar: 300.0,
+            rs_m3m3: 0.0,
+            bo_m3m3: 1.25,
+            mu_o_cp: 1.0,
+            bg_m3m3: 0.025,
+            mu_g_cp: 0.05,
+        }],
+        sim.pvt.c_o,
+    ));
+    sim.set_well_schedule(
+        "producer-main".to_string(),
+        "rate".to_string(),
+        0.0,
+        TARGET,
+        FLOOR,
+        true,
+    )
+    .unwrap();
+    let (mut pressure, mut sw, mut sg) = (300.0, 0.3, 0.15);
+    let mut saw_rate = false;
+    let mut saw_bhp = false;
+    for report in 1..=100 {
+        sim.step(0.005);
+        assert!((sim.get_time() - 0.005 * f64::from(report)).abs() < 1e-12);
+        assert!(
+            sim.last_solver_warning.is_empty(),
+            "{}",
+            sim.last_solver_warning
+        );
+    }
+    for point in sim.rate_history() {
+        // The PI's total mobility cancels with the denominator of the oil
+        // fraction. Only the old oil mobility/FVF and the solved drawdown remain.
+        let k_ro = sim.scal_3p.as_ref().unwrap().k_ro_stone2(sw, sg);
+        let oil_mobility = k_ro / sim.get_mu_o_cell(0, pressure);
+        let oil_fvf = sim.get_b_o_cell(0, pressure);
+        let drawdown = (point.avg_reservoir_pressure - FLOOR).max(0.0);
+        let deliverable = producer_switch_well_index() * oil_mobility * drawdown / oil_fvf;
+        let expected = TARGET.min(deliverable);
+        assert!(
+            (point.total_production_oil - expected).abs() < 1e-8,
+            "t={} d: delivered {} Sm³/day, expected {expected}",
+            point.time,
+            point.total_production_oil
+        );
+        if point.producer_bhp_limited_fraction == 1.0 {
+            saw_bhp = true;
+            assert!(deliverable <= TARGET + 1e-8);
+        } else {
+            saw_rate = true;
+            assert!(deliverable >= TARGET - 1e-8 && point.total_production_gas > 0.0);
+        }
+        (pressure, sw, sg) = (
+            point.avg_reservoir_pressure,
+            point.avg_water_saturation,
+            point.avg_gas_saturation,
+        );
+    }
+    assert!(saw_rate && saw_bhp);
+    assert_eq!(sim.wells[0].flowing_bhp, Some(FLOOR));
 }
 
 /// #216: a producer whose target the cell can sustain for the whole run stays on rate, delivers
