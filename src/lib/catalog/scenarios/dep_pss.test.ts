@@ -156,10 +156,13 @@ describe('Dietz PSS productivity scenario', () => {
         const params = getScenarioWithVariantParams('dep_pss', dimension, key);
         const samples = run(dimension, key);
         const final = samples.at(-1)!;
+        const floor = Number(params.producerBhp);
+        // FIM accepts a well equation at a residual of 1e-5, scaled by the BHP limit: 5e-4 bar here.
+        const solverBand = 1e-5 * floor;
 
         expect(final.time).toBeCloseTo(Number(params.steps) * Number(params.delta_t_days), 6);
-        expect(Math.min(...samples.map((sample) => sample.bhp))).toBeGreaterThan(Number(params.producerBhp) - 1e-6);
-        expect(final.bhp).toBeCloseTo(Number(params.producerBhp), 6);
+        expect(Math.min(...samples.map((sample) => sample.bhp))).toBeGreaterThan(floor - solverBand);
+        expect(Math.abs(final.bhp - floor)).toBeLessThan(solverBand);
         expect(final.reservoirRate).toBeLessThan(0.95 * Number(params.targetProducerRate));
     }, 120_000);
 
