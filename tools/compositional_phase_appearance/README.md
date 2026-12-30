@@ -51,7 +51,12 @@ python3 tools/compositional_phase_appearance/check_judge.py
 The fixtures were generated with g++ 13.3 (Ubuntu 24.04); the documented environment has g++ 15.2.
 Another compiler can move the last printed digits, so `--check` allows for that: at most 1e-4 bar in
 pressure and 1e-6 in saturation, composition and relative cumulatives, all at least 100 times below
-the bands. Counts, exit codes and times must match exactly. It says which kind of match it found.
+the bands. Counts, exit codes and times must match exactly, with one exception: the accepted-step
+count (`steps_accepted`) of a `flowexp_comp` run that aborts both in the fixture and in the rerun.
+Where the step cuts before an abort land is the solver's rounding, so that count may differ and is
+not fixture drift; the exit code and the number of reports written before the abort must still match.
+For example, `pinned` at 100 bar, level `/8`, records 71 accepted steps and has given 73 on g++ 15.2,
+with 59 reports both times. `--check` says which kind of match it found.
 On g++ 13.3 all three match byte for byte. On g++ 15.2 `saturation.py` and `jutul_reference.py` do
 too, and `reference.py` matches within the allowances.
 
