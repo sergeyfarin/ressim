@@ -1,4 +1,5 @@
 import type { ReservoirSimulator } from '../ressim/pkg/simulator.js';
+import { legacyProducerBhpLimit } from '../buildCreatePayload';
 import type { SimulatorCreatePayload, SimulatorWellDefinition, SimulatorWellSchedule } from '../simulator-types';
 
 function addWellCompletion(
@@ -244,10 +245,10 @@ export function configureReservoirSimulator(simulator: ReservoirSimulator, paylo
     const producerBhp = Number(payload.producerBhp ?? 100);
     const injectorBhp = Number(payload.injectorBhp ?? 500);
     const prodIsRate = String(payload.producerControlMode ?? 'pressure') === 'rate';
-    // `producerBhp` is what a pressure-controlled producer flows at and the floor a rate-controlled
-    // one stops at; `injectorBhp` is likewise the target or the ceiling of the injector. An explicit
-    // `bhpMin` / `bhpMax` overrides the limit.
-    const defaultBhpMin = prodIsRate ? producerBhp : Math.min(producerBhp, injectorBhp);
+    // Engine-wide limits, inherited by any well whose schedule sets no limit of its own. They stay
+    // open at the bottom under rate control: the floor of the producer described by the top-level
+    // fields is on its schedule (`legacyProducerBhpLimit`).
+    const defaultBhpMin = prodIsRate ? 0 : Math.min(producerBhp, injectorBhp);
     const defaultBhpMax = Math.max(producerBhp, injectorBhp);
     const bhpMin = Number(payload.bhpMin ?? defaultBhpMin);
     const bhpMax = Number(payload.bhpMax ?? defaultBhpMax);
@@ -302,7 +303,7 @@ export function configureReservoirSimulator(simulator: ReservoirSimulator, paylo
             controlMode: payload.producerControlMode === 'rate' ? 'rate' : 'pressure',
             targetRate: payload.targetProducerRate,
             targetSurfaceRate: payload.targetProducerSurfaceRate,
-            bhpLimit: payload.bhpMin,
+            bhpLimit: legacyProducerBhpLimit({ ...payload, producerBhp }),
             enabled: true,
           } satisfies SimulatorWellSchedule,
         },
