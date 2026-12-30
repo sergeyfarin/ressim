@@ -14,11 +14,11 @@
 # On GitHub Actions the directory is appended to $GITHUB_PATH; elsewhere, add `$dir/bin` to PATH.
 set -euo pipefail
 
-WASM_PACK_VERSION=0.13.1
-# One wasm-opt version on both paths: binaryen 116 is the newest release that the crates.io
-# fallback (the `wasm-opt` crate, which bundles binaryen's source) also provides, so a fallback
-# install optimizes exactly as a normal one does. (wasm-pack 0.13.1 would itself fetch 117; with
-# wasm-opt on PATH it never does.)
+WASM_PACK_VERSION=0.15.2
+# One wasm-opt version on both paths, so a crates.io fallback (the `wasm-opt` crate, which bundles
+# binaryen's source) optimizes exactly as a normal install does. The crate has no release between
+# 0.116.1 and 0.133.0; moving to 133 changes the optimizer over the engine and is tracked in #307.
+# (wasm-pack 0.15.2 would itself fetch 130; with wasm-opt on PATH it never does.)
 BINARYEN_VERSION=116
 WASM_OPT_CRATE_VERSION=0.116.1
 
@@ -66,7 +66,7 @@ if reports wasm-pack "wasm-pack $WASM_PACK_VERSION"; then
   echo "[wasm-tools] wasm-pack $WASM_PACK_VERSION cached"
 else
   name="wasm-pack-v$WASM_PACK_VERSION-x86_64-unknown-linux-musl"
-  if fetch "https://github.com/rustwasm/wasm-pack/releases/download/v$WASM_PACK_VERSION/$name.tar.gz" "$WORK/wp.tgz"; then
+  if fetch "https://github.com/wasm-bindgen/wasm-pack/releases/download/v$WASM_PACK_VERSION/$name.tar.gz" "$WORK/wp.tgz"; then
     tar -xzf "$WORK/wp.tgz" -C "$WORK"
     install -m 755 "$WORK/$name/wasm-pack" "$BIN/wasm-pack"
   else
@@ -78,7 +78,7 @@ if reports wasm-bindgen "wasm-bindgen $WASM_BINDGEN_VERSION"; then
   echo "[wasm-tools] wasm-bindgen $WASM_BINDGEN_VERSION cached"
 else
   name="wasm-bindgen-$WASM_BINDGEN_VERSION-x86_64-unknown-linux-musl"
-  if fetch "https://github.com/rustwasm/wasm-bindgen/releases/download/$WASM_BINDGEN_VERSION/$name.tar.gz" "$WORK/wb.tgz"; then
+  if fetch "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$WASM_BINDGEN_VERSION/$name.tar.gz" "$WORK/wb.tgz"; then
     tar -xzf "$WORK/wb.tgz" -C "$WORK"
     for binary in wasm-bindgen wasm-bindgen-test-runner wasm2es6js; do
       install -m 755 "$WORK/$name/$binary" "$BIN/$binary"
