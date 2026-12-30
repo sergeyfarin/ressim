@@ -5,9 +5,10 @@
 //! Every term reuses a Phase 0-3 primitive that has already been individually
 //! gated (bit-parity against the real production formula, plus AD-vs-
 //! numerical-Jacobian on a canonical case): accumulation
-//! (`properties::cell_accumulation_generic`), face flux
-//! (`flux::face_flux_residual_f64` / `face_flux_jacobian_blocks`), and wells
-//! (`wells_ad`). This module's own job is purely the grid/topology loop and
+//! (`properties::cell_accumulation_from_props`), face flux
+//! (`flux::face_flux_residual` / `face_flux_jacobian_blocks`), and wells
+//! (`wells_ad`). Accumulation and faces read one evaluation per cell and scalar
+//! type (`evaluate_cells`). This module's own job is purely the grid/topology loop and
 //! the sparse-matrix scatter, matching `assembly.rs`'s row/column
 //! conventions (`equation_offset` / `unknown_offset`) exactly so it is a
 //! drop-in alternative assembler.
@@ -18,7 +19,7 @@ use nalgebra::DVector;
 use sprs::TriMatI;
 
 use crate::ReservoirSimulator;
-use crate::ad::Ad;
+use crate::ad::{Ad, Scalar};
 use crate::fim::assembly::{
     CellResidualBreakdown, DARCY_METRIC_FACTOR, FimAssembly, FimAssemblyOptions, equation_offset,
     unknown_offset,
@@ -27,14 +28,20 @@ use crate::fim::flow_resv::{
     FimWellRoute, FlowResvInjectorResidual, FlowResvReportStepContext, fim_well_route,
     flow_resv_context_for_perforation, flow_resv_injector_residual,
 };
-use crate::fim::flux::{FaceCellInput, face_flux_jacobian_blocks, face_flux_residual_f64};
+use crate::fim::flux::{
+    FaceCellInput, FaceCellProps, face_cell_props, face_flux_jacobian_blocks, face_flux_residual,
+    face_flux_residual_f64,
+};
+#[cfg(test)]
+use crate::fim::flux::{cell_evaluation_count, face_flux_jacobian_blocks_from_inputs};
 use crate::fim::properties::{
-    accumulation_jacobian_block, cell_accumulation_generic, cell_props_generic,
+    accumulation_jacobian_block, cell_accumulation_from_props, cell_accumulation_generic,
+    cell_props_generic, previous_inventory,
 };
 use crate::fim::scaling::{
     apply_flow_resv_scaling, build_equation_scaling, build_variable_scaling,
 };
-use crate::fim::state::FimState;
+use crate::fim::state::{FimCellState, FimState};
 use crate::fim::wells::{
     FimWellTopology, build_well_topology, effective_injected_fluid, geometric_well_index,
     perforation_head_offset_bar, perforation_local_block, physical_well_control,
@@ -55,10 +62,10 @@ fn cell_drsdt0_base_rs(sim: &ReservoirSimulator, cell_idx: usize) -> Option<f64>
     }
 }
 
-/// The exact unscaled local accumulation blocks used by the live AD assembler. Flow's true-IMPES
-/// CPR weights are derived from storage derivatives, not from the assembled diagonal block (which
-/// also contains flux and well terms); the live CPR uses them on every target since #72, and the
-/// Y2d6 capture reads them too.
+/// [`FimAssembly::accumulation_blocks`] for a state that has no assembly at hand: the Y2d6 capture
+/// and Flow lifecycle. Flow's true-IMPES CPR weights are derived from storage derivatives, not from
+/// the assembled diagonal block (which also contains flux and well terms); the live CPR uses them
+/// on every target since #72, and reads them from its assembly.
 pub(crate) fn accumulation_jacobian_blocks_for_state(
     sim: &ReservoirSimulator,
     previous_state: &FimState,
@@ -575,28 +582,62 @@ fn add_well_jacobian_terms(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn add_face_residual(
+/// What the assembler needs from one cell: its accumulation residual, and what its faces read.
+struct CellEvaluation<S> {
+    accumulation: [S; 3],
+    face: FaceCellProps<S>,
+}
+
+/// Evaluate every cell once in scalar `S`. `seed` turns a cell's state into its primaries
+/// `[p, sw, hydrocarbon_var]`.
+fn evaluate_cells<S: Scalar>(
     sim: &ReservoirSimulator,
     state: &FimState,
-    dt_days: f64,
-    id_i: usize,
-    id_j: usize,
-    dim: char,
-    k_i: usize,
-    k_j: usize,
-    residual: &mut DVector<f64>,
-) {
-    let geom_t = DARCY_METRIC_FACTOR * sim.geometric_transmissibility(id_i, id_j, dim);
-    if geom_t <= 0.0 {
-        return;
-    }
-    let i = face_cell_input(sim, state, id_i, k_i);
-    let j = face_cell_input(sim, state, id_j, k_j);
-    let r = face_flux_residual_f64(sim, geom_t, dt_days, &i, &j);
-    for component in 0..3 {
-        residual[equation_offset(id_i, component)] += r[component];
-        residual[equation_offset(id_j, component)] += r[3 + component];
+    previous_inventories: &[[f64; 3]],
+    seed: impl Fn(&FimCellState) -> [S; 3],
+) -> Vec<CellEvaluation<S>> {
+    let cells_per_layer = sim.nx * sim.ny;
+    state
+        .cells
+        .iter()
+        .zip(previous_inventories)
+        .enumerate()
+        .map(|(cell_idx, (cell, &previous))| {
+            let [p, sw, hydrocarbon_var] = seed(cell);
+            let drsdt0 = cell_drsdt0_base_rs(sim, cell_idx);
+            let props = cell_props_generic(sim, cell.regime, p, sw, hydrocarbon_var, drsdt0);
+            let depth = sim.depth_at_k(cell_idx / cells_per_layer);
+            CellEvaluation {
+                accumulation: cell_accumulation_from_props(sim, cell_idx, p, sw, &props, previous),
+                face: face_cell_props(sim, p, sw, depth, &props),
+            }
+        })
+        .collect()
+}
+
+/// Visit every face that can carry flow, as `(cell i, cell j, geometric transmissibility)`.
+fn for_each_face(sim: &ReservoirSimulator, mut visit: impl FnMut(usize, usize, f64)) {
+    let mut face = |id_i: usize, id_j: usize, dim: char| {
+        let geom_t = DARCY_METRIC_FACTOR * sim.geometric_transmissibility(id_i, id_j, dim);
+        if geom_t > 0.0 {
+            visit(id_i, id_j, geom_t);
+        }
+    };
+    for k in 0..sim.nz {
+        for j in 0..sim.ny {
+            for i in 0..sim.nx {
+                let id = sim.idx(i, j, k);
+                if i + 1 < sim.nx {
+                    face(id, sim.idx(i + 1, j, k), 'x');
+                }
+                if j + 1 < sim.ny {
+                    face(id, sim.idx(i, j + 1, k), 'y');
+                }
+                if k + 1 < sim.nz {
+                    face(id, sim.idx(i, j, k + 1), 'z');
+                }
+            }
+        }
     }
 }
 
@@ -751,32 +792,6 @@ fn scatter_block(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn add_face_jacobian(
-    sim: &ReservoirSimulator,
-    state: &FimState,
-    dt_days: f64,
-    id_i: usize,
-    id_j: usize,
-    dim: char,
-    k_i: usize,
-    k_j: usize,
-    tri: &mut TriMatI<f64, usize>,
-) {
-    let geom_t = DARCY_METRIC_FACTOR * sim.geometric_transmissibility(id_i, id_j, dim);
-    if geom_t <= 0.0 {
-        return;
-    }
-    let i = face_cell_input(sim, state, id_i, k_i);
-    let j = face_cell_input(sim, state, id_j, k_j);
-    let (bii, bij, bji, bjj) = face_flux_jacobian_blocks(sim, geom_t, dt_days, &i, &j);
-
-    scatter_block(tri, id_i, id_i, bii);
-    scatter_block(tri, id_i, id_j, bij);
-    scatter_block(tri, id_j, id_i, bji);
-    scatter_block(tri, id_j, id_j, bjj);
-}
-
 /// Test-only: per-face AD vs FD of `d residual[cell][eq] / d unknown[col_cell][var]` (FIM-KINK-001
 /// audit). Lists every face touching `cell`, so a mismatched Jacobian entry can be pinned to one face.
 #[cfg(test)]
@@ -843,7 +858,8 @@ pub(crate) fn audit_face_breakdown(
         let bwd = (base - eval(&minus)[slot]) / h;
         let ia = face_cell_input(sim, state, a, ka);
         let ib = face_cell_input(sim, state, b, kb);
-        let (bii, bij, bji, bjj) = face_flux_jacobian_blocks(sim, geom_t, dt_days, &ia, &ib);
+        let (bii, bij, bji, bjj) =
+            face_flux_jacobian_blocks_from_inputs(sim, geom_t, dt_days, &ia, &ib);
         let ad = match (cell == a, col_cell == a) {
             (true, true) => bii[eq][var],
             (true, false) => bij[eq][var],
@@ -874,7 +890,6 @@ pub(crate) fn assemble_fim_system_ad(
         &owned_topology
     };
 
-    let n_cells = state.cells.len();
     let n_unknowns = state.n_unknowns();
     let mut equation_scaling = build_equation_scaling(sim, state, topology, options.dt_days);
     let mut variable_scaling = build_variable_scaling(sim, state);
@@ -884,74 +899,46 @@ pub(crate) fn assemble_fim_system_ad(
 
     let mut residual = DVector::zeros(n_unknowns);
 
-    for cell_idx in 0..n_cells {
-        let cell = state.cell(cell_idx);
-        let prev_cell = previous_state.cell(cell_idx);
-        let drsdt0 = cell_drsdt0_base_rs(sim, cell_idx);
-        let acc = cell_accumulation_generic::<f64>(
-            sim,
-            cell_idx,
-            cell.pressure_bar,
-            cell.sw,
-            cell.hydrocarbon_var,
-            cell.regime,
-            drsdt0,
-            prev_cell.pressure_bar,
-            prev_cell.sw,
-            prev_cell.hydrocarbon_var,
-            prev_cell.regime,
-        );
-        for local_eq in 0..3 {
-            residual[equation_offset(cell_idx, local_eq)] += acc[local_eq];
-        }
-    }
+    let previous_inventories: Vec<[f64; 3]> = previous_state
+        .cells
+        .iter()
+        .enumerate()
+        .map(|(cell_idx, cell)| {
+            previous_inventory(
+                sim,
+                cell_idx,
+                cell.pressure_bar,
+                cell.sw,
+                cell.hydrocarbon_var,
+                cell.regime,
+                cell_drsdt0_base_rs(sim, cell_idx),
+            )
+        })
+        .collect();
 
-    for k in 0..sim.nz {
-        for j in 0..sim.ny {
-            for i in 0..sim.nx {
-                let id = sim.idx(i, j, k);
-                if i + 1 < sim.nx {
-                    add_face_residual(
-                        sim,
-                        state,
-                        options.dt_days,
-                        id,
-                        sim.idx(i + 1, j, k),
-                        'x',
-                        k,
-                        k,
-                        &mut residual,
-                    );
-                }
-                if j + 1 < sim.ny {
-                    add_face_residual(
-                        sim,
-                        state,
-                        options.dt_days,
-                        id,
-                        sim.idx(i, j + 1, k),
-                        'y',
-                        k,
-                        k,
-                        &mut residual,
-                    );
-                }
-                if k + 1 < sim.nz {
-                    add_face_residual(
-                        sim,
-                        state,
-                        options.dt_days,
-                        id,
-                        sim.idx(i, j, k + 1),
-                        'z',
-                        k,
-                        k + 1,
-                        &mut residual,
-                    );
-                }
-            }
+    // The residual comes from its own `f64` pass, not from the values of the `Ad` pass below:
+    // `Ad` divides as `a * (1/b)`, so its values differ from the `f64` ones in the last bit, and
+    // the residual of an accepted state is always taken in `f64`.
+    let cells = evaluate_cells(sim, state, &previous_inventories, |cell| {
+        [cell.pressure_bar, cell.sw, cell.hydrocarbon_var]
+    });
+    for (cell_idx, cell) in cells.iter().enumerate() {
+        for local_eq in 0..3 {
+            residual[equation_offset(cell_idx, local_eq)] += cell.accumulation[local_eq];
         }
     }
+    for_each_face(sim, |id_i, id_j, geom_t| {
+        let r = face_flux_residual(
+            geom_t,
+            options.dt_days,
+            &cells[id_i].face,
+            &cells[id_j].face,
+        );
+        for component in 0..3 {
+            residual[equation_offset(id_i, component)] += r[component];
+            residual[equation_offset(id_j, component)] += r[3 + component];
+        }
+    });
 
     if options.include_wells {
         add_well_residual_terms(
@@ -970,77 +957,38 @@ pub(crate) fn assemble_fim_system_ad(
             jacobian: TriMatI::<f64, usize>::new((n_unknowns, n_unknowns)).to_csr(),
             equation_scaling,
             variable_scaling,
+            accumulation_blocks: Vec::new(),
         };
     }
 
     let mut tri = TriMatI::<f64, usize>::new((n_unknowns, n_unknowns));
 
-    for cell_idx in 0..n_cells {
-        let cell = state.cell(cell_idx);
-        let prev_cell = previous_state.cell(cell_idx);
-        let drsdt0 = cell_drsdt0_base_rs(sim, cell_idx);
-        let block = accumulation_jacobian_block(
-            sim,
-            cell_idx,
-            cell.pressure_bar,
-            cell.sw,
-            cell.hydrocarbon_var,
-            cell.regime,
-            drsdt0,
-            prev_cell.pressure_bar,
-            prev_cell.sw,
-            prev_cell.hydrocarbon_var,
-            prev_cell.regime,
-        );
+    let cells = evaluate_cells(sim, state, &previous_inventories, |cell| {
+        [
+            Ad::<3>::variable(cell.pressure_bar, 0),
+            Ad::<3>::variable(cell.sw, 1),
+            Ad::<3>::variable(cell.hydrocarbon_var, 2),
+        ]
+    });
+    let accumulation_blocks: Vec<[[f64; 3]; 3]> = cells
+        .iter()
+        .map(|cell| cell.accumulation.map(|equation| *equation.deriv()))
+        .collect();
+    for (cell_idx, &block) in accumulation_blocks.iter().enumerate() {
         scatter_block(&mut tri, cell_idx, cell_idx, block);
     }
-
-    for k in 0..sim.nz {
-        for j in 0..sim.ny {
-            for i in 0..sim.nx {
-                let id = sim.idx(i, j, k);
-                if i + 1 < sim.nx {
-                    add_face_jacobian(
-                        sim,
-                        state,
-                        options.dt_days,
-                        id,
-                        sim.idx(i + 1, j, k),
-                        'x',
-                        k,
-                        k,
-                        &mut tri,
-                    );
-                }
-                if j + 1 < sim.ny {
-                    add_face_jacobian(
-                        sim,
-                        state,
-                        options.dt_days,
-                        id,
-                        sim.idx(i, j + 1, k),
-                        'y',
-                        k,
-                        k,
-                        &mut tri,
-                    );
-                }
-                if k + 1 < sim.nz {
-                    add_face_jacobian(
-                        sim,
-                        state,
-                        options.dt_days,
-                        id,
-                        sim.idx(i, j, k + 1),
-                        'z',
-                        k,
-                        k + 1,
-                        &mut tri,
-                    );
-                }
-            }
-        }
-    }
+    for_each_face(sim, |id_i, id_j, geom_t| {
+        let (bii, bij, bji, bjj) = face_flux_jacobian_blocks(
+            geom_t,
+            options.dt_days,
+            &cells[id_i].face,
+            &cells[id_j].face,
+        );
+        scatter_block(&mut tri, id_i, id_i, bii);
+        scatter_block(&mut tri, id_i, id_j, bij);
+        scatter_block(&mut tri, id_j, id_i, bji);
+        scatter_block(&mut tri, id_j, id_j, bjj);
+    });
 
     if options.include_wells {
         add_well_jacobian_terms(
@@ -1058,6 +1006,7 @@ pub(crate) fn assemble_fim_system_ad(
         jacobian: tri.to_csr(),
         equation_scaling,
         variable_scaling,
+        accumulation_blocks,
     }
 }
 
@@ -1139,6 +1088,47 @@ mod tests {
             topology: None,
             flow_resv_context: None,
         }
+    }
+
+    /// #265: the assembler evaluates a cell once per scalar type, however many faces it has. It
+    /// used to evaluate both cells of every face, twice.
+    #[test]
+    fn each_cell_is_evaluated_once_per_scalar_type() {
+        // 3x3x3, so the middle cell has all six faces.
+        let sim = ReservoirSimulator::new(3, 3, 3, 0.2);
+        let previous_state = FimState::from_simulator(&sim);
+        let n_cells = previous_state.cells.len();
+        let mut options = no_wells_options();
+        cell_evaluation_count::take();
+
+        options.assemble_residual_only = true;
+        assemble_fim_system_ad(&sim, &previous_state, &previous_state, &options);
+        assert_eq!(
+            cell_evaluation_count::take(),
+            [n_cells, 0],
+            "residual only: f64"
+        );
+
+        options.assemble_residual_only = false;
+        assemble_fim_system_ad(&sim, &previous_state, &previous_state, &options);
+        assert_eq!(
+            cell_evaluation_count::take(),
+            [2 * n_cells, 0],
+            "f64 and Ad<3>"
+        );
+    }
+
+    /// #265: the CPR pressure weights come from the assembly's own accumulation blocks, which are
+    /// the ones a separate evaluation of the state gives.
+    #[test]
+    fn accumulation_blocks_equal_a_separate_evaluation() {
+        let (sim, previous_state, state) = reservoir_only_fixture();
+        let assembly = assemble_fim_system_ad(&sim, &previous_state, &state, &no_wells_options());
+        assert_eq!(assembly.accumulation_blocks.len(), state.cells.len());
+        assert_eq!(
+            assembly.accumulation_blocks,
+            accumulation_jacobian_blocks_for_state(&sim, &previous_state, &state)
+        );
     }
 
     /// Bit-identical residual gate: the AD assembler's residual (accumulation

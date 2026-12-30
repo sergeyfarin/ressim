@@ -1306,3 +1306,32 @@ fn comp_api_the_config_is_plain_serializable_data() {
         "control discriminator: {json}"
     );
 }
+
+/// #275: a run restored from a checkpoint starts its rate wells at the same BHPs, bit for bit, as
+/// the run that wrote it, and takes the same next step. SPE5's producer is rate-controlled.
+#[test]
+fn comp_api_a_restored_run_starts_its_rate_wells_at_the_same_bhp() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../opm/compositional/spe5/case.json"
+    );
+    let config = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut case = CompositionalCase::new(config).unwrap();
+    assert!(case.step(5.0).succeeded());
+    let json = serde_json::to_string(&case.checkpoint()).unwrap();
+    let mut restored = CompositionalCase::restore(&serde_json::from_str(&json).unwrap()).unwrap();
+
+    let start = |case: &CompositionalCase| {
+        case.diagnostic_newton_trace(5.0, &mut |_| {})
+            .starting_well_bhp
+    };
+    let (original, again) = (start(&case), start(&restored));
+    assert_eq!(original, again);
+    let guess = case.with_diagnostic_problem(5.0, |problem, state, _| {
+        super::wells::initial_bhp_guesses(problem.wells, state.cells())
+    });
+    assert_ne!(original, guess, "the start is the plain guess");
+
+    assert_eq!(case.step(5.0), restored.step(5.0));
+    assert_eq!(case.snapshot().pressure, restored.snapshot().pressure);
+}

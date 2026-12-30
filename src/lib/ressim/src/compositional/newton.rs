@@ -134,7 +134,7 @@
 //! `docs/SPE5_VALIDATION.md`). A run is bit-identical only if no iteration of it activated any of
 //! these bounds.
 //!
-//! # A producer's shut-off (#291)
+//! # A well's shut-off (#291, #295)
 //!
 //! A producer held at a BHP stops flowing when its cell falls to the connection pressure
 //! `bhp + head`. The rate has a corner there: below it the rate and all its derivatives are zero.
@@ -152,20 +152,34 @@
 //! over ([`shut_off_stop`]). Nothing here keeps a well out of crossflow when the whole step takes
 //! only some of its cells across their edges, in either direction: that is still rejected.
 //!
-//! The first crossing is left alone because some solves need the jump. Oil cells near their bubble
-//! point that are stopped on the first one flip between liquid and two-phase instead of converging.
-//! It also keeps every solve that never crosses twice on the path it took before #291, bit for bit,
-//! unless an iterate lands on zero drawdown exactly.
+//! An injector is the mirror image: it stops flowing when its cell rises to the connection
+//! pressure, and the same rule lands the cell on it from above. It differs in two things: the first
+//! crossing, and what happens when many wells open in one step.
+//!
+//! A producer's first crossing is left alone because some solves need the jump. Oil cells near
+//! their bubble point that are stopped on the first one flip between liquid and two-phase instead
+//! of converging. It also keeps every solve that never crosses twice on the path it took before
+//! #291, bit for bit, unless an iterate lands on zero drawdown exactly. An injector's is stopped
+//! like any other: `comp_newton_injector_shut_off_survey` has solves that fail without it, and none
+//! with one completion that need the jump.
+//!
+//! Stopping at every injector's first crossing would cost an iteration for each one that opens, and
+//! about 17 of them would use up the budget. So the first stop of a solve is at the first injector
+//! to open, and a later one is at the last. Stopping at the last from the start fails more often
+//! for two injectors whose BHPs are far apart (`comp_newton_staggered_injector_survey` and the
+//! survey above).
 
 use crate::fluid::specification::FluidSpecification;
 
-use super::accumulation::CellEvaluation;
-use super::assembly::{AssemblyError, AssemblyResult, Face, assemble_with_well_bhp};
+use super::accumulation::{CellEvaluation, evaluate_cell};
+use super::assembly::{AssemblyError, AssemblyResult, Face, assemble_keeping_targets};
 use super::layout::{CellPrimary, CompositionalLayout};
 use super::linear::{self, LinearFailure, LinearOptions, LinearSolveReport};
 use super::relperm::RelativePermeabilityModel;
 use super::state::{CompositionalCellState, CompositionalState, RockView, StateError, TrialState};
-use super::wells::{CompositionalWell, WellControl, initial_bhp_guesses, rate_bhp_interval};
+use super::wells::{
+    CompositionalWell, WellControl, initial_bhp_guesses, rate_bhp_interval, solved_bhp_guesses,
+};
 
 /// How close to the domain boundary a step is allowed to land.
 ///
@@ -333,6 +347,8 @@ impl FailedLineSearch {
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewtonReport {
     pub iterations: usize,
+    /// The BHP each well started the solve at, in the order the wells were given.
+    pub starting_well_bhp: Vec<f64>,
     /// Scaled residual norm after each iteration, so a stall is visible as a shape rather than a
     /// single number.
     pub residual_history: Vec<f64>,
@@ -349,9 +365,9 @@ pub struct NewtonReport {
     pub min_pivot: f64,
     /// One report per linear solve, in iteration order.
     pub linear_history: Vec<LinearSolveReport>,
-    /// Every cell's evaluation at the accepted state, from the assembly that accepted it. Empty when
-    /// the solve failed. [`super::timestep::CompositionalRun`] moves it out on commit, so a step
-    /// report does not carry it.
+    /// Every cell's evaluation at the accepted state, from the assembly that accepted it. Empty
+    /// when the solve failed. [`super::timestep::CompositionalRun`] moves it out on commit, so a
+    /// step report does not carry it.
     pub accepted_evaluations: Vec<CellEvaluation>,
     /// Each well's component rate [mol/day] at the **accepted** state, in the order the wells were
     /// given.
@@ -366,6 +382,25 @@ pub struct NewtonReport {
     /// Whether each rate-controlled well ran at its BHP limit in the accepted solve, in the order
     /// the wells were given. Always `false` for a BHP-controlled or shut-in well.
     pub accepted_well_on_bhp_limit: Vec<bool>,
+    /// How far each well on its BHP limit in the accepted solve delivers past its rate target, as a
+    /// fraction of it. Above the tolerance only when no solution on the target was found (#313).
+    pub accepted_limit_surplus: Vec<f64>,
+    /// The continuations tried to put wells on their limits back on their targets, in order (#313).
+    /// [`Self::iterations`] counts their work and the `accepted_*` fields are from the last accepted
+    /// one. The histories above are the step's own solve alone, so a rejected continuation cannot
+    /// be read as its outcome.
+    pub continuations: Vec<ContinuationReport>,
+}
+
+/// One continuation of a converged solve ([`NewtonReport::continuations`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContinuationReport {
+    /// The wells held to their targets, by index.
+    pub held_to_target: Vec<usize>,
+    /// Whether it converged, and so replaced the answer it started from.
+    pub accepted: bool,
+    /// Its own histories and iteration count. Its accepted results are moved to the step's report.
+    pub report: NewtonReport,
 }
 
 /// Convergence and iteration settings.
@@ -377,7 +412,7 @@ pub struct NewtonOptions {
     pub max_iterations: usize,
     /// Which linear solve each iteration uses, and its settings.
     pub linear: LinearOptions,
-    /// Where a rate-controlled well's BHP unknown starts. Off by default (#116).
+    /// Where a rate-controlled well's BHP unknown starts.
     pub well_bhp_start: WellBhpStart,
 }
 
@@ -385,9 +420,14 @@ pub struct NewtonOptions {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WellBhpStart {
     /// The control's own guess ([`super::wells::initial_bhp_guesses`]), independent of history,
-    /// so a retry starts where a fresh step does. The default.
-    #[default]
+    /// so a retry starts where a fresh step does. The timestep loop falls back to it when a solve
+    /// from [`Self::SolvedRate`] fails.
     ControlGuess,
+    /// The BHP that meets the well's target at the starting cells
+    /// ([`super::wells::solved_bhp_guesses`]), or the control's guess where that has no answer.
+    /// Also independent of history. The default (#275).
+    #[default]
+    SolvedRate,
     /// The BHP the well was last accepted at ([`NewtonProblem::accepted_well_bhp`]), when one is
     /// known and finite; the control's guess otherwise. A BHP-controlled or shut-in well always
     /// starts at its control's value. Experimental (#116): it lets a step whose cells are already
@@ -405,7 +445,7 @@ impl Default for NewtonOptions {
             tolerance: 1e-8,
             max_iterations: 20,
             linear: LinearOptions::default(),
-            well_bhp_start: WellBhpStart::ControlGuess,
+            well_bhp_start: WellBhpStart::default(),
         }
     }
 }
@@ -430,12 +470,29 @@ pub struct NewtonProblem<'a> {
     pub accepted_well_bhp: Option<&'a [f64]>,
 }
 
-/// The BHPs a Newton solve starts from, per [`NewtonOptions::well_bhp_start`].
+/// The BHPs a Newton solve starts from, per [`NewtonOptions::well_bhp_start`]. `evaluations` are of
+/// `state`; without a full set [`WellBhpStart::SolvedRate`] is the control's guess, and the first
+/// assembly refuses a set that does not cover the grid.
 fn starting_well_bhp(
     problem: &NewtonProblem<'_>,
     state: &CompositionalState,
-    start: WellBhpStart,
+    evaluations: Option<&[CellEvaluation]>,
+    options: &NewtonOptions,
 ) -> Vec<f64> {
+    let start = options.well_bhp_start;
+    if start == WellBhpStart::SolvedRate
+        && let Some(evaluations) = evaluations
+        && evaluations.len() == state.cells().len()
+    {
+        return solved_bhp_guesses(
+            problem.spec,
+            problem.relperm,
+            problem.wells,
+            state.cells(),
+            evaluations,
+            options.tolerance,
+        );
+    }
     let mut guesses = initial_bhp_guesses(problem.wells, state.cells());
     if start == WellBhpStart::LastAccepted
         && let Some(accepted) = problem.accepted_well_bhp
@@ -593,8 +650,8 @@ fn column(
         })
 }
 
-/// The largest `tau` in `[0, 1]` for which the whole step stays strictly inside the domain, and
-/// the cell that set it. Zero means no admissible step exists: a bound like `-z / dz` can underflow.
+/// The largest `tau` in `[0, 1]` for which the whole step stays strictly inside the domain, and the
+/// cell that set it. Zero means no admissible step exists: a bound like `-z / dz` can underflow.
 /// Each bound is [`FRACTION_TO_BOUNDARY`] of the way to its face, a margin that covers relative
 /// roundoff only; [`water_rounding_bound`] and [`rounded_trial_bound`] check the rounded trial at
 /// the scale the step takes.
@@ -791,9 +848,9 @@ pub(super) fn admissible_rate_bhp(
     // Whether the well flows the right way through every completion at `bhp`, judged by the
     // potential the source term evaluates, `p_cell - (bhp + head)`, and by nothing else: within an
     // ulp or two of the edge that expression and the rounded `p_cell - head` can disagree either
-    // way, and past the edge `d(rate)/d(bhp)` is zero. The test is strict although a producer has
-    // the flowing derivative on the edge itself (#291): an injector has none there, and a well that
-    // starts with no drawdown has no margin against the cells' next step. Rounding is monotone, so
+    // way, and past the edge `d(rate)/d(bhp)` is zero. The test is strict although a well has the
+    // flowing derivative on the edge itself (#291, #295): one that starts with no drawdown has no
+    // margin against the cells' next step. Rounding is monotone, so
     // the potential never increases with the BHP: a producer's flowing BHPs run from the bottom of
     // the interval up to some point, an injector's from some point to the top.
     let flows = |bhp: f64| {
@@ -896,6 +953,7 @@ fn line_search(
     initial_tau: f64,
     iteration: usize,
     trials: &mut Vec<LineSearchTrial>,
+    keep_target: &[bool],
 ) -> Result<(CompositionalState, Vec<f64>, f64, f64, AssemblyResult), NewtonError> {
     let mut tau = initial_tau;
     for _ in 0..=MAX_LINE_SEARCH_HALVINGS {
@@ -911,10 +969,12 @@ fn line_search(
                     tau,
                     state.cells(),
                 );
-                assemble_at(problem, &state, &bhp, None).ok().map(|trial| {
-                    let norm = trial.scaled_residual_norm(problem.layout);
-                    (state, bhp, norm, trial)
-                })
+                assemble_at(problem, &state, &bhp, None, keep_target)
+                    .ok()
+                    .map(|trial| {
+                        let norm = trial.scaled_residual_norm(problem.layout);
+                        (state, bhp, norm, trial)
+                    })
             });
         match candidate {
             Some((state, bhp, norm, trial)) => {
@@ -1129,8 +1189,12 @@ pub fn solve_newton(
 /// assembly, before the convergence test and the update.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct NewtonIterate<'a> {
-    /// One-based, as in [`NewtonReport::iterations`].
+    /// One-based, as in [`NewtonReport::iterations`]: a continuation counts on from the solve before
+    /// it.
     pub iteration: usize,
+    /// Which continuation this belongs to, one-based as they are tried; `None` in the step's own
+    /// solve (#313).
+    pub continuation: Option<usize>,
     pub state: &'a CompositionalState,
     pub assembled: &'a AssemblyResult,
 }
@@ -1193,6 +1257,15 @@ pub(crate) fn scaled_residual_vector_difference(
 ///
 /// `observer` is called with every assembled iterate. Diagnostic only (#116): it reads, it cannot
 /// change the iteration, so a run with an observer is bit-identical to one without.
+///
+/// Inside the 5% switching margin a well can converge on its BHP limit although it would meet its
+/// target at another BHP. The target wins (#313): the solve continues from there with that well held
+/// to its target, and keeps the answer on the limit only if that does not converge. Several such
+/// wells are tried together first, then one by one from the last answer, so that one well without a
+/// solution on its target does not keep another off its own. Whenever one succeeds, those refused
+/// before it are tried again, because the state they were refused at is gone. A well left past its
+/// target has therefore been tried from the accepted state itself. When wells compete, so that only
+/// some of them can be on target, the lowest well ID has priority, not the first in the list.
 pub(crate) fn solve_newton_observed(
     problem: &NewtonProblem<'_>,
     state: &CompositionalState,
@@ -1200,6 +1273,111 @@ pub(crate) fn solve_newton_observed(
     options: NewtonOptions,
     mut observer: Option<&mut dyn FnMut(&NewtonIterate<'_>)>,
 ) -> (Result<CompositionalState, NewtonError>, NewtonReport) {
+    let (outcome, mut report) = solve_newton_from(
+        problem,
+        state,
+        evaluations,
+        options,
+        observer.as_mut().map(|observe| &mut **observe as _),
+        None,
+    );
+    let Ok(mut accepted) = outcome else {
+        return (outcome, report);
+    };
+
+    let mut kept = vec![false; problem.wells.len()];
+    // Every pass but the last keeps at least one more well on its target, so there are at most as
+    // many passes as wells, and one more.
+    loop {
+        let mut past: Vec<usize> = (0..problem.wells.len())
+            .filter(|&well| report.accepted_limit_surplus[well] > options.tolerance && !kept[well])
+            .collect();
+        if past.is_empty() {
+            return (Ok(accepted), report);
+        }
+        // Wells can compete: with one on its target, another may have no solution on its own. The ID
+        // decides who goes first, so that the order the wells are listed in does not.
+        past.sort_by(|&a, &b| problem.wells[a].id.cmp(&problem.wells[b].id));
+        // Hold `wells` to their targets too, and take the answer if there is one.
+        let mut hold = |wells: &[usize], report: &mut NewtonReport| {
+            let mut keep_target = kept.clone();
+            for &well in wells {
+                keep_target[well] = true;
+            }
+            let (outcome, mut continued) = solve_newton_from(
+                problem,
+                &accepted,
+                Some(&report.accepted_evaluations),
+                options,
+                observer.as_mut().map(|observe| &mut **observe as _),
+                Some(Continuation {
+                    keep_target: &keep_target,
+                    well_bhp: &report.accepted_well_bhp,
+                    number: report.continuations.len() + 1,
+                    iterations_before: report.iterations,
+                }),
+            );
+            report.iterations += continued.iterations;
+            report.min_pivot = report.min_pivot.min(continued.min_pivot);
+            let held_to_target = (0..keep_target.len()).filter(|&w| keep_target[w]).collect();
+            let converged = outcome.is_ok();
+            if let Ok(on_target) = outcome {
+                accepted = on_target;
+                kept = keep_target;
+                report.take_accepted_from(&mut continued);
+            }
+            report.continuations.push(ContinuationReport {
+                held_to_target,
+                accepted: converged,
+                report: continued,
+            });
+            converged
+        };
+        if hold(&past, &mut report) {
+            continue;
+        }
+        // Alone, a single well would only repeat that.
+        let alone = if past.len() > 1 { &past[..] } else { &[] };
+        if !alone.iter().any(|&well| hold(&[well], &mut report)) {
+            return (Ok(accepted), report);
+        }
+    }
+}
+
+impl NewtonReport {
+    /// Move the accepted results of a continuation that converged into this report.
+    fn take_accepted_from(&mut self, continued: &mut Self) {
+        use core::mem::take;
+        self.accepted_evaluations = take(&mut continued.accepted_evaluations);
+        self.accepted_well_rates = take(&mut continued.accepted_well_rates);
+        self.accepted_well_bhp = take(&mut continued.accepted_well_bhp);
+        self.accepted_well_on_bhp_limit = take(&mut continued.accepted_well_on_bhp_limit);
+        self.accepted_limit_surplus = take(&mut continued.accepted_limit_surplus);
+    }
+}
+
+/// Where [`solve_newton_from`] picks up a solve that converged with a well on its limit (#313).
+struct Continuation<'a> {
+    /// The wells held to their targets.
+    keep_target: &'a [bool],
+    /// Every well's BHP in the converged solve.
+    well_bhp: &'a [f64],
+    /// One-based, among the step's continuations.
+    number: usize,
+    /// The iterations the step has taken before this one.
+    iterations_before: usize,
+}
+
+/// One Newton solve from `state`: a step's own, or the continuation of one that has converged.
+fn solve_newton_from(
+    problem: &NewtonProblem<'_>,
+    state: &CompositionalState,
+    evaluations: Option<&[CellEvaluation]>,
+    options: NewtonOptions,
+    mut observer: Option<&mut dyn FnMut(&NewtonIterate<'_>)>,
+    continuation: Option<Continuation<'_>>,
+) -> (Result<CompositionalState, NewtonError>, NewtonReport) {
+    let keep_target = continuation.as_ref().map_or(&[][..], |c| c.keep_target);
     let mut report = NewtonReport {
         iterations: 0,
         residual_history: Vec::new(),
@@ -1209,10 +1387,13 @@ pub(crate) fn solve_newton_observed(
         failed_line_search: None,
         min_pivot: f64::INFINITY,
         linear_history: Vec::new(),
+        starting_well_bhp: Vec::new(),
         accepted_evaluations: Vec::new(),
         accepted_well_rates: Vec::new(),
         accepted_well_bhp: Vec::new(),
         accepted_well_on_bhp_limit: Vec::new(),
+        accepted_limit_surplus: Vec::new(),
+        continuations: Vec::new(),
     };
     #[cfg(test)]
     {
@@ -1246,13 +1427,36 @@ pub(crate) fn solve_newton_observed(
         starting_evaluations = None;
     }
     let mut current = state.clone();
-    let mut current_bhp = starting_well_bhp(problem, &current, options.well_bhp_start);
+    // Solving a well's rate needs its cells evaluated, which the first assembly would do anyway. A
+    // cell that cannot be evaluated is left for that assembly to report.
+    let own_evaluations: Option<Vec<CellEvaluation>> = (starting_evaluations.is_none()
+        && options.well_bhp_start == WellBhpStart::SolvedRate
+        && problem.wells.iter().any(|well| well.control.is_rate()))
+    .then(|| {
+        let cells = current.cells().iter().enumerate();
+        cells
+            .map(|(index, cell)| evaluate_cell(problem.spec, index, cell))
+            .collect::<Result<_, _>>()
+            .ok()
+    })
+    .flatten();
+    if own_evaluations.is_some() {
+        starting_evaluations = own_evaluations.as_deref();
+    }
+    let mut current_bhp = match &continuation {
+        Some(continuation) => continuation.well_bhp.to_vec(),
+        None => starting_well_bhp(problem, &current, starting_evaluations, &options),
+    };
+    report.starting_well_bhp.clone_from(&current_bhp);
     // Test-only (#116): the winning line-search trial was assembled before the step, so reuse
     // that assembly at the next iteration instead of assembling the same state twice.
     #[cfg(test)]
     let mut pending_assembly: Option<(AssemblyResult, f64)> = None;
-    // Which wells have had a cell stepped back above their shut-off in this solve (#291).
-    let mut reopened = vec![false; problem.wells.len()];
+    // The wells whose next reopening is stopped at the shut-off: injectors from the start,
+    // producers once they have reopened. See *A well's shut-off* in the module docs.
+    let mut stop_reopening: Vec<bool> = problem.wells.iter().map(|well| well.injects()).collect();
+    // Whether a step of this solve has stopped at a shut-off.
+    let mut stopped = false;
 
     for iteration in 1..=options.max_iterations {
         report.iterations = iteration;
@@ -1265,10 +1469,11 @@ pub(crate) fn solve_newton_observed(
             Some((assembled, norm)) => (assembled, norm),
             None => {
                 let known = starting_evaluations.take();
-                let assembled = match assemble_at(problem, &current, &current_bhp, known) {
-                    Ok(a) => a,
-                    Err(e) => return (Err(NewtonError::Assembly(e)), report),
-                };
+                let assembled =
+                    match assemble_at(problem, &current, &current_bhp, known, keep_target) {
+                        Ok(a) => a,
+                        Err(e) => return (Err(NewtonError::Assembly(e)), report),
+                    };
                 let norm = assembled.scaled_residual_norm(problem.layout);
                 (assembled, norm)
             }
@@ -1276,13 +1481,23 @@ pub(crate) fn solve_newton_observed(
         report.residual_history.push(norm);
         if let Some(observe) = observer.as_mut() {
             observe(&NewtonIterate {
-                iteration,
+                iteration: iteration + continuation.as_ref().map_or(0, |c| c.iterations_before),
+                continuation: continuation.as_ref().map(|c| c.number),
                 state: &current,
                 assembled: &assembled,
             });
         }
 
-        if norm <= options.tolerance {
+        // The solved start meets the rate rows before anything has moved. A step that takes less
+        // than the tolerance of a cell's inventory would then be accepted as it stands, while the
+        // caller books its production, with the same sign on every step. So a solve with an active
+        // rate row always takes one update, as it did from the guess. A continuation takes one too:
+        // a target far below one unit is within the rate row's absolute tolerance of the limit it
+        // is meant to leave (#313).
+        let nothing_moved = iteration == 1
+            && (options.well_bhp_start == WellBhpStart::SolvedRate || continuation.is_some())
+            && !assembled.well_eliminations.is_empty();
+        if norm <= options.tolerance && !nothing_moved {
             // A carried-K recovery is admissible only if a cold re-evaluation at the same
             // primaries agrees. Otherwise the accepted state (and the inventory/reporting flash
             // after it) would depend on the seed history and could not be reproduced from a
@@ -1290,7 +1505,7 @@ pub(crate) fn solve_newton_observed(
             #[cfg(test)]
             if crate::fluid::flash::seed_recovery_enabled_for_test() {
                 let cold = crate::fluid::flash::with_seed_recovery_for_test(false, || {
-                    assemble_at(problem, &current, &current_bhp, None)
+                    assemble_at(problem, &current, &current_bhp, None, keep_target)
                 });
                 match cold {
                     Ok(cold) => {
@@ -1330,6 +1545,7 @@ pub(crate) fn solve_newton_observed(
             report.accepted_well_rates = assembled.well_rates;
             report.accepted_well_bhp = assembled.well_bhp;
             report.accepted_well_on_bhp_limit = assembled.well_on_bhp_limit;
+            report.accepted_limit_surplus = assembled.well_limit_surplus;
             return (Ok(current), report);
         }
 
@@ -1372,11 +1588,12 @@ pub(crate) fn solve_newton_observed(
                     site: None,
                 };
                 let domain_bound = cell_bound.min(well_bound);
-                let shut_offs: Vec<ShutOff> = producer_shut_offs(problem.wells, system).collect();
+                let shut_offs: Vec<ShutOff> = well_shut_offs(problem.wells, system).collect();
                 let shut_off = shut_off_stop(
                     problem.layout,
                     &shut_offs,
-                    &reopened,
+                    &stop_reopening,
+                    stopped,
                     &current,
                     &rhs,
                     domain_bound.tau,
@@ -1412,7 +1629,7 @@ pub(crate) fn solve_newton_observed(
             };
             // Only the well controls differ, so the cells are not flashed again.
             let known = Some(assembled.evaluations.as_slice());
-            match assemble_at(&held_problem, &current, &current_bhp, known) {
+            match assemble_at(&held_problem, &current, &current_bhp, known, keep_target) {
                 Ok(system) => held_assembly = Some(system),
                 Err(e) => return (Err(NewtonError::Assembly(e)), report),
             }
@@ -1451,6 +1668,7 @@ pub(crate) fn solve_newton_observed(
                 tau_bound,
                 iteration,
                 &mut line_search_trials,
+                keep_target,
             ) {
                 Ok((state, bhp, trial_norm, tau, trial_assembly)) => {
                     pending_assembly = Some((trial_assembly, trial_norm));
@@ -1479,9 +1697,14 @@ pub(crate) fn solve_newton_observed(
                 // Rounding must not leave a cell an ulp below the edge the step lands it on. When a
                 // rounding check shortened the step further, it does not land there.
                 if let Some(stop) = shut_off.filter(|stop| stop.tau == tau_bound) {
+                    stopped = true;
                     for (cell, edge) in stop.edges {
                         let cell = trial.cell_mut(cell);
-                        cell.pressure_bar = cell.pressure_bar.max(edge);
+                        cell.pressure_bar = if stop.side > 0.0 {
+                            cell.pressure_bar.max(edge)
+                        } else {
+                            cell.pressure_bar.min(edge)
+                        };
                     }
                 }
                 match trial.commit() {
@@ -1504,9 +1727,10 @@ pub(crate) fn solve_newton_observed(
             *last = applied_tau;
         }
         report.line_search_history.push(line_search_trials);
-        for shut_off in producer_shut_offs(problem.wells, system) {
-            reopened[shut_off.well] |= shut_off.edges.iter().any(|&(cell, edge)| {
-                current.cell(cell).pressure_bar < edge && next_state.cell(cell).pressure_bar > edge
+        for shut_off in well_shut_offs(problem.wells, system) {
+            stop_reopening[shut_off.well] |= shut_off.edges.iter().any(|&(cell, edge)| {
+                shut_off.side * (current.cell(cell).pressure_bar - edge) < 0.0
+                    && shut_off.side * (next_state.cell(cell).pressure_bar - edge) > 0.0
             });
         }
         current = next_state;
@@ -1623,17 +1847,20 @@ fn well_limit_bound(
         .fold(1.0, f64::min)
 }
 
-/// Where a producer shuts off: for each of its completions, the cell and the pressure below which
-/// that cell stops feeding it, `bhp + head` at the BHP the well is held at in this iteration.
+/// Where a well shuts off: for each of its completions, the cell and the connection pressure
+/// `bhp + head` at the BHP the well is held at in this iteration. A producer stops flowing when the
+/// cell is below that pressure, an injector when it is above.
 struct ShutOff {
     well: usize,
+    /// `1` for a producer, which flows above its edges; `-1` for an injector, which flows below.
+    side: f64,
     edges: Vec<(usize, f64)>,
 }
 
-/// The shut-off of every producer whose BHP is fixed in `system`: one on BHP control, or a
+/// The shut-off of every well whose BHP is fixed in `system`: one on BHP control, or a
 /// rate-controlled one at its limit. A rate-controlled well off its limit moves its BHP to keep
-/// flowing ([`admissible_rate_bhp`]), and an injector has no shut-off.
-fn producer_shut_offs<'a>(
+/// flowing ([`admissible_rate_bhp`]).
+fn well_shut_offs<'a>(
     wells: &'a [CompositionalWell],
     system: &'a AssemblyResult,
 ) -> impl Iterator<Item = ShutOff> + 'a {
@@ -1641,8 +1868,7 @@ fn producer_shut_offs<'a>(
         .iter()
         .enumerate()
         .filter(|(index, well)| {
-            well.injection.is_none()
-                && !matches!(well.control, WellControl::ShutIn)
+            !matches!(well.control, WellControl::ShutIn)
                 && !system
                     .well_eliminations
                     .iter()
@@ -1650,6 +1876,7 @@ fn producer_shut_offs<'a>(
         })
         .map(|(index, well)| ShutOff {
             well: index,
+            side: if well.injects() { -1.0 } else { 1.0 },
             edges: well
                 .completions
                 .iter()
@@ -1658,24 +1885,28 @@ fn producer_shut_offs<'a>(
         })
 }
 
-/// Where a step stops short to land a producer on its shut-off.
+/// Where a step stops short to land a well on its shut-off.
 struct ShutOffStop {
     tau: f64,
+    side: f64,
     edges: Vec<(usize, f64)>,
 }
 
 /// Where to stop a step along `direction`, at most `tau` long, that would reopen a well in
-/// `reopened` again; `None` when it reopens none of them, or when there is nowhere to stop.
+/// `stop_reopening`; `None` when it reopens none of them, or when there is nowhere to stop.
 ///
 /// A well reopens when the step takes every cell it is shut off from up to that cell's edge, and it
-/// has reopened at the last of them. The step stops where the first such well has. Any stop leaves
-/// the other wells part way through the same step, though, and one that then flows from one
-/// completion while shut off from another is rejected as crossflow. So a stop that does that to
-/// any well is passed over for the next place at which a well has reopened.
+/// has reopened at the last of them. The step stops where the first such well has. Once a step of
+/// the solve has `stopped`, it stops where the last such **injector** has instead, so that many
+/// injectors opening at different points of a step cost one iteration and not one each. Any stop
+/// leaves the other wells part way through the same step, though, and one that then flows from one
+/// completion while shut off from another is rejected as crossflow. So a stop that does that to any
+/// well is passed over for the next place at which a well has reopened.
 fn shut_off_stop(
     layout: &CompositionalLayout,
     shut_offs: &[ShutOff],
-    reopened: &[bool],
+    stop_reopening: &[bool],
+    stopped: bool,
     state: &CompositionalState,
     direction: &[f64],
     tau: f64,
@@ -1686,19 +1917,31 @@ fn shut_off_stop(
         .iter()
         .filter_map(|shut_off| {
             let mut edges = shut_off.edges.clone();
-            edges.retain(|&(cell, edge)| start(cell) < edge);
+            let side = shut_off.side;
+            edges.retain(|&(cell, edge)| side * (start(cell) - edge) < 0.0);
             let last = edges.iter().try_fold(0.0_f64, |last, &(cell, edge)| {
-                (start(cell) + tau * step(cell) > edge)
+                (side * (start(cell) + tau * step(cell) - edge) > 0.0)
                     .then(|| last.max((edge - start(cell)) / step(cell)))
             })?;
-            (!edges.is_empty()).then_some((shut_off.well, ShutOffStop { tau: last, edges }))
+            (!edges.is_empty()).then_some((
+                shut_off.well,
+                ShutOffStop {
+                    tau: last,
+                    side,
+                    edges,
+                },
+            ))
         })
         .collect();
-    let first = stops
-        .iter()
-        .filter(|(well, _)| reopened[*well])
-        .map(|(_, stop)| stop.tau)
-        .reduce(f64::min)?;
+    let reopening = |side: f64| {
+        stops
+            .iter()
+            .filter(move |(well, stop)| stop_reopening[*well] && stop.side == side)
+            .map(|(_, stop)| stop.tau)
+    };
+    let producers = reopening(1.0).reduce(f64::min);
+    let injectors = reopening(-1.0).reduce(if stopped { f64::max } else { f64::min });
+    let first = producers.into_iter().chain(injectors).reduce(f64::min)?;
     stops.sort_by(|(_, a), (_, b)| a.tau.total_cmp(&b.tau));
     stops
         .into_iter()
@@ -1707,9 +1950,9 @@ fn shut_off_stop(
             !shut_offs.iter().any(|shut_off| {
                 let drawdowns = || {
                     shut_off.edges.iter().map(|&(cell, edge)| {
-                        let drawdown = start(cell) + stop.tau * step(cell) - edge;
-                        // The stop puts this well's own shut-off cells on their edges or above.
-                        if shut_off.well == *well && start(cell) < edge {
+                        let drawdown = shut_off.side * (start(cell) + stop.tau * step(cell) - edge);
+                        // The stop puts this well's own shut-off cells on their edges or past them.
+                        if shut_off.well == *well && shut_off.side * (start(cell) - edge) < 0.0 {
                             drawdown.max(0.0)
                         } else {
                             drawdown
@@ -1746,7 +1989,10 @@ fn wells_on_their_limit(
 
 /// `wells`, with each one marked in `held` put on BHP control at its rate control's limit, as the
 /// control evaluation holds a well whose limit binds.
-fn wells_held_at_limit(wells: &[CompositionalWell], held: &[bool]) -> Vec<CompositionalWell> {
+pub(super) fn wells_held_at_limit(
+    wells: &[CompositionalWell],
+    held: &[bool],
+) -> Vec<CompositionalWell> {
     wells
         .iter()
         .zip(held)
@@ -1757,6 +2003,10 @@ fn wells_held_at_limit(wells: &[CompositionalWell], held: &[bool]) -> Vec<Compos
                 well.control = WellControl::Bhp {
                     target_bar: if target > 0.0 { hi } else { lo },
                 };
+                // On BHP control the stream gives the direction, not the target's sign.
+                if target < 0.0 {
+                    well.injection = None;
+                }
             }
             well
         })
@@ -1769,7 +2019,7 @@ pub(crate) fn assemble_for_test(
     state: &CompositionalState,
     well_bhp: &[f64],
 ) -> Result<AssemblyResult, AssemblyError> {
-    assemble_at(problem, state, well_bhp, None)
+    assemble_at(problem, state, well_bhp, None, &[])
 }
 
 fn assemble_at(
@@ -1777,8 +2027,9 @@ fn assemble_at(
     state: &CompositionalState,
     well_bhp: &[f64],
     evaluations: Option<&[CellEvaluation]>,
+    keep_target: &[bool],
 ) -> Result<AssemblyResult, AssemblyError> {
-    assemble_with_well_bhp(
+    assemble_keeping_targets(
         problem.spec,
         problem.layout,
         &problem.rock,
@@ -1791,6 +2042,7 @@ fn assemble_at(
         problem.dt_days,
         well_bhp,
         evaluations,
+        keep_target,
     )
 }
 

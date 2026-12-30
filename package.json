@@ -36,31 +36,31 @@
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
-    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "26.6.12",
     "@types/three": "0.186.0",
-    "@typescript-eslint/eslint-plugin": "8.76.0",
-    "@typescript-eslint/parser": "8.76.0",
+    "@typescript-eslint/eslint-plugin": "8.77.0",
+    "@typescript-eslint/parser": "8.77.0",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.17.0",
     "eslint-plugin-svelte": "3.24.1",
-    "svelte": "5.62.0",
+    "svelte": "5.63.0",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
-    "vite": "8.4.4",
+    "vite": "8.4.6",
     "vitest": "5.1.2"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-mono": "5.3.2",
-    "@fontsource/ibm-plex-sans": "5.3.1",
+    "@fontsource/ibm-plex-mono": "6.0.1",
+    "@fontsource/ibm-plex-sans": "6.0.1",
     "@ressim/analytical": "workspace:*",
     "@ressim/charts": "workspace:*",
     "@ressim/presets": "workspace:*",
     "@ressim/primitives": "workspace:*",
     "@ressim/quantities": "workspace:*",
-    "chart.js": "4.6.3",
+    "chart.js": "4.6.4",
     "three": "0.186.1"
   },
-  "packageManager": "pnpm@12.30.1+sha512.d097715d3b7b03933428fe0674dbcebd8feba73d08a05d9e0280138846b4aefecf56d8bf809fca0cd7e7362f28e16cb5fdd5fcd9effd5b44269da9895d4ac7a9"
+  "packageManager": "pnpm@12.31.0+sha512.90cdfee8c65ef9820815252693b0ca14d16bb15283fb5729d82b37dc33c46f69a0dc2539c0cca8a7f737a5a1e20a351d630611ce0809504f824daa7e36f4b9d0"
 }

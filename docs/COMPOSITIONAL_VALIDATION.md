@@ -682,6 +682,200 @@ No existing black-oil benchmark tolerance is changed by any of this.
 
 ## 8. Completion records
 
+### C10 / #313 — a rate well keeps its target inside the switching margin (2026-12-29)
+
+**Defect.** Within 5% of what its BHP limit delivers, a rate well had two answers for a step: on its
+target, or on its limit delivering up to 5% more. Newton reported whichever it reached, so the start
+could decide.
+
+**Rule (owner's decision).** The target wins. A solve that converges with a well on its limit past its
+target continues from there with that well held to its target, and keeps the answer on the limit only
+if that does not converge. The switching margin itself is unchanged
+([the well design](COMPOSITIONAL_WELL_DESIGN.md#control-switching-and-hysteresis)).
+
+**Effect.** Before is `5d322bb`, after is `5d26f79`; release, Linux x86-64.
+
+| | Before | After |
+| --- | ---: | ---: |
+| One-cell producer grid from both starts (`comp_newton_rate_well_two_start_grid`): pairs that end on different controls, of 12,549 that converge from both | 16 | 0 |
+| The same grid: steps accepted on the limit past the target, from the old guess / the solved start | 67 / 73 | 0 / 0 |
+| The same grid: Newton iterations, both starts | 112,890 | 113,318 |
+| `comp_newton_rate_producer_sweep`: failures of 1,944 | 0 | 0 |
+| SPE5 Case 1 to its shut-in: Newton iterations (1,239 steps, no failed attempt) | 5,065 | 5,075 |
+| SPE3, 15 years: Newton iterations (180 steps, no failed attempt) | 702 | 702 |
+
+The grid's before row is the same code with the rule switched off.
+
+- **SPE3 is bit-identical.** No step of it lands in the margin.
+- **SPE5 moves where its producer leaves the plateau.** Two reports, at 471.8 and 476.9 d, had it on its
+  1000 psia limit, producing 2.64% and 0.26% more oil than its 12,000 STB/d target. Both are now on
+  target. The largest pressure difference is 0.25 bar, in the first 2,000 d, and 0.0034 bar after that.
+  It stops on the same day, with cumulatives within 2e-5.
+- **It agrees better with JutulDarcy there.** The worst producer-oil difference was the report at
+  471.8 d: 2.00% before, 1.21% now. The worst GOR difference goes from 0.86% to 0.93%.
+- **A target that cannot be reached** without crossflow leaves the well on its limit, as before
+  (`comp_newton_a_rate_producer_that_cannot_reach_its_target_stays_on_its_limit`). It does not keep
+  other wells off their targets
+  (`comp_newton_one_unreachable_target_does_not_keep_another_well_off_its_own`), and it is tried again
+  after another well moves the state
+  (`comp_newton_a_refused_target_is_tried_again_after_another_well_reaches_its_own`).
+- **Wells that compete for their targets** are ranked by ID, not by their position in the list
+  (`comp_newton_wells_competing_for_their_targets_are_ranked_by_id`). Two identical producers in two
+  separate cells at 100 bar can each meet a target of 256,348 mol/day only while the other stays on its
+  97.99 bar limit, 0.553% over. Whichever was listed first used to get its target; now A does.
+- **After the review of PR #317** (wells tried one by one by ID and again after a success, small targets, separate histories) and with
+  #295 merged, the grid, the sweep and both replays give the same numbers as `5d26f79`, and the three
+  shut-off surveys print the counts recorded for #291 and #295.
+
+```bash
+cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_newton_rate_ -- --ignored --nocapture
+```
+
+### C10 / #295 — a well past its shut-off closes instead of reversing (2026-12-29)
+
+**Defect.** The well model took a well's direction from the pressures. An injector below its cell
+pressure produced the cell's own fluid, on BHP control or held at a rate limit, with one completion or
+several. A rate producer that carried an injection stream injected it when its BHP limit was above the
+cell pressure. Ternary cell at 150 bar, `z = [0.2, 0.5, 0.3]`, stream of pure component 1, mol/day into
+the cell:
+
+| Well | Before | After |
+| --- | ---: | ---: |
+| Injector, BHP 160 bar | 16,184,008 / 0 / 0 | the same |
+| Injector, BHP 140 bar | −3,233,584 / −9,183,922 / −2,106,956 | 0 |
+| Rate injector held at a limit of 140 bar | −3,233,584 / −9,183,922 / −2,106,956 | 0 |
+| Rate producer carrying the stream, held at a limit of 160 bar | 16,184,008 / 0 / 0 | 0 |
+
+**Change.** The direction comes from the configuration, and a well past its shut-off has zero rate
+([the well design](COMPOSITIONAL_WELL_DESIGN.md#injector)). Newton's stop at a producer's shut-off
+(#291) covers injectors too, from their first crossing. After the first stop of a solve, a step stops
+at the last injector to open rather than the first. A rate injector without a stream was silently
+closed; the configuration check now refuses it, from the start or from a scheduled event on, and the
+well model returns `MissingInjectionComposition` whatever the pressures.
+
+**Effect on Newton.** `comp_newton_injector_shut_off_survey` mirrors the #291 survey: injectors fill
+cells while the cells' own fluid is withdrawn. The grid is columns of 1, 2 and 4 cells with one
+injector: five fluid compositions, 120 to 280 bar, BHP from 5 bar below to 80 bar above that, well
+indices 1 to 1e3, 0 to 0.2 cell volumes withdrawn per 30 days, and steps of 0.3, 3 and 30 days. The
+other rows are 400 seeded random cases each. Before is `164e54f`, after is `0907187`; each pair is
+before → after.
+
+| Injectors | Stream | First attempts that fail | Steps that exhaust the ladder | Newton iterations |
+| --- | --- | ---: | ---: | ---: |
+| One, one completion (grid of 4,860) | cells' own | 0 → 0 | 0 → 0 | 21,952 → 19,866 |
+| Two, one completion each | cells' own | 119 → 90 | 0 → 0 | 5,955 → 5,036 |
+| One, two completions | cells' own | 14 → 14 | 0 → 0 | 2,218 → 2,219 |
+| One, three completions | cells' own | 7 → 7 | 0 → 0 | 2,162 → 2,162 |
+| One, three completions 0.1 bar of head apart | cells' own | 183 → 183 | 0 → 0 | 3,412 → 3,412 |
+| Two, two completions each | cells' own | 239 → 219 | 43 → 41 | 7,750 → 7,135 |
+| One, one completion (grid of 4,860) | lighter | 18 → 0 | 0 → 0 | 24,795 → 21,037 |
+| Two, one completion each | lighter | 286 → 225 | 28 → 28 | 28,470 → 25,160 |
+| One, two completions | lighter | 70 → 66 | 0 → 0 | 2,827 → 2,809 |
+| One, three completions | lighter | 114 → 113 | 0 → 0 | 3,155 → 3,154 |
+| One, three completions 0.1 bar of head apart | lighter | 223 → 222 | 0 → 0 | 4,810 → 4,804 |
+| Two, two completions each | lighter | 361 → 345 | **69 → 75** | 33,269 → 32,032 |
+
+"Lighter" is an even mix of the cells' own fluid and the first component.
+
+- **One row exhausts the ladder more often.** Over both streams, ten steps with two injectors of two
+  completions now fail at every size and six no longer do. In all ten, the answer before had an
+  injector producing. Closed instead, it ends in the `Crossflow` that V1 rejects, because the other
+  injector raises one of its two cells past its BHP first
+  ([#302](https://github.com/sergeyfarin/ressim/issues/302) covers such rejections at an iterate). One
+  of the ten converged at half the step on `6e3a95c`, which always stopped at the first injector.
+- **First attempts lost.** None on either grid. With two injectors, 26 that converged now do not: 11
+  with one completion each, all of which converge at a shorter step, and 15 with two. In all 26 the
+  answer before had an injector producing. In the same rows 152 that failed now converge.
+- **The stop is needed.** With injectors closed but no stop, 48 and 153 first attempts fail on the two
+  grids. With the producers' rule, which stops from the second crossing on, 31 and 72 fail.
+- **Many injectors.** `comp_newton_staggered_injector_survey` puts 2 to 32 injectors in one column,
+  one per cell, with BHPs 0.01 to 1 bar apart, so that they open at different points of a step. All
+  1,728 first attempts converge, before and after. In the 1,292 where no injector produced before, the
+  answers agree within 5e-6 bar. The cost is higher: 6,844 → 9,759 iterations. Three simpler rules are
+  worse:
+
+  | Where a step stops | First attempts that fail here | In the two-injector rows above |
+  | --- | ---: | --- |
+  | Always at the first injector (`6e3a95c`) | 12 of 288 with 16 injectors, 0 with fewer; more not measured | as in the table |
+  | Once per solve, then the producers' rule | 131 of 1,728, from 2 injectors up | as in the table, measured in the review of #310 |
+  | Always at the last injector | 12 of 1,728, all with 24 or 32 | 194 more fail |
+- **Producers are unchanged.** The #291 survey prints the same counts, and the same pressures to the
+  last bit.
+- **Replays.** SPE3 to 15 years (8,761 values) and SPE5 Case 1 to its shut-in (562,540 values) are
+  identical to those before the change, wall time aside. In both, and in the `flowexp_comp` record
+  cases, no evaluation finds a well with a stream at or above its connection pressure.
+- **With #275.** On `5415582`, which merges it, both replays are identical to those of `5d322bb`, the
+  `master` it merges, and the three surveys print what they did on `0907187`.
+
+Reproduce, release build (about three minutes, and under one for the staggered survey):
+
+```bash
+cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_newton_injector_shut_off_survey -- --ignored --nocapture
+cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_newton_staggered_injector_survey -- --ignored --nocapture
+```
+
+For the *before* column, in a scratch worktree, first run
+`git checkout 164e54f -- src/lib/ressim/src/compositional/newton.rs src/lib/ressim/src/compositional/wells.rs`
+and delete the test `comp_newton_a_well_held_at_its_limit_keeps_its_direction`, which needs the new
+code. Machine: 4-core Intel Xeon at 2.30 GHz, rustc 1.97.0.
+
+### C10 / #275 — rate wells start at the BHP that meets their target (2026-12-29)
+
+**Change.** Newton starts a rate-controlled well at the BHP that meets its target at the starting
+cells, instead of half way between its limit and the cell pressure. A solve that fails from there is
+tried once more from the old guess at the same `dt`. The rule is in
+[the well design](COMPOSITIONAL_WELL_DESIGN.md#the-bhp-update-163-175). The converged equations,
+tolerance, iteration budget and `dt` cuts are unchanged.
+
+**Effect.** Before is `164e54f`, after is `47ca23b`; release, Linux x86-64.
+
+| | Before | After |
+| --- | ---: | ---: |
+| SPE5 Case 1 to its shut-in: Newton iterations (1,239 steps, no failed attempt) | 6,228 | 5,065 |
+| SPE3, 15 years: Newton iterations (180 steps, no failed attempt) | 1,054 | 702 |
+| SPE3, worst relative component balance | 9.7e-11 | 1.9e-10 |
+| `comp_newton_rate_producer_sweep`: failures of 1,944 | 4 | 0 |
+
+- **Both starts are needed.** In the sweep the solved start alone fails 10 solves and the old guess
+  alone fails 4; none fails from both.
+- **Same answers on the two replays.** SPE5 stops on the same day, 6285.34375 d. Over all its reports pressures differ by
+  at most 5.8e-6 bar, saturations by 1.6e-8 and cumulative volumes by 4.1e-8 relative. SPE3 pressures
+  differ by at most 2.5e-8 bar and surface rates by 3.1e-9 relative.
+- **Not the same answer near a BHP limit, until #313.** Inside the 5% switching margin two results satisfy the
+  equations: the well on its target, or on its limit delivering up to 5% more. Which one Newton
+  reaches depends on where it starts, before this change too. The review of PR #309 solved a one-cell
+  producer grid from both starts: of 11,470 cases that converge from both, 15 end on different
+  controls. In 13 of them the solved start puts the well on its limit, 0.15% to 4.4% above target; in
+  the other 2 it is the reverse. Two were repeated over 20 days of depletion (ternary, PI 1, half the
+  cell's moles per day, limit 10% of the initial pressure, 1 d steps; uncommitted probe on `d290c43`
+  plus the review fixes):
+
+  | Start | First step from the old guess | First step from the solved start | Cumulative at 20 d |
+  | --- | --- | --- | --- |
+  | 150 bar, `z = [0.2, 0.5]` | on target, 58.30 bar | on its limit, 54.60 bar, +4.4% | +0.10% |
+  | 200 bar, `z = [0.5, 0.2]` | on target, 75.74 bar | on its limit, 71.84 bar, +4.0% | −0.01% |
+
+  Only the first step chose a different control, and the pressures were never further apart than after
+  it. At 0.25 d steps no control differed. Since #313 (above) both starts end on the target.
+- **A step always moves the cells.** The solved start meets the rate row before the first update, so a
+  step that takes less than 1e-8 of each cell's inventory would pass the convergence test as it stands
+  while its production is booked. A solve with an active rate row therefore takes at least one update
+  (`comp_rollback_a_tiny_rate_controlled_step_leaves_the_cell_what_it_books`).
+- **The balance is looser by a factor of two on SPE3**, because fewer iterations run past the 1e-8
+  each row is asked for. It is five times inside the replay's 1e-9 bound.
+- **It does not get past the month-218 stall** (#116), which does not come from the wells: an
+  uncommitted probe on `2be2603` failed from `stall_218.json` at the same residual with either start.
+
+**Older tests.** The regressions for #163, #175 and #291 reproduce defects met on the way from the old
+guess, so they ask for it (`from_control_guess`). So do the #116 diagnostics
+(`from_control_guess_for_test`), whose recorded numbers are from that start.
+
+```bash
+cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_newton_rate_producer_sweep -- --ignored --nocapture
+SPE5_SHUT_IN_OUT=spe5.json cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe5_shut_in_replay_with_options -- --ignored --nocapture
+SPE3_REPLAY_OUT=spe3.json cargo test --release --manifest-path src/lib/ressim/Cargo.toml --lib comp_spe3_full_horizon_replay -- --ignored --nocapture
+```
+
 ### C10 / #291 — Newton stops cycling across a producer's shut-off (2026-12-27)
 
 **Defect.** A producer that drew its cell down to its BHP within one step made Newton alternate

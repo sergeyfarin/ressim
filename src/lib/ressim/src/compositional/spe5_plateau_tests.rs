@@ -52,7 +52,9 @@ fn seed(name: &str) -> CompositionalCase {
 fn restore(path: &std::path::Path) -> CompositionalCase {
     let text = std::fs::read_to_string(path).expect("read the checkpoint");
     let checkpoint: Checkpoint = serde_json::from_str(&text).expect("parse the checkpoint");
-    CompositionalCase::restore(&checkpoint).expect("restore the checkpoint")
+    CompositionalCase::restore(&checkpoint)
+        .expect("restore the checkpoint")
+        .from_control_guess_for_test()
 }
 
 fn phase_label(state: PhaseState) -> &'static str {
@@ -205,6 +207,7 @@ fn record_iterate(
     *previous_phase = Some(phases);
     json!({
         "iteration": it.iteration,
+        "continuation": it.continuation,
         "ressim_scaled_max": ressim_max,
         "well_rows": well_rows,
         "cells_above_1e-8": above,
@@ -327,7 +330,9 @@ fn comp_spe5_from_scratch_month218_failure_trace() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../opm/compositional/spe5/case.json");
     let text = std::fs::read_to_string(path).expect("read case.json");
     let config = serde_json::from_str(&text).expect("parse case.json");
-    let mut case = CompositionalCase::new(config).expect("admissible");
+    let mut case = CompositionalCase::new(config)
+        .expect("admissible")
+        .from_control_guess_for_test();
     let dt = 30.4375;
     for month in 0..218 {
         let mut remaining = dt;
@@ -347,7 +352,9 @@ fn comp_spe5_from_scratch_month218_failure_trace() {
                     )
                     .expect("write the checkpoint");
                 }
-                let start = CompositionalCase::restore(&before).expect("restore");
+                let start = CompositionalCase::restore(&before)
+                    .expect("restore")
+                    .from_control_guess_for_test();
                 // The call's attempts: the requested remainder, halved on each failure.
                 let traces: Vec<Value> = (0..outcome.attempts)
                     .map(|k| {
@@ -397,7 +404,9 @@ fn comp_spe5_from_scratch_218_seed_reproduces_signature_b() {
     assert!(!outcome.succeeded(), "the month-218 call no longer fails");
     assert_eq!(outcome.attempts, 10);
 
-    let start = CompositionalCase::restore(&start).expect("restore");
+    let start = CompositionalCase::restore(&start)
+        .expect("restore")
+        .from_control_guess_for_test();
     let last_dt = remaining * 0.5f64.powi(9);
     let trace = trace_attempt(&start, last_dt);
     summarize(&trace);

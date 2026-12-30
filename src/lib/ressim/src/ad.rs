@@ -59,6 +59,19 @@ impl<const N: usize> Ad<N> {
         &self.deriv
     }
 
+    /// The same number seen from `M` slots: its partials start at `offset`, the others are zero.
+    ///
+    /// A quantity that depends on one cell only is differentiated in that cell's own slots and
+    /// widened where two cells meet, instead of carrying the other cell's zeros from the start.
+    pub(crate) fn embed<const M: usize>(self, offset: usize) -> Ad<M> {
+        let mut deriv = [0.0; M];
+        deriv[offset..offset + N].copy_from_slice(&self.deriv);
+        Ad {
+            value: self.value,
+            deriv,
+        }
+    }
+
     /// Derivative with respect to slot `slot`.
     pub(crate) fn d(&self, slot: usize) -> f64 {
         self.deriv[slot]

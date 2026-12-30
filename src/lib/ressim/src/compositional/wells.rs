@@ -22,9 +22,9 @@
 //!
 //! **Crossflow is explicitly rejected, not clipped.** The plan permits either implementing it or
 //! rejecting it as outside V1, and forbids silently clipping it. Rejection is what is implemented:
-//! a producer whose connection would take fluid *from* the wellbore, or an injector whose
-//! connection would draw formation fluid *into* it, returns [`WellError::Crossflow`] naming the
-//! completion.
+//! a well that flows from one connection while another would flow against it, a producer's taking
+//! fluid *from* the wellbore or an injector's drawing formation fluid *into* it, returns
+//! [`WellError::Crossflow`] naming the completion.
 //!
 //! The reason it is rejected rather than implemented is that crossflow is the one thing in this
 //! model that genuinely requires a wellbore state. Without it, a producer's stream is just the sum
@@ -33,9 +33,10 @@
 //! depends on every other connection — a coupled wellbore equation that would have to be posed,
 //! solved and validated, and which nothing in V1's scope needs.
 //!
-//! A **single-completion** producer at or above its cell pressure is a different case and is shut
-//! in rather than rejected: there is no other connection for fluid to have come from, so there is
-//! no wellbore mixture being silently invented.
+//! A well **none** of whose completions flows the way it is meant to is a different case and is
+//! shut in rather than rejected: a producer at or above every cell pressure, or an injector at or
+//! below them (#295). There is no other connection for fluid to have come from, so there is no
+//! wellbore mixture being silently invented.
 //!
 //! # With water (V1b, #46)
 //!
@@ -239,7 +240,7 @@ pub struct CompositionalWell {
     /// Connections, in no particular order. At least one.
     pub completions: Vec<Completion>,
     pub control: WellControl,
-    /// What the well injects. Required for an injector.
+    /// What the well injects. Required for an injector; see [`Self::injects`].
     pub injection: Option<InjectedFluid>,
 }
 
@@ -285,6 +286,16 @@ impl CompositionalWell {
             }],
             control,
             injection: None,
+        }
+    }
+
+    /// Whether the well is an injector: a rate control's direction is the sign of its target, and
+    /// any other well injects when it prescribes a stream. The direction does not follow the
+    /// pressures, so a well past its shut-off closes instead of changing sides (#295).
+    pub fn injects(&self) -> bool {
+        match self.control.rate_target_and_limit() {
+            Some((target, _)) => target > 0.0,
+            None => self.injection.is_some(),
         }
     }
 
@@ -458,22 +469,26 @@ pub struct WellEvaluation {
     /// The active rate equation, or `None` when the well is on BHP control — either because that
     /// is its declared control or because its rate target binds its BHP limit.
     pub constraint: Option<RateConstraint>,
+    /// How far a rate-controlled well on its BHP limit delivers past its target, as a fraction of
+    /// the target. Zero for a well that is not on its limit, or that falls short of its target. It
+    /// decides a control, so it has no floor of one unit as [`RateConstraint::scale`] has.
+    pub limit_surplus: f64,
 }
 
-/// The first BHP a Newton solve tries for each well, in the caller's well order.
+/// Each well's plain BHP guess, in the caller's well order. A Newton solve improves on it first
+/// ([`solved_bhp_guesses`]) and falls back to it when the solve from there fails (#275).
 ///
 /// A BHP-controlled well starts at its target. A rate-controlled well starts halfway between its
 /// BHP limit and the mean connection pressure: those are the two pressures its answer lies
-/// between, so the midpoint is the least arbitrary guess that needs no history. A rejected
-/// timestep therefore starts from the same place as a fresh one, which is what keeps a retry
-/// reproducible.
+/// between, so the midpoint is the least arbitrary guess that needs no history. It depends on the
+/// wells and cells alone, which is what keeps a retry reproducible.
 ///
 /// The midpoint uses the *mean* connection pressure, so for a multi-completion well it can lie
 /// above a deeper completion's `p_cell - head`, where that completion cross-flows. Every guess is
 /// therefore put on the flowing side of every completion by the same bound a Newton step gets
 /// ([`super::newton::admissible_rate_bhp`]); one that already flows is unchanged. Without it a
-/// feasible target failed every retry, because a retry starts from the same guess (PR #214
-/// review).
+/// feasible target failed at every timestep size, because each one starts from the same guess
+/// (PR #214 review).
 pub fn initial_bhp_guesses(
     wells: &[CompositionalWell],
     cells: &[CompositionalCellState],
@@ -485,6 +500,82 @@ pub fn initial_bhp_guesses(
             super::newton::admissible_rate_bhp(well, cells, guess, guess)
         })
         .collect()
+}
+
+/// Most updates [`solved_bhp_guesses`] gives one well before it keeps the plain guess.
+const MAX_START_UPDATES: usize = 10;
+
+/// [`initial_bhp_guesses`], with each rate-controlled well's guess replaced by the BHP that meets
+/// its target at these cells (#275).
+///
+/// The rate equation of one well at frozen cells has one unknown, so a few Newton updates solve it
+/// at the cost of the well's own source terms. Each update is kept on the flowing side of every
+/// completion by [`super::newton::admissible_rate_bhp`]. A well on its BHP limit has no rate
+/// equation and keeps the plain guess, as does one whose equation cannot be evaluated or is not
+/// met to `tolerance` of its scale: this is a starting point, so nothing here is an error.
+///
+/// The result depends on the wells and cells alone, so a restarted run starts from the same BHPs
+/// as an uninterrupted one. `evaluations` must be of exactly `cells`.
+pub(super) fn solved_bhp_guesses(
+    spec: &FluidSpecification,
+    relperm: &RelativePermeabilityModel,
+    wells: &[CompositionalWell],
+    cells: &[CompositionalCellState],
+    evaluations: &[CellEvaluation],
+    tolerance: f64,
+) -> Vec<f64> {
+    let mut guesses = initial_bhp_guesses(wells, cells);
+    for (guess, well) in guesses.iter_mut().zip(wells) {
+        if well.control.is_rate()
+            && let Some(solved) =
+                solved_rate_bhp(spec, relperm, well, cells, evaluations, *guess, tolerance)
+        {
+            *guess = solved;
+        }
+    }
+    guesses
+}
+
+/// The BHP at which `well` meets its rate target at frozen cells, starting from `guess`, or `None`
+/// (see [`solved_bhp_guesses`]).
+fn solved_rate_bhp(
+    spec: &FluidSpecification,
+    relperm: &RelativePermeabilityModel,
+    well: &CompositionalWell,
+    cells: &[CompositionalCellState],
+    evaluations: &[CellEvaluation],
+    guess: f64,
+    tolerance: f64,
+) -> Option<f64> {
+    let (target, measure) = match &well.control {
+        WellControl::MolarRate {
+            target_mol_per_day, ..
+        } => (*target_mol_per_day, RateMeasure::Molar),
+        WellControl::SurfaceRate {
+            target_m3_per_day,
+            phase,
+            ..
+        } => (*target_m3_per_day, RateMeasure::Surface(*phase)),
+        WellControl::Bhp { .. } | WellControl::ShutIn => return None,
+    };
+    // The first evaluation also decides the control: at the limit there is no equation to solve.
+    let mut constraint = evaluate_well_control(spec, relperm, well, evaluations, guess)
+        .ok()?
+        .constraint?;
+    let mut bhp = guess;
+    for _ in 0..MAX_START_UPDATES {
+        if constraint.residual.abs() <= tolerance * constraint.scale {
+            return Some(bhp);
+        }
+        let stepped = bhp - constraint.residual / constraint.bhp_derivative;
+        if !stepped.is_finite() {
+            return None;
+        }
+        bhp = super::newton::admissible_rate_bhp(well, cells, bhp, stepped);
+        constraint =
+            rate_constraint_at_bhp(spec, relperm, well, evaluations, bhp, target, measure).ok()?;
+    }
+    (constraint.residual.abs() <= tolerance * constraint.scale).then_some(bhp)
 }
 
 fn control_bhp_guess(well: &CompositionalWell, cells: &[CompositionalCellState]) -> f64 {
@@ -563,7 +654,12 @@ fn check_rate_target(well: &CompositionalWell, target: f64) -> Result<(), WellEr
 /// delivered many times the target. The injector side is `target > 0`, the same test as
 /// [`rate_bhp_interval`]; a zero target is refused before it reaches either.
 pub(super) fn rate_limit_binds(achieved_at_limit: f64, target: f64) -> bool {
-    let margin = 0.05 * target.abs();
+    limit_binds_within(0.05, achieved_at_limit, target)
+}
+
+/// Whether the limit delivers less than the target and `margin` of it.
+fn limit_binds_within(margin: f64, achieved_at_limit: f64, target: f64) -> bool {
+    let margin = margin * target.abs();
     if target > 0.0 {
         achieved_at_limit < target + margin
     } else {
@@ -590,6 +686,12 @@ pub fn source_at_bhp(
     }
     if matches!(well.injection, Some(InjectedFluid::Water)) && relperm.water().is_none() {
         return Err(WellError::NoWaterPhase {
+            well: well.id.clone(),
+        });
+    }
+    // Before the pressures are looked at, so that it does not depend on whether the well flows now.
+    if well.injects() && well.injection.is_none() {
+        return Err(WellError::MissingInjectionComposition {
             well: well.id.clone(),
         });
     }
@@ -620,8 +722,8 @@ pub fn source_at_bhp(
 /// Seed a flash-derivative row into the well's slot layout.
 ///
 /// `N` is the component count and `M` the slot count (`N + 1`, or `N + 2` with water), so the row
-/// occupies slots `0..N` and the `Sw` and BHP slots stay zero. Writing this over `M` alone is an off-by-one that indexes
-/// a length-`N` row with `N + 1` and panics, which is how it was found.
+/// occupies slots `0..N` and the `Sw` and BHP slots stay zero. Writing this over `M` alone is an
+/// off-by-one that indexes a length-`N` row with `N + 1` and panics, which is how it was found.
 fn seed_cell<const N: usize, const M: usize>(row: &[f64]) -> [f64; M] {
     let mut out = [0.0; M];
     if !row.is_empty() {
@@ -674,12 +776,15 @@ fn source_ad<const N: usize, const M: usize>(
     let p_conn = bhp + completion.head_offset_bar;
     let dp = p_cell - p_conn;
 
-    let injecting = dp.value() < 0.0 && well.injection.is_some();
+    // The rate has a corner at zero drawdown, where it is zero from either side. Its derivatives
+    // there are the flowing side's, so a Newton step that stops on the corner sees the well (#291,
+    // #295, *A well's shut-off* in `newton`).
+    let injector = well.injects();
 
     let mut component_flux = vec![Ad::<M>::constant(0.0); b];
     let reservoir_rate;
 
-    if injecting {
+    if injector && dp.value() <= 0.0 {
         // --- Injector: the prescribed stream, moving at the **perforation cell's** total
         // mobility.
         //
@@ -720,7 +825,7 @@ fn source_ad<const N: usize, const M: usize>(
         // Positive into the cell. The composition carries a BHP derivative and no cell-primary
         // derivative; the mobility carries cell-primary derivatives and none in BHP. Both are
         // right, and keeping them separate is what makes an injector's Jacobian auditable.
-        let q = (-dp) * lambda * completion.well_index;
+        let q = (p_conn - p_cell) * lambda * completion.well_index;
         reservoir_rate = q.value();
         match injection {
             InjectedFluid::Hydrocarbon(z_inj) => {
@@ -742,10 +847,8 @@ fn source_ad<const N: usize, const M: usize>(
                 component_flux[N] = q * w.properties.molar_density(p_conn);
             }
         }
-    } else if dp.value() > 0.0 || (dp.value() == 0.0 && well.injection.is_none()) {
-        // --- Producer: the cell's own fluid. The rate has a corner at zero drawdown, where it is
-        // zero from either side; its derivatives there are the flowing side's, so a Newton step
-        // that stops on the corner sees the well (#291, *A producer's shut-off* in `newton`).
+    } else if !injector && dp.value() >= 0.0 {
+        // --- Producer: the cell's own fluid.
         let mut total_rate = Ad::<M>::constant(0.0);
         for liquid in [true, false] {
             let Some(phase) = cell_phase::<N, M>(spec, relperm, cell, liquid, sw)
@@ -769,9 +872,9 @@ fn source_ad<const N: usize, const M: usize>(
         }
         reservoir_rate = 0.0 - total_rate.value();
     } else {
-        // A producer with dp < 0 and no injection composition, or an injector at dp == 0. A
-        // single-completion producer flowing backwards is not production, and there is no specified
-        // wellbore composition to inject, so the rate is zero rather than something invented.
+        // Past its shut-off the well is closed: a producer whose cell is below the connection
+        // pressure, or an injector whose cell is above it (#295). Flowing the other way would
+        // invent a wellbore composition for the one and produce through the other.
         reservoir_rate = 0.0;
     }
 
@@ -984,10 +1087,24 @@ pub fn evaluate_well_control(
     cells: &[CellEvaluation],
     bhp_bar: f64,
 ) -> Result<WellEvaluation, WellError> {
+    evaluate_well_control_keeping(spec, relperm, well, cells, bhp_bar, false)
+}
+
+/// [`evaluate_well_control`], where a well with `keep_target` set goes to its BHP limit only when
+/// the limit falls short of the target, without the 5% switching margin (#313).
+pub(super) fn evaluate_well_control_keeping(
+    spec: &FluidSpecification,
+    relperm: &RelativePermeabilityModel,
+    well: &CompositionalWell,
+    cells: &[CellEvaluation],
+    bhp_bar: f64,
+    keep_target: bool,
+) -> Result<WellEvaluation, WellError> {
     match &well.control {
         WellControl::Bhp { target_bar } => Ok(WellEvaluation {
             result: well_source_at_bhp(spec, relperm, well, cells, *target_bar)?,
             constraint: None,
+            limit_surplus: 0.0,
         }),
         WellControl::MolarRate {
             target_mol_per_day,
@@ -1001,6 +1118,7 @@ pub fn evaluate_well_control(
             *bhp_limit_bar,
             RateMeasure::Molar,
             bhp_bar,
+            keep_target,
         ),
         WellControl::SurfaceRate {
             target_m3_per_day,
@@ -1015,6 +1133,7 @@ pub fn evaluate_well_control(
             *bhp_limit_bar,
             RateMeasure::Surface(*phase),
             bhp_bar,
+            keep_target,
         ),
         WellControl::ShutIn => Ok(WellEvaluation {
             result: WellResult {
@@ -1023,6 +1142,7 @@ pub fn evaluate_well_control(
                 on_bhp_limit: false,
             },
             constraint: None,
+            limit_surplus: 0.0,
         }),
     }
 }
@@ -1133,6 +1253,7 @@ fn evaluate_rate_control(
     bhp_limit_bar: f64,
     measure: RateMeasure,
     bhp_bar: f64,
+    keep_target: bool,
 ) -> Result<WellEvaluation, WellError> {
     check_rate_target(well, target)?;
     let (lo, hi) = rate_bhp_interval(target, bhp_limit_bar);
@@ -1140,7 +1261,19 @@ fn evaluate_rate_control(
 
     let mut at_limit = well_source_at_bhp(spec, relperm, well, cells, limit_bhp)?;
     let (achieved_at_limit, _) = measure.value_and_gradient(spec, relperm, &well.id, &at_limit)?;
-    if lo >= hi || rate_limit_binds(achieved_at_limit, target) {
+    let binds = if keep_target {
+        limit_binds_within(0.0, achieved_at_limit, target)
+    } else {
+        rate_limit_binds(achieved_at_limit, target)
+    };
+    if lo >= hi || binds {
+        // With no room between the limit and the search interval there is no rate to go back to.
+        let past = (achieved_at_limit - target) * target.signum();
+        let limit_surplus = if lo < hi {
+            past.max(0.0) / target.abs()
+        } else {
+            0.0
+        };
         at_limit.on_bhp_limit = true;
         for source in &mut at_limit.completions {
             source.on_bhp_limit = true;
@@ -1148,6 +1281,7 @@ fn evaluate_rate_control(
         return Ok(WellEvaluation {
             result: at_limit,
             constraint: None,
+            limit_surplus,
         });
     }
 
@@ -1158,6 +1292,7 @@ fn evaluate_rate_control(
     Ok(WellEvaluation {
         result,
         constraint: Some(constraint),
+        limit_surplus: 0.0,
     })
 }
 
@@ -1372,8 +1507,8 @@ fn surface_volume_gradient_single_stage(
 ///
 /// The well's overall direction is decided by the sum of the completions' potentials weighted by
 /// their well indices — a well whose connections mostly draw is a producer — and any completion
-/// flowing against that direction is [`WellError::Crossflow`]. A single-completion well cannot
-/// cross-flow against itself, so its at-or-above-cell-pressure case stays the shut-in it was.
+/// flowing against that direction is [`WellError::Crossflow`]. A well none of whose completions
+/// flows the way it is meant to ([`CompositionalWell::injects`]) is shut in instead.
 pub fn well_source_at_bhp(
     spec: &FluidSpecification,
     relperm: &RelativePermeabilityModel,

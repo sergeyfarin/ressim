@@ -942,6 +942,7 @@ impl CaseConfig {
                 reason,
             }
         })?;
+        self.validate_rate_injector_streams()?;
         if let Some(switch) = &self.separator_switch {
             self.validate_separator_switch(switch)?;
         }
@@ -950,6 +951,48 @@ impl CaseConfig {
         Ok(CaseAdvisories {
             relperm_is_verification_only: matches!(self.relperm, RelPermConfig::Linear),
         })
+    }
+
+    /// Refuse a well that is told to inject at a rate while it has no stream, from the start or
+    /// from an event on. The control and the stream can change in different events, so what is
+    /// checked is the state in force over each interval. Events at the start of the run apply
+    /// before it, so the state they replace is never in force.
+    fn validate_rate_injector_streams(&self) -> Result<(), ConfigError> {
+        let check = |field: &str, control: &WellControlConfig, has_stream: bool| {
+            let injects_at_a_rate = control_from_config(control)
+                .rate_target_and_limit()
+                .is_some_and(|(target, _)| target > 0.0);
+            if injects_at_a_rate && !has_stream {
+                return Err(ConfigError::Rejected {
+                    field: field.to_string(),
+                    reason: "a positive rate target injects, and the well has no stream to inject"
+                        .to_string(),
+                });
+            }
+            Ok(())
+        };
+        for well in &self.wells {
+            let mut field = format!("wells[{}].control", well.id);
+            let mut control = &well.control;
+            let mut has_stream = well.inject_water || well.injection_composition.is_some();
+            for (index, event) in self.schedule.iter().enumerate() {
+                if event.well != well.id {
+                    continue;
+                }
+                if !crate::schedule::event_reached(0.0, event.time_days) {
+                    check(&field, control, has_stream)?;
+                }
+                field = format!("schedule[{index}]");
+                if let Some(changed) = &event.change.control {
+                    control = changed;
+                }
+                if let Some(changed) = &event.change.injection {
+                    has_stream = changed.to_injected().is_some();
+                }
+            }
+            check(&field, control, has_stream)?;
+        }
+        Ok(())
     }
 
     fn validate_gas_recycle(&self) -> Result<(), ConfigError> {
@@ -1766,9 +1809,10 @@ impl CompositionalCase {
     /// timestep.
     ///
     /// The accepted-state value uses the checkpointed flowing BHPs, so a tiny `dt` isolates the
-    /// accumulation term. Newton does **not** start there: it replaces those BHPs with
-    /// [`super::wells::initial_bhp_guesses`], moved onto every completion's flowing side, which
-    /// changes the well rates and constraint rows.
+    /// accumulation term. Newton does **not** start there, and the second value is its first
+    /// residual from the control's plain guess ([`super::wells::initial_bhp_guesses`]), where the
+    /// #116 records started. That is the timestep loop's second start since #275, not its first.
+    ///
     /// Both numbers are returned separately; do not use the accepted-state value as Newton's
     /// starting residual.
     ///
@@ -1886,6 +1930,15 @@ impl CompositionalCase {
     #[cfg(test)]
     pub(crate) fn timestep_options_mut_for_test(&mut self) -> &mut TimestepOptions {
         &mut self.options
+    }
+
+    /// Test-only: this case with every solve started at the control's plain guess, as before #275.
+    /// The #116 diagnostics take it: their recorded numbers, and the one attempt per timestep size
+    /// that some of them count on, are from that start.
+    #[cfg(test)]
+    pub(crate) fn from_control_guess_for_test(mut self) -> Self {
+        self.options.newton.well_bhp_start = super::newton::WellBhpStart::ControlGuess;
+        self
     }
 
     /// The fluid specification, for diagnostics that need to re-flash a cell.

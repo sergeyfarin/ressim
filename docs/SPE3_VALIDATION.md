@@ -880,6 +880,11 @@ The bands elsewhere on this page (the recycle lag, the depletion comparisons) we
 earlier step sequence and are not re-measured here; the movement above is inside them (1 psi on the datum and 0.5 % on
 the condensate rate for the lag).
 
+**Since #275** the rate wells start at the BHP that meets their target. On `47ca23b` the replay takes
+the same 180 steps, with 702 Newton iterations instead of 1,054 and still no failed attempt. Pressures
+move by at most 2.5e-8 bar, and the worst component balance is 1.9e-10
+([C10 / #275](COMPOSITIONAL_VALIDATION.md#c10--275--rate-wells-start-at-the-bhp-that-meets-their-target-2026-12-29)).
+
 ### Reproducers
 
 ```bash

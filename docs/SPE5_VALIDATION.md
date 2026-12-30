@@ -367,17 +367,22 @@ the entry but does not require it. The nightly run checks it on `master`. Run `s
 change that can move a compositional answer, and re-baseline with `update-scorecard-spe5` on a
 committed tree.
 
-| Quantity, worst through the earlier stop | Band | Measured, `5be5522e` |
-|---|---|---|
-| Producer oil rate, relative to the larger of the two | ≤ 3% | 2.00% |
-| Producer GOR, same rule (unbounded GOR scored as in #154) | ≤ 1.5% | 0.86% |
-| Pore-volume-weighted average pressure | ≤ 0.3 bar | 0.1726 bar |
-| Producer water cut, absolute | ≤ 0.005 | 0.00218 |
-| Stops, reports apart | ≤ 1 | 0 |
-| Stop condition | same | same (water cut) |
+| Quantity, worst through the earlier stop | Band | Measured, `5be5522e` | Measured, `5d26f79` |
+|---|---|---|---|
+| Producer oil rate, relative to the larger of the two | ≤ 3% | 2.00% | 1.21% |
+| Producer GOR, same rule (unbounded GOR scored as in #154) | ≤ 1.5% | 0.86% | 0.93% |
+| Pore-volume-weighted average pressure | ≤ 0.3 bar | 0.1726 bar | 0.1726 bar |
+| Producer water cut, absolute | ≤ 0.005 | 0.00218 | 0.0022 |
+| Stops, reports apart | ≤ 1 | 0 | 0 |
+| Stop condition | same | same (water cut) | same (water cut) |
+
+The later column follows #313, which keeps the producer on its target at 471.8 d, where the oil
+difference was worst
+([C10 / #313](COMPOSITIONAL_VALIDATION.md#c10--313--a-rate-well-keeps-its-target-inside-the-switching-margin-2026-12-29)).
+The bands are unchanged. Older tables on this page predate it.
 
 **Why these values.** Each of the four trajectory bands is 1.5–2.3× its matched-interval
-difference: 3% / 2.00% oil, 1.5% / 0.86% GOR, 0.3 / 0.173 bar and 0.005 / 0.0022 water cut. The
+difference when they were set: 3% / 2.00% oil, 1.5% / 0.86% GOR, 0.3 / 0.173 bar and 0.005 / 0.0022 water cut. The
 stops agree to the report. Each trajectory band is also well below either simulator's own time-step error
 between the interval and 0.5 d:
 
@@ -926,7 +931,8 @@ the flash tolerance, the linear-solve accuracy, or the Jacobian's consistency ne
 state before the failing call is committed as `opm/compositional/spe5/stall_218_from_scratch.json`.
 `comp_spe5_from_scratch_218_seed_reproduces_signature_b` replays the call from it in about a
 minute: it asserts the ten failed halvings and, for the last attempt, no flips, a best iterate
-between `1e-8` and `1e-6`, and signed imbalance below `1e-12` from iteration 4 on. It reproduces
+between `1e-8` and `1e-6`, and signed imbalance below `1e-12` from iteration 4 on. It starts the wells
+from the control's guess, as the recorded run did (#275 changed the default). It reproduces
 the from-scratch numbers above bit for bit.
 
 At 0.0886 d the 20th iterate meets **both** of Jutul's reservoir tolerances (CNV 9.1e-4 < 1e-3, MB 4.9e-8 <
@@ -1285,11 +1291,14 @@ What it shows:
 #### BHP warm start (separate experiment, `1e-8` unchanged)
 
 `NewtonOptions::well_bhp_start = WellBhpStart::LastAccepted`, **off by default**, starts each
-rate-controlled well's BHP at its last accepted value instead of the control's guess. The default
-path is unchanged. Run with `cargo test --release --lib comp_spe5_bhp_warm_start_experiment --
+rate-controlled well's BHP at its last accepted value instead of the control's guess, which was the
+default until #275
+([C10 / #275](COMPOSITIONAL_VALIDATION.md#c10--275--rate-wells-start-at-the-bhp-that-meets-their-target-2026-12-29)).
+The experiment changed no default. The #116 diagnostics on this page still start from the control's
+guess, so they reproduce their records. Run with `cargo test --release --lib comp_spe5_bhp_warm_start_experiment --
 --ignored --nocapture` (~3 min).
 
-| | Control guess (default) | Last accepted BHP |
+| | Control guess (default then) | Last accepted BHP |
 |---|---|---|
 | A, dt 0.02 d | no (best 1.35e-3) | no (9.8e-4) |
 | A, dt 1.95e-5 / 9.77e-6 / 4.88e-6 d | no (best 1.8e-6 / 1.2e-6 / 8.9e-7) | no (best 9.6e-7 / 4.8e-7 / 2.4e-7) |

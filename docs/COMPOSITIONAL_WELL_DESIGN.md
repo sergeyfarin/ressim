@@ -63,10 +63,17 @@ re-entering the formation is the wellbore mixture, which depends on every other 
 coupled wellbore equation that would have to be posed, solved and validated, and which nothing in
 V1's scope needs.
 
-A **single-completion** producer at or above its cell pressure is a different case and is shut in
-rather than rejected: there is no other connection for wellbore fluid to have come from, so
-nothing is being silently invented. The distinction between those two cases is the whole content
-of the policy.
+A well **none** of whose completions flows the way it is meant to is a different case and is shut in
+rather than rejected: a producer whose BHP is at or above every cell it is connected to, or an
+injector whose BHP is at or below them (#295). There is no other connection for wellbore fluid to
+have come from, so nothing is being silently invented. The distinction between those two cases is
+the whole content of the policy.
+
+**The pressures never choose a well's direction.** A rate control's direction is the sign of its
+target. Any other well injects when it prescribes a stream and produces when it does not
+(`CompositionalWell::injects`), so turning an injector into a producer on BHP control means clearing
+its stream. Until #295 an injector below its cell pressure produced the cell's fluid, and a rate
+producer that carried a stream injected it when its BHP limit was above the cell pressure.
 
 | Control | Unknowns | Equations |
 | --- | --- | --- |
@@ -134,6 +141,25 @@ at capacity flips mode on every Newton iterate. This is stateless, so a retry an
 the same decision from the same state. The switch is per assembly, and `WellResult.on_bhp_limit`
 reports the active mode; a BHP-limited well contributes no rate row and no BHP unknown.
 
+**The target wins inside the margin (#313, owner's decision 2026-12-29).** The margin keeps Newton from
+flipping, but it also accepted a well on its limit delivering up to 5% more than was asked. So when a
+solve converges with a well on its limit past its target, it continues from that state with the well
+held to its target: the limit then binds only if it falls short, with no margin. If that converges, it
+is the step's answer. If not, for instance because the target needs crossflow, the well stays on its
+limit. Several such wells are held to their targets together first, and one by one if that fails, so a
+well that cannot reach its target does not keep another off its own. Whenever one succeeds, the wells
+still past their targets are tried again from the new state, because a neighbour coming off its limit
+can bring a target within reach. Each success holds at least one more well, so there are at most as many
+rounds as such wells, plus one. Wells can also compete: with one on its target, another may have no
+solution on its own. They are tried in the order of their IDs (plain string order, so `P10` comes before
+`P2`), so the ID decides which of them gets its target and the order they are listed in does not. That
+priority is arbitrary but fixed, and renaming a well can change it. "Past its target" is judged
+against the target, however small, and a continuation always takes at least one update, because a tiny
+target is within the rate row's absolute tolerance of the limit. The extra iterations count in the
+attempt's report, and each continuation keeps its own histories there (`NewtonReport::continuations`).
+Black-oil has the same margin and no such rule
+([#316](https://github.com/sergeyfarin/ressim/issues/316)).
+
 The margin is 5% of the target with no floor, as in black-oil. Until #208 it was 5% of
 `max(|target|, 1)`, so a target smaller than one m³/day or mol/day stayed on its limit while the
 limit delivered many times the target: a −0.001 m³/day SPE5 liquid target produced −0.034
@@ -166,7 +192,7 @@ used a zero target.
 **The active control is reported.** Each accepted step's `StepOutcome.well_controls` gives, per
 well in configuration order, the control the solve ran under (`bhp`, `rate`, `bhp-limit` or
 `shut-in`) and its BHP. `bhp-limit` means the solve selected the limit under the 5% switching
-rule, so it includes a limit that delivers up to 5% more than the target; the snapshot's surface
+rule, so it includes a limit that delivers up to 5% more than a target the well could not be held to; the snapshot's surface
 rates and cumulative volumes are then what the limit achieved. An event at the end of the
 step does not rewrite the report, so a step that ends on a shut-in still says what it ran.
 
@@ -194,7 +220,7 @@ different things.
   The cells' direction is not wrong in this case, only the nonlinear BHP update overshot, so the
   cells keep their step and the stepped BHP alone is put 99% of the way from where it was to the
   edge. If it started past the edge too, it is put 99% of the way from the limit.
-- **The first guess is bounded the same way.** A rate control's guess is halfway between its
+- **The first guess is bounded the same way.** A rate control's plain guess is halfway between its
   limit and the *mean* connection pressure, so for a multi-completion well it can lie past a
   deeper completion's edge. Started there, that completion cross-flows on the first assembly, and
   every retry fails the same way because a retry starts from the same guess. The guess is now put
@@ -208,12 +234,31 @@ different things.
   0 and 5 bar, limit 269 bar) guessed 270.52 bar against a 269.54 bar edge and failed all ten
   attempts (`comp_well_a_two_completion_small_target_starts_on_the_flowing_side`).
 
+**Where a solve starts (#275).** The plain guess usually misses the target by far, and the first
+Newton iterations then only correct the well. So before the first assembly each rate well's own
+equation is solved at the starting cells: one unknown, a few Newton updates from the plain guess,
+each clipped as above (`solved_bhp_guesses`). It reads the cell evaluations the first assembly uses,
+so no cell is flashed again. A well on its limit has no equation to solve and keeps the plain guess,
+as does one whose equation cannot be evaluated or met. The start depends on the wells and the cells
+alone, so a restarted run starts from the same BHPs. Because it meets the rate row before the cells
+have moved, a solve with an active rate row always takes at least one update; otherwise a step below
+the tolerance would be booked but not taken.
+
+Neither start converges everywhere, and they fail on different steps. When a solve fails from the
+solved start, the timestep loop tries the same `dt` once more from the plain guess before cutting it,
+if that is a different start. Each solve is its own attempt in `StepReport`, and `max_attempts` bounds
+the timestep sizes, not the solves.
+
+The start does not change the equations. Inside the 5% switching margin it used to decide between two
+answers; since #313 the target wins there. Measurements:
+[C10 / #275](COMPOSITIONAL_VALIDATION.md#c10--275--rate-wells-start-at-the-bhp-that-meets-their-target-2026-12-29).
+
 The clip judges "flowing" by the potential the source term evaluates, `p_cell − (bhp + head)`, not
 by `p_cell − head`: one ulp short of the edge the two can round differently, and a clipped BHP that
-the source sees past the edge has a zero `d(rate)/d(bhp)` again. At exactly zero potential that is
-still so for an injector; a producer has the flowing derivative there since #291. The clip requires
-a strictly positive drawdown from both, because a producer started on the edge has no margin against
-its cells' next step. The potential decides on its own: a BHP that flows at the source is kept even
+the source sees past the edge has a zero `d(rate)/d(bhp)` again. At exactly zero potential a well has
+the flowing derivative (producers since #291, injectors since #295). The clip still requires a
+strictly positive drawdown, because a well started on the edge has no margin against its cells' next
+step. The potential decides on its own: a BHP that flows at the source is kept even
 when it is not below the rounded `p_cell − head`. When the 99% point rounds onto the edge, the clip
 bisects between the anchor and that point for the flowing BHP nearest it; the potential never
 increases with the BHP, so the flowing BHPs form one interval and the bisection ends within a few
@@ -242,7 +287,8 @@ A one-cell rate-producer sweep (`comp_newton_rate_producer_sweep`; 3 pressures �
 converged solves of 1,944. The 163 singular rate rows and 122 collapsed step bounds are gone, and
 the 17 solves that still fail all failed before. They cycle between rate and BHP control on
 targets of up to half the cell's inventory per day, which only a shorter timestep resolves.
-Stopping at a producer's shut-off (#291, under *Producer* below) leaves 4 of the 17.
+Stopping at a producer's shut-off (#291, under *Producer* below) leaves 4 of the 17. Those counts are
+from the plain guess. With the solved start and the second start (#275) all 1,944 converge.
 
 A two-completion producer that cannot meet a small target without crossflow now fails by
 exhausting its Newton iterations instead of failing at the second assembly. With completions
@@ -322,6 +368,16 @@ The plan's failure mode is avoided because the mobility is a **sum over the phas
 actually holds**, not the injected phase's relative permeability evaluated at the cell's
 saturation. A vapour injector into a single-phase liquid cell still injects, at the liquid's
 mobility, which is the physically right answer rather than a special case.
+
+**At or below its cell pressure an injector is shut in (#295)**, as the black-oil engine's is. That
+gives it the producer's corner, mirrored: filling a cell up to the BHP can overshoot it, and the next
+linearization sees no well. The source at `dp = 0` has the flowing side's derivatives, and a step that
+would take the cell back below its connection pressure lands on it instead. Unlike a producer's, an
+injector's **first** such crossing is stopped too: in the survey that converges solves that otherwise
+fail, and no solve of a single-completion injector was found that needs the jump. Only the first stop
+of a solve is at the first injector to open. A later one is at the last, so that many injectors
+opening at different points of a step do not use up the iteration budget. The rules for several
+completions are the producer's. Evidence: `docs/COMPOSITIONAL_VALIDATION.md`, *C10 / #295*.
 
 The injected **composition** is prescribed and is what enters the cell exactly — `sum_i source_i`
 distributed in the proportions `z_inj`. No flash of the cell's fluid enters the injected stream's
