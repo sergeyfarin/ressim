@@ -77,6 +77,19 @@ function normalizeCompletionLayers(values: unknown, nz: number): number[] {
   return normalized
 }
 
+/**
+ * BHP limit of the producer described by the top-level fields: an explicit `bhpMin`, otherwise the
+ * configured `producerBhp` as the floor a rate-controlled producer stops at. It belongs on that
+ * well's schedule, not in the engine-wide limits, which wells with their own schedule inherit.
+ */
+export function legacyProducerBhpLimit(input: {
+  bhpMin?: number;
+  producerBhp: number;
+  producerControlMode?: string;
+}): number | undefined {
+  return input.bhpMin ?? (input.producerControlMode === 'rate' ? input.producerBhp : undefined)
+}
+
 function buildLegacyWellDefinitions(input: {
   nx: number;
   ny: number;
@@ -124,7 +137,7 @@ function buildLegacyWellDefinitions(input: {
         targetSurfaceRate: input.targetProducerSurfaceRate > 0
           ? input.targetProducerSurfaceRate
           : undefined,
-        bhpLimit: input.bhpMin,
+        bhpLimit: legacyProducerBhpLimit(input),
         enabled: true,
       } satisfies SimulatorWellSchedule,
     },

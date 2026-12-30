@@ -7,7 +7,9 @@ import {
     dietzProductivityIndex,
     dietzShapeFactorFromProductivityIndex,
 } from '@ressim/analytical/depletionAnalytical';
-import { getScenarioWithVariantParams } from '../scenarios';
+import { buildCreatePayloadForRun, buildScenarioRunSpecs } from '../../scenario/runModel';
+import { configureReservoirSimulator } from '../../workers/configureSimulator';
+import { getScenario, getScenarioWithVariantParams } from '../scenarios';
 
 let ready: Promise<unknown> | null = null;
 async function ensureReady() {
@@ -25,33 +27,43 @@ type Sample = {
     reservoirRate: number;
 };
 
-function run(params: Record<string, any>): Sample[] {
-    const sim = new ReservoirSimulator(params.nx, params.ny, params.nz, params.reservoirPorosity);
-    sim.setCellDimensions(params.cellDx, params.cellDy, params.cellDz);
-    sim.setFluidProperties(params.mu_o, params.mu_w);
-    sim.setFluidCompressibilities(params.c_o, params.c_w);
-    sim.setRockProperties(params.rock_compressibility, 0, 1, 1);
-    sim.setFluidDensities(params.rho_o, params.rho_w);
-    sim.setInitialPressure(params.initialPressure);
-    sim.setInitialSaturation(params.initialSaturation);
-    sim.setRelPermProps(params.s_wc, params.s_or, params.n_w, params.n_o, params.k_rw_max, params.k_ro_max);
-    sim.setPermeabilityPerLayer(new Float64Array([params.uniformPermX]), new Float64Array([params.uniformPermY]), new Float64Array([params.uniformPermZ]));
-    sim.setWellControlModes('pressure', 'rate');
-    sim.setTargetWellRates(0, params.targetProducerRate);
-    // bhp_min is the producer floor, matching how buildCreatePayload maps
-    // producerBhp in the app. Passing 0 here would let the well produce past
-    // the end of its constant-rate period and hide the very transition the
-    // scenario is built to show.
-    sim.setWellBhpLimits(params.producerBhp, params.injectorBhp);
-    sim.add_well(params.producerI, params.producerJ, 0, params.producerBhp, params.well_radius, params.well_skin, false);
+/** Every distinct run the scenario ships, as [dimension, variant]; the base is `geom_square`. */
+const SHIPPED_RUNS: Array<[string, string]> = [
+    ['drainage_shape', 'geom_square'],
+    ['drainage_shape', 'geom_2to1'],
+    ['drainage_shape', 'geom_4to1'],
+    ['drainage_shape', 'geom_5to1'],
+    ['drainage_shape', 'geom_4to1_offset'],
+    ['well_position', 'pos_quarter'],
+    ['well_position', 'pos_quadrant'],
+    ['skin', 'skin_stimulated'],
+    ['skin', 'skin_damaged'],
+];
+
+const samplesByRun = new Map<string, Sample[]>();
+
+/**
+ * Run a shipped variant exactly as the app does: payload from the run spec, engine set up by the
+ * worker's own function. A hand-written setup here once gave the well a BHP floor the app did not
+ * (#250). Each variant is simulated once and shared between tests.
+ */
+function run(dimensionKey: string, variantKey: string): Sample[] {
+    const cached = samplesByRun.get(variantKey);
+    if (cached) return cached;
+    const [spec] = buildScenarioRunSpecs({ scenarioKey: 'dep_pss', dimensionKey, variantKeys: [variantKey] });
+    expect(spec?.variantKey).toBe(variantKey);
+    const payload = buildCreatePayloadForRun(spec);
+    const sim = new ReservoirSimulator(payload.nx, payload.ny, payload.nz, Number(payload.porosity));
+    configureReservoirSimulator(sim, payload);
     const values: Sample[] = [];
-    for (let i = 0; i < params.steps; i++) {
-        sim.step(params.delta_t_days);
+    for (let i = 0; i < spec.steps; i++) {
+        sim.step(spec.deltaTDays);
         const producer = (sim.getWellState() as Array<Record<string, any>>).find((well) => !well.injector);
         const pressures = sim.getPressures();
         const latest = sim.getLatestRatePoint() as Record<string, number> | null;
         values.push({
-            time: (i + 1) * params.delta_t_days,
+            // The engine's clock, not the requested time: a stalled run stops advancing.
+            time: sim.get_time(),
             bhp: Number(producer?.flowing_bhp),
             avgPressure: pressures.reduce((sum: number, pressure: number) => sum + pressure, 0) / pressures.length,
             oilRate: Math.abs(Number(latest?.total_production_oil ?? 0)),
@@ -59,6 +71,7 @@ function run(params: Record<string, any>): Sample[] {
         });
     }
     sim.free();
+    samplesByRun.set(variantKey, values);
     return values;
 }
 
@@ -123,23 +136,45 @@ function expectFlowingBhpMatchesReference(params: Record<string, any>, samples: 
 }
 
 describe('Dietz PSS productivity scenario', () => {
+    it('lists every shipped run', () => {
+        const distinct = new Set<string>();
+        for (const dimension of getScenario('dep_pss')!.sensitivities) {
+            for (const variant of dimension.variants) {
+                distinct.add(JSON.stringify(variant.paramPatch));
+            }
+        }
+        const listed = SHIPPED_RUNS.map(([dimensionKey, variantKey]) => JSON.stringify(
+            getScenario('dep_pss')!.sensitivities
+                .find((dimension) => dimension.key === dimensionKey)!.variants
+                .find((variant) => variant.key === variantKey)!.paramPatch,
+        ));
+        expect(new Set(listed)).toEqual(distinct);
+    });
+
+    it.each(SHIPPED_RUNS)('%s/%s completes on BHP control at the configured floor', async (dimension, key) => {
+        await ensureReady();
+        const params = getScenarioWithVariantParams('dep_pss', dimension, key);
+        const samples = run(dimension, key);
+        const final = samples.at(-1)!;
+        const floor = Number(params.producerBhp);
+        // FIM accepts a well equation at a residual of 1e-5, scaled by the BHP limit: 5e-4 bar here.
+        const solverBand = 1e-5 * floor;
+
+        expect(final.time).toBeCloseTo(Number(params.steps) * Number(params.delta_t_days), 6);
+        expect(Math.min(...samples.map((sample) => sample.bhp))).toBeGreaterThan(floor - solverBand);
+        expect(Math.abs(final.bhp - floor)).toBeLessThan(solverBand);
+        expect(final.reservoirRate).toBeLessThan(0.95 * Number(params.targetProducerRate));
+    }, 120_000);
+
     it('recovers the tabulated shape factor of every geometry and well position', async () => {
         await ensureReady();
-        const cases: Array<[string, string]> = [
-            ['drainage_shape', 'geom_square'],
-            ['drainage_shape', 'geom_2to1'],
-            ['drainage_shape', 'geom_4to1'],
-            ['drainage_shape', 'geom_5to1'],
-            ['drainage_shape', 'geom_4to1_offset'],
-            ['well_position', 'pos_quarter'],
-            ['well_position', 'pos_quadrant'],
-        ];
+        const cases = SHIPPED_RUNS.filter(([dimension]) => dimension !== 'skin');
         for (const [dimension, key] of cases) {
             const params = getScenarioWithVariantParams('dep_pss', dimension, key);
             const expected = tabulatedShapeFactor(params);
             expect(expected, key).not.toBeNull();
 
-            const samples = run(params);
+            const samples = run(dimension, key);
             expectFlowingBhpMatchesReference(params, samples, key);
 
             const window = pssWindow(params, samples);
@@ -174,9 +209,14 @@ describe('Dietz PSS productivity scenario', () => {
         await ensureReady();
         const productivity: number[] = [];
         const shapeFactors: number[] = [];
-        for (const key of ['skin_stimulated', 'skin_clean', 'skin_damaged']) {
-            const params = getScenarioWithVariantParams('dep_pss', 'skin', key);
-            const samples = run(params);
+        const cases: Array<[string, string]> = [
+            ['skin', 'skin_stimulated'],
+            ['drainage_shape', 'geom_square'], // the clean completion, s = 0
+            ['skin', 'skin_damaged'],
+        ];
+        for (const [dimension, key] of cases) {
+            const params = getScenarioWithVariantParams('dep_pss', dimension, key);
+            const samples = run(dimension, key);
             expectFlowingBhpMatchesReference(params, samples, key);
             const final = pssWindow(params, samples).at(-1)!;
             productivity.push(final.reservoirRate / (final.avgPressure - final.bhp));
@@ -194,7 +234,7 @@ describe('Dietz PSS productivity scenario', () => {
     it('stops the analytical reference at the end of the constant-rate period', async () => {
         await ensureReady();
         const params = getScenarioWithVariantParams('dep_pss', 'drainage_shape', 'geom_square');
-        const numerical = run(params);
+        const numerical = run('drainage_shape', 'geom_square');
         const reference = computeWellTestOnTimeAxis(params, numerical.map((point) => point.time))!;
 
         const lastReferenced = reference.flowingBhp.reduce(

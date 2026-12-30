@@ -39,9 +39,9 @@ Re-measured 2026-09-15 on `6be6d08`. The scenario tier is **~116 s**, not the ~4
 through 2026-08 — the FIM convergence work of 2026-07 (`efde1f4`, Bundle X, the WATER series)
 removed the substep fragmentation that dominated it. The full vitest suite is **~115 s**.
 
-Worth knowing before optimizing: the slowest single test is `dep_pss` at ~72 s CPU, and that
-scenario is `fimEnabled: false`. It runs 7 variants x 400 report steps at ~25 ms/step — that is
-volume, not solver convergence. Of the eight slowest scenario tests only `wf_capillary` and
+Worth knowing before optimizing: the slowest single test then was `dep_pss` at ~72 s CPU, while
+that scenario still ran on IMPES (FIM since #250). It was 7 variants x 400 report steps at
+~25 ms/step — volume, not solver convergence. Of the eight slowest scenario tests only `wf_capillary` and
 `dep_gas_pz` are FIM at all.
 
 `pnpm test` remains the **full** suite. The fast subset is always spelled explicitly

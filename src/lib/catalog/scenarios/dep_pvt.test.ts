@@ -77,16 +77,14 @@ function buildAndRun(params: Params, steps: number): { points: RunPoint[]; histo
     );
 
     // The producer is rate-controlled here, so it is the rate targets that
-    // matter and the BHP is only a floor. `sim.worker.ts` opens the BHP window
-    // to zero for a rate-controlled producer; mirror that, or the well is
-    // silently BHP-limited and the constant-withdrawal exhibit disappears.
+    // matter and the BHP is only a floor: the configured `producerBhp`, as in the
+    // app (#250). The scenario sets it below any pressure its runs reach.
     sim.setWellControlModes(String(params.injectorControlMode), String(params.producerControlMode));
-    const rateControlled = String(params.producerControlMode) === 'rate';
     sim.setTargetWellRates(0, Number(params.targetProducerRate ?? 0));
     (sim as unknown as { setTargetWellSurfaceRates: (i: number, p: number) => void })
         .setTargetWellSurfaceRates(0, Number(params.targetProducerSurfaceRate ?? 0));
     const producerBhp = Number(params.producerBhp);
-    sim.setWellBhpLimits(rateControlled ? 0 : producerBhp, Number(params.initialPressure));
+    sim.setWellBhpLimits(producerBhp, Number(params.initialPressure));
     sim.add_well(
         Number(params.producerI), Number(params.producerJ), 0,
         producerBhp, Number(params.well_radius), Number(params.well_skin), false,

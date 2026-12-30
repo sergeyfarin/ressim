@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import initWasm, { ReservoirSimulator } from '../ressim/pkg/simulator.js';
 import { buildCreatePayloadForRun, buildScenarioRunSpecs } from '../scenario/runModel';
+import { buildCreatePayloadFromState } from '../buildCreatePayload';
 import type { SimulatorCreatePayload } from '../simulator-types';
 import { configureReservoirSimulator } from './configureSimulator';
 
@@ -118,4 +119,69 @@ describe('SPE1 worker wiring', () => {
         expect(middle).toBeGreaterThan(top);
         expect(middle).toBeLessThan(bottom);
     });
+});
+
+/** #250: the BHP floor each producer ends up with, read back from the configured engine. */
+describe('producer BHP floors', () => {
+    function shippedPayload(): SimulatorCreatePayload {
+        const [spec] = buildScenarioRunSpecs({
+            scenarioKey: 'dep_pss', dimensionKey: 'drainage_shape', variantKeys: ['geom_square'],
+        });
+        return buildCreatePayloadForRun(spec);
+    }
+
+    function producerFloor(payload: SimulatorCreatePayload): number | undefined {
+        const simulator = configure(payload);
+        const wells = simulator.getWellState() as WellEntry[];
+        simulator.free();
+        return wells.find((well) => !well.injector)!.schedule.bhp_limit;
+    }
+
+    it.each([
+        ['is the configured BHP under rate control', { producerControlMode: 'rate' }, 60],
+        ['is an explicit bhpMin when one is set', { producerControlMode: 'rate', bhpMin: 20 }, 20],
+        ['is not set by default under pressure control', { producerControlMode: 'pressure' }, undefined],
+    ] as Array<[string, Partial<SimulatorCreatePayload>, number | undefined]>)('%s', async (_name, patch, expected) => {
+        await ensureWasmReady();
+        const state = { ...shippedPayload(), wells: undefined, producerBhp: 60, ...patch };
+
+        expect(producerFloor(buildCreatePayloadFromState(state))).toBe(expected);
+        // A payload that reaches the worker without `wells` gets the same floor.
+        expect(producerFloor(state)).toBe(expected);
+    });
+
+    /** One cell at 80 bar whose explicit well knows nothing of the top-level `producerBhp` of 100. */
+    function explicitWellPayload(fimEnabled: boolean, bhpLimit?: number): SimulatorCreatePayload {
+        return buildCreatePayloadFromState({
+            nx: 1, ny: 1, nz: 1, cellDx: 100, cellDy: 100, cellDz: 10,
+            initialPressure: 80, initialSaturation: 0.2, c_o: 1e-4, permMode: 'uniform',
+            injectorEnabled: false, producerControlMode: 'rate', producerBhp: 100, fimEnabled,
+            wells: [{
+                id: 'explicit', injector: false, bhp: 30, wellRadius: 0.1, skin: 0,
+                completions: [{ i: 0, j: 0, k: 0 }],
+                schedule: { controlMode: 'rate', targetRate: 1, bhpLimit, enabled: true },
+            }],
+        });
+    }
+
+    it.each([
+        ['IMPES', false, undefined, undefined],
+        ['FIM', true, undefined, undefined],
+        ['IMPES', false, 30, 80],
+        ['FIM', true, 30, 80],
+    ] as Array<[string, boolean, number | undefined, number | undefined]>)(
+        'leaves an explicit well to its own schedule (%s, fim %s, limit %s, bhpMax %s)',
+        async (_solver, fimEnabled, bhpLimit, bhpMax) => {
+            await ensureWasmReady();
+            const simulator = configure({ ...explicitWellPayload(fimEnabled, bhpLimit), bhpMax });
+            simulator.step(0.1);
+            const [well] = simulator.getWellState() as Array<WellEntry & { flowing_bhp: number }>;
+            const rate = simulator.getLatestRatePoint() as { total_production_liquid_reservoir: number };
+            simulator.free();
+
+            expect(Math.abs(rate.total_production_liquid_reservoir)).toBeCloseTo(1, 6);
+            expect(well.flowing_bhp).toBeLessThan(80);
+            expect(well.flowing_bhp).toBeGreaterThan(30);
+        },
+    );
 });

@@ -36,25 +36,24 @@ import type { Scenario } from '../scenarios';
  * while the drawdown panel is the *physical* one.
  *
  * Geometries (all 176,400 m2, all single-layer, all 40 m3/day). Measured
- * values are constant-rate runs on this scenario's own parameters:
+ * values are this scenario's own runs (FIM), inferred at day 15 from the
+ * reservoir-volume rate:
  *
  *   grid      cell           well           A-ratio   C_A tab.   C_A meas.
- *   21 x 21   20    sq.      centred         1:1      30.8828      31.7
- *   22 x 11   27    sq.      centred         2:1      21.8369      22.1
- *   22 x 21   19.09 x 20     quarter length  1:1      12.9851      13.3
- *   28 x  7   30    sq.      centred         4:1       5.379        5.41
- *   22 x 22   19.09 sq.      quadrant        1:1       4.5132       4.65
- *   35 x  7   26.83 sq.      centred         5:1       2.36         2.41
- *   22 x 11   38.18 x 19.09  quarter length  4:1       0.2318       0.236
+ *   21 x 21   20    sq.      centred         1:1      30.8828      30.90
+ *   22 x 11   27    sq.      centred         2:1      21.8369      21.54
+ *   22 x 21   19.09 x 20     quarter length  1:1      12.9851      12.97
+ *   28 x  7   30    sq.      centred         4:1       5.379        5.26
+ *   22 x 22   19.09 sq.      quadrant        1:1       4.5132       4.51
+ *   35 x  7   26.83 sq.      centred         5:1       2.36         2.34
+ *   22 x 11   38.18 x 19.09  quarter length  4:1       0.2318       0.228
  *
  * Every entry lands within 3% of its tabulated value, against neighbouring
- * table entries 1.4x to 23x away, so the match is unambiguous. The bias is
- * positive in every case and does not shrink with refinement (7x7 to 35x35 on
- * the square moves it only from +3.3% to +2.6%): it is not grid error but the
- * pressure dependence of the fluid properties over a depleting run, which is
- * why this case ships no grid-refinement dimension. A candidate 4:1 geometry
- * with the well at 1/8 of the length was measured at C_A = 0.0047, matched no
- * tabulated entry, and was dropped rather than assigned to the nearest one.
+ * table entries 1.4x to 23x away, so the match is unambiguous. The case ships
+ * no grid-refinement dimension: going from 7x7 to 35x35 on the square moved
+ * C_A by under 1%. A candidate 4:1 geometry with the well at 1/8 of the length
+ * was measured at C_A = 0.0047, matched no tabulated entry, and was dropped
+ * rather than assigned to the nearest one.
  *
  * Off-centre wells sit on grids sized so that a cell centre falls exactly on
  * the quarter point (5.5/22 = 0.25). Position accuracy matters more than it
@@ -193,8 +192,9 @@ export const dep_pss: Scenario = {
         requiresThreePhaseMode: false,
     },
     solverPolicy: {
-        defaultSolver: 'impes',
-        rationale: 'IMPES is the interactive default for this single-phase, constant-rate PSS experiment.',
+        // IMPES stops advancing at the rate-to-BHP switch this run is built to show (#209).
+        defaultSolver: 'fim',
+        rationale: 'FIM carries the producer through its switch from the target rate to the BHP floor, where IMPES currently stops advancing.',
     },
     params: {
         mu_w: 0.5, mu_o: 1,
@@ -227,7 +227,7 @@ export const dep_pss: Scenario = {
         // Later than the slowest geometry's measured 0.80-day onset, so the
         // productivity and C_A panels never report a transient value.
         analyticalPssStartDays: 1,
-        fimEnabled: false,
+        fimEnabled: true,
         delta_t_days: 0.05, steps: 400,
         max_sat_change_per_step: 0.05,
         max_pressure_change_per_step: 25,
