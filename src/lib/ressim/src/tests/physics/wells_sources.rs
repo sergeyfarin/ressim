@@ -242,6 +242,65 @@ fn physics_wells_sources_impes_rate_drop_can_retry_long_reports() {
 }
 
 #[test]
+fn physics_wells_sources_impes_saturated_retry_when_producer_returns_to_rate() {
+    let mut sim = producer_switch_grid(5, false);
+    sim.set_initial_pressure(280.0);
+    sim.add_well_with_id(0, 0, 0, 290.0, 0.1, 0.0, false, "producer".to_string())
+        .unwrap();
+    sim.set_well_schedule(
+        "producer".to_string(),
+        "rate".to_string(),
+        0.96,
+        f64::NAN,
+        290.0,
+        true,
+    )
+    .unwrap();
+    sim.add_well(4, 0, 0, 400.0, 0.1, 0.0, true).unwrap();
+
+    for report in 1..=5 {
+        sim.step(30.0);
+        assert!(
+            (sim.get_time() - 30.0 * f64::from(report)).abs() < 1e-9
+                && sim.last_solver_warning.is_empty(),
+            "reached {} d: {}",
+            sim.get_time(),
+            sim.last_solver_warning
+        );
+    }
+
+    let history = sim.rate_history();
+    assert_eq!(history.first().unwrap().producer_bhp_limited_fraction, 1.0);
+    let final_point = history.last().unwrap();
+    assert_eq!(final_point.producer_bhp_limited_fraction, 0.0);
+    assert!((final_point.total_production_liquid_reservoir - 0.96).abs() < 1e-8);
+}
+
+#[test]
+fn physics_wells_sources_impes_saturated_retry_during_bhp_depletion() {
+    let mut sim = one_cell_rate_producer(false, 20.0);
+    for report in 1..=2 {
+        sim.step(100.0);
+        assert!(
+            (sim.get_time() - 100.0 * f64::from(report)).abs() < 1e-9
+                && sim.last_solver_warning.is_empty(),
+            "reached {} d: {}",
+            sim.get_time(),
+            sim.last_solver_warning
+        );
+    }
+
+    let history = sim.rate_history();
+    assert!(
+        history
+            .iter()
+            .all(|point| point.producer_bhp_limited_fraction == 1.0)
+    );
+    assert_eq!(sim.wells[0].flowing_bhp, Some(290.0));
+    assert!((sim.pressure[0] - 290.0).abs() < 1e-3);
+}
+
+#[test]
 fn physics_wells_sources_impes_three_phase_surface_oil_target_crosses_minimum_bhp() {
     const TARGET: f64 = 0.5;
     const FLOOR: f64 = 290.0;

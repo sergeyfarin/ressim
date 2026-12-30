@@ -80,8 +80,6 @@ pub(crate) struct PressureStep {
     /// The part of `stable_dt_factor` that scales with dt: the saturation, well-throughput,
     /// dissolved-gas, pressure and rate limits, without the fixed halving on a control-mode switch.
     pub(crate) change_factor: f64,
-    /// The step-change limit is set by a rate drop on a bounded producer switching to BHP.
-    pub(crate) bounded_producer_rate_limited: bool,
     /// Every linear solve and the component volume balance converged.
     pub(crate) converged: bool,
     pub(crate) linear_iterations: usize,
@@ -107,7 +105,6 @@ impl ReservoirSimulator {
                 well_controls: vec![],
                 stable_dt_factor: 1.0,
                 change_factor: 1.0,
-                bounded_producer_rate_limited: false,
                 converged: true,
                 linear_iterations: 0,
             };
@@ -465,8 +462,6 @@ impl ReservoirSimulator {
         // well the per-well sum is the completion's own rate, so nothing else changes.
         let mut well_rate_totals: Vec<(WellControlGroupKey, f64, f64)> = Vec::new();
         let mut crossed_control_mode = false;
-        let relative_rate_change = |old: f64, new: f64| (new - old).abs() / (old.abs() + 1.0);
-        let mut max_bounded_switch_rate_change = 0.0_f64;
         for (entry, w) in self.wells.iter().enumerate() {
             let old_control = self.resolve_well_control_for_pressures(w, &self.pressure);
             let new_control = self.resolve_well_control_for_pressures(w, p_new.as_slice());
@@ -499,21 +494,15 @@ impl ReservoirSimulator {
             }
             // The bounded connection law has already applied the switch to the
             // pressure and transport solve. The usual rate limit still applies.
-            if well_system.solves_producer_constraint(entry) {
-                if old_control.is_some_and(|control| !control.bhp_limited)
-                    && well_controls[entry].is_some_and(|control| control.bhp_limited)
-                    && q_new < q_old
-                {
-                    max_bounded_switch_rate_change =
-                        max_bounded_switch_rate_change.max(relative_rate_change(q_old, q_new));
-                }
-            } else if !Self::well_control_mode_matches(old_control, new_control) {
+            if !well_system.solves_producer_constraint(entry)
+                && !Self::well_control_mode_matches(old_control, new_control)
+            {
                 crossed_control_mode = true;
             }
         }
         let max_well_rate_rel_change = well_rate_totals
             .iter()
-            .map(|(_, q_old, q_new)| relative_rate_change(*q_old, *q_new))
+            .map(|(_, q_old, q_new)| (q_new - q_old).abs() / (q_old.abs() + 1.0))
             .fold(0.0_f64, f64::max);
         let rate_factor = if max_well_rate_rel_change > self.max_well_rate_change_fraction {
             self.max_well_rate_change_fraction / max_well_rate_rel_change
@@ -536,9 +525,6 @@ impl ReservoirSimulator {
             well_controls,
             stable_dt_factor,
             change_factor,
-            bounded_producer_rate_limited: rate_factor < 1.0
-                && rate_factor == change_factor
-                && max_bounded_switch_rate_change == max_well_rate_rel_change,
             converged: linear_converged && volume_balance_converged,
             linear_iterations,
         }

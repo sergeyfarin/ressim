@@ -1,13 +1,6 @@
 use crate::ReservoirSimulator;
 use crate::math;
 
-#[derive(Clone, Copy)]
-struct LimitedTrial {
-    dt: f64,
-    factor: f64,
-    bounded_producer_rate_limited: bool,
-}
-
 pub(crate) fn step_internal(sim: &mut ReservoirSimulator, target_dt_days: f64) {
     let mut time_stepped = 0.0;
     const MAX_SUBSTEPS: u32 = 100_000;
@@ -29,8 +22,8 @@ pub(crate) fn step_internal(sim: &mut ReservoirSimulator, target_dt_days: f64) {
             remaining_dt
         };
         let mut retry_count = 0;
-        // The last rejected trial whose cut came from the step-change limits.
-        let mut previous_limited_trial = None;
+        // The last rejected trial whose cut came from the step-change limits: (dt, factor).
+        let mut previous_limited_trial: Option<(f64, f64)> = None;
         let actual_dt;
         let accepted;
 
@@ -61,17 +54,19 @@ pub(crate) fn step_internal(sim: &mut ReservoirSimulator, target_dt_days: f64) {
             // physicality failure is not a change measurement at all.
             let limited_by_step_change =
                 solver_converged && pressure_physical && change_factor <= retry_factor;
-            let trial = LimitedTrial {
-                dt: trial_dt,
-                factor: change_factor,
-                bounded_producer_rate_limited: step.bounded_producer_rate_limited,
-            };
             let next_dt = if limited_by_step_change {
-                trial_dt * sublinear_retry_factor(previous_limited_trial, trial) * 0.9
+                trial_dt
+                    * sublinear_retry_factor(
+                        previous_limited_trial,
+                        trial_dt,
+                        change_factor,
+                        retry_count >= MAX_PRESSURE_RETRIES_PER_SUBSTEP / 2,
+                    )
+                    * 0.9
             } else {
                 trial_dt * retry_factor * 0.9
             };
-            previous_limited_trial = limited_by_step_change.then_some(trial);
+            previous_limited_trial = limited_by_step_change.then_some((trial_dt, change_factor));
             retry_count += 1;
 
             if !next_dt.is_finite() || next_dt <= 1e-12 {
@@ -130,10 +125,9 @@ pub(crate) fn step_internal(sim: &mut ReservoirSimulator, target_dt_days: f64) {
     }
 }
 
-/// Below this measured exponent the step-change response is treated as saturated.
-const SATURATED_RESPONSE_EXPONENT: f64 = 0.5;
-/// Floor on the exponent used to extrapolate a saturated response, so one retry never jumps by
-/// more than `factor^10`.
+/// Below this measured exponent the step-change response is treated as sublinear.
+const SUBLINEAR_RESPONSE_EXPONENT: f64 = 0.5;
+/// Floor on the exponent used for extrapolation, which keeps the power at or below 10.
 const MIN_RESPONSE_EXPONENT: f64 = 0.1;
 /// The same floor `calculate_fluxes` puts on its own dt factor.
 const MIN_RETRY_FACTOR: f64 = 0.01;
@@ -149,36 +143,35 @@ const MIN_RETRY_FACTOR: f64 = 0.01;
 /// `a = ln(c₂/c₁) / ln(dt₂/dt₁)`, `c = 1/change_factor`. The control-switch halving is excluded:
 /// it is 0.5 whatever dt is, so it reads as a zero exponent, and taking it for one shrank dt by
 /// 0.5¹⁰ per retry until a limiter-off waterflood crawled for hours.
-/// A clearly sublinear one (`a < 0.5`) is extrapolated with that exponent. Anything closer to
-/// linear keeps the linear rule, so a step that was accepted within two trials, or whose
-/// response scales normally, takes exactly the dt it did before.
+/// A clearly sublinear response (`a < 0.5`) uses that exponent for extrapolation. At the
+/// exponent floor, a change just above the limit can still leave `factor^10` close to one.
+/// Once half the retry budget has been used, cap the factor at 0.5 for a response at that
+/// floor. This gives extrapolation time to clear a short-lived plateau and reserves the
+/// second half of the budget for larger cuts through a persistent one. A response close
+/// to linear keeps the linear rule.
 fn sublinear_retry_factor(
-    previous_limited_trial: Option<LimitedTrial>,
-    trial: LimitedTrial,
+    previous_limited_trial: Option<(f64, f64)>,
+    trial_dt: f64,
+    retry_factor: f64,
+    use_plateau_cutback: bool,
 ) -> f64 {
-    let Some(previous) = previous_limited_trial else {
-        return trial.factor;
+    let Some((previous_dt, previous_factor)) = previous_limited_trial else {
+        return retry_factor;
     };
-    if !(trial.factor > 0.0
-        && trial.factor < 1.0
-        && previous.factor > 0.0
-        && trial.dt < previous.dt)
+    if !(retry_factor > 0.0
+        && retry_factor < 1.0
+        && previous_factor > 0.0
+        && trial_dt < previous_dt)
     {
-        return trial.factor;
+        return retry_factor;
     }
-    let exponent = math::ln(previous.factor / trial.factor) / math::ln(trial.dt / previous.dt);
-    if !exponent.is_finite() || exponent >= SATURATED_RESPONSE_EXPONENT {
-        return trial.factor;
+    let exponent = math::ln(previous_factor / retry_factor) / math::ln(trial_dt / previous_dt);
+    if !exponent.is_finite() || exponent >= SUBLINEAR_RESPONSE_EXPONENT {
+        return retry_factor;
     }
     let factor =
-        math::powf(trial.factor, 1.0 / exponent.max(MIN_RESPONSE_EXPONENT)).max(MIN_RETRY_FACTOR);
-    if exponent <= MIN_RESPONSE_EXPONENT
-        && previous.bounded_producer_rate_limited
-        && trial.bounded_producer_rate_limited
-    {
-        // At long dt the BHP-limited rate is close to zero. A drop just above
-        // the limit can then leave even factor^10 close to one. Cut through the
-        // plateau while retaining the same acceptance tests and retry budget.
+        math::powf(retry_factor, 1.0 / exponent.max(MIN_RESPONSE_EXPONENT)).max(MIN_RETRY_FACTOR);
+    if use_plateau_cutback && exponent <= MIN_RESPONSE_EXPONENT {
         factor.min(0.5)
     } else {
         factor
