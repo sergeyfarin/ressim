@@ -1435,10 +1435,83 @@ therefore say nothing about this code. The native/WASM check of it is the
 `multi-completion-switch` case in `crates/ressim-py/parity/cases.json`. Coarse report steps still
 carry IMPES's explicit-transport error. Crossflow between completions stays shut, as before.
 
-IMPES can still create oil when a face flow reverses within a substep. A producer that alternates
-between a surface-oil target and its floor can cause this, and so can an alternating rate schedule
-with no limit switch.
-[#321](https://github.com/sergeyfarin/ressim/issues/321)
+This work also showed IMPES creating oil when a face flow reverses within a substep. That was a
+transport defect, fixed in #321 below.
+
+### #321 — IMPES face flows that reverse within a substep
+
+Transport chose the upwind cell of each face from the potential at the start of the substep, then
+multiplied that cell's mobility by the potential difference at the solved pressure. When the face
+reversed in between, a phase left one cell with the other cell's mobility. A cell at residual oil
+lost oil it could not move, and once its oil mass went negative the flash clamped it to zero,
+which created oil. Water and free gas had the same defect.
+
+Each phase now takes its mobility and FVF from the cell it leaves at the solved pressure. The flux
+is then continuous through a reversal. The volume-balance correction gives a reversed face the
+coupling transport used, so the pressure solve, the correction and transport keep the same fluxes
+and the #63 inventory closure holds. The limits, tolerances and retry budget are unchanged.
+
+The replay in [#321](https://github.com/sergeyfarin/ressim/issues/321) is a 3 × 3 × 2 model with
+residual oil 0.1 and 229.09 Sm³ of oil in place. The oil error is the engine's own balance:
+
+| Producer schedule | Lowest So, `982d62f7` | Oil error (Sm³) | Lowest So, `43768f8e` | Oil error (Sm³) |
+|---|---:|---:|---:|---:|
+| 500 m³/day steady, 10 days | 0.10477 | 0.0000 | 0.10477 | 0.0000 |
+| 10 and 600 m³/day alternating every 0.02 d, 10 days | 0.00000 | 2.6705 | 0.10651 | 0.0000 |
+| same, 50 days | 0.00000 | 89.5395 | 0.10137 | 0.0000 |
+
+The gated regressions check:
+
+- `physics_flow_reversal_impes_two_phase_*` and `physics_flow_reversal_impes_three_phase_*`: the
+  alternating schedule, without and with 10 % free gas. `So` stays at or above 0.1 − 1e-6 after
+  every report, and independent water, oil and gas inventories close to 1e-6 of the initial
+  inventory. The old engine drains a cell below residual at day 2.68 and day 10.42.
+- `a_reversed_face_takes_nothing_from_a_cell_where_the_phase_is_immobile`: water, oil and gas in
+  both phase modes, with the face reversing in either direction.
+- `volume_balance_converges_when_a_face_reverses_to_a_much_larger_mobility`: fails when the
+  correction keeps the couplings of the first direction.
+
+Runs without a reversal are unchanged: steady line drives with and without gas or capillary
+pressure and a five-spot give identical pressures, saturations and rates. A three-layer gravity
+case that starts out of hydrostatic equilibrium has reversals, and moves by up to 3.3e-7 in
+saturation and 1.2e-5 bar.
+
+#### Scorecard changes
+
+IMPES on the 27 cross-solver decks, `43768f8e` against `d2122337`:
+
+- Eight decks are identical in every report: the three `bo-1d` and four `dep-pvt` columns and
+  `go-1d-50`. Seven more move by less than 1e-6 bar.
+- `spe1-10x10x3` moves out of its band: the final pressure error against Flow goes from 1.124 to
+  3.386 bar. `spe1-case2-10x10x3` improves from 0.662 to 0.398 bar, and its final gas saturation
+  error from 0.0188 to 0.0096.
+- On the other ten the final pressure moves by at most 0.007 bar and the final water
+  saturation by at most 4.1e-4. The largest transient is in `wf-capillary`: 0.24 bar and 0.039 in
+  one cell, with 764 substeps instead of 785.
+
+The SPE1 change is a time-step oscillation that lands on another phase, not a different answer.
+At 30-day reports IMPES swings from report to report near the end of the run: over the last ten
+reports the maximum cell error against FIM is 1.1 to 3.5 bar before the fix and 2.5 to 4.0 after
+it. The oscillation disappears with shorter reports, and both engines reach the same result. The
+reference is IMPES at 2.5 days, where the two differ by at most 0.006 bar. The mean averages each
+30-day checkpoint's maximum absolute cell pressure error.
+
+| IMPES report spacing (days) | `d2122337` mean / final (bar) | `43768f8e` mean / final (bar) |
+|---:|---:|---:|
+| 30 | 2.152 / 1.222 | 2.535 / 3.288 |
+| 10 | 0.549 / 0.128 | 0.551 / 0.128 |
+| 5 | 0.215 / 0.040 | 0.215 / 0.040 |
+
+Over nine spacings from 20 to 45 days the final error averages 0.83 bar before the fix and 0.86
+after it, so the fix does not make the oscillation larger. The scorecard records the 30-day value
+with the existing bands. Repeat with
+`OPM_SMALL_CASE=spe1-10x10x3 OPM_SMALL_SOLVER=impes OPM_SMALL_REPORT_DT=<spacing>` and
+`tests::opm_small_direct::opm_small_direct_run_ressim` in release.
+
+**What this does not establish.** The cases are small, and there is no Flow comparison of an
+alternating schedule. A substep can still take more *mobile* gas than a cell holds, with no
+reversal, because the saturation-change limit can exceed the gas present.
+[#324](https://github.com/sergeyfarin/ressim/issues/324)
 
 ## #219 — the #216 ladder with FIM honouring the stability limits (2026-12-13)
 
