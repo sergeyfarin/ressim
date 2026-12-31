@@ -56,7 +56,12 @@ pub(crate) fn step_internal(sim: &mut ReservoirSimulator, target_dt_days: f64) {
                 solver_converged && pressure_physical && change_factor <= retry_factor;
             let next_dt = if limited_by_step_change {
                 trial_dt
-                    * sublinear_retry_factor(previous_limited_trial, trial_dt, change_factor)
+                    * sublinear_retry_factor(
+                        previous_limited_trial,
+                        trial_dt,
+                        change_factor,
+                        retry_count >= MAX_PRESSURE_RETRIES_PER_SUBSTEP / 2,
+                    )
                     * 0.9
             } else {
                 trial_dt * retry_factor * 0.9
@@ -120,10 +125,9 @@ pub(crate) fn step_internal(sim: &mut ReservoirSimulator, target_dt_days: f64) {
     }
 }
 
-/// Below this measured exponent the step-change response is treated as saturated.
-const SATURATED_RESPONSE_EXPONENT: f64 = 0.5;
-/// Floor on the exponent used to extrapolate a saturated response, so one retry never jumps by
-/// more than `factor^10`.
+/// Below this measured exponent the step-change response is treated as sublinear.
+const SUBLINEAR_RESPONSE_EXPONENT: f64 = 0.5;
+/// Floor on the exponent used for extrapolation, which keeps the power at or below 10.
 const MIN_RESPONSE_EXPONENT: f64 = 0.1;
 /// The same floor `calculate_fluxes` puts on its own dt factor.
 const MIN_RETRY_FACTOR: f64 = 0.01;
@@ -139,13 +143,19 @@ const MIN_RETRY_FACTOR: f64 = 0.01;
 /// `a = ln(c₂/c₁) / ln(dt₂/dt₁)`, `c = 1/change_factor`. The control-switch halving is excluded:
 /// it is 0.5 whatever dt is, so it reads as a zero exponent, and taking it for one shrank dt by
 /// 0.5¹⁰ per retry until a limiter-off waterflood crawled for hours.
-/// A clearly sublinear one (`a < 0.5`) is extrapolated with that exponent. Anything closer to
-/// linear keeps the linear rule, so a step that was accepted within two trials, or whose
-/// response scales normally, takes exactly the dt it did before.
+/// A clearly sublinear response (`a < 0.5`) uses that exponent for extrapolation. At the
+/// exponent floor, a change just above the limit can still leave `factor^10` close to one.
+/// Once half the retry budget has been used, cap the factor at 0.5 for a response at that
+/// floor. This gives extrapolation time to clear a short-lived plateau and reserves the
+/// second half of the budget for larger cuts through a persistent one. A response close
+/// to linear keeps the linear rule.
+/// A year-long report can still exhaust those cuts when a small, isolated cell depletes
+/// much faster than the remaining retries can resolve (#319).
 fn sublinear_retry_factor(
     previous_limited_trial: Option<(f64, f64)>,
     trial_dt: f64,
     retry_factor: f64,
+    use_plateau_cutback: bool,
 ) -> f64 {
     let Some((previous_dt, previous_factor)) = previous_limited_trial else {
         return retry_factor;
@@ -158,10 +168,16 @@ fn sublinear_retry_factor(
         return retry_factor;
     }
     let exponent = math::ln(previous_factor / retry_factor) / math::ln(trial_dt / previous_dt);
-    if !exponent.is_finite() || exponent >= SATURATED_RESPONSE_EXPONENT {
+    if !exponent.is_finite() || exponent >= SUBLINEAR_RESPONSE_EXPONENT {
         return retry_factor;
     }
-    math::powf(retry_factor, 1.0 / exponent.max(MIN_RESPONSE_EXPONENT)).max(MIN_RETRY_FACTOR)
+    let factor =
+        math::powf(retry_factor, 1.0 / exponent.max(MIN_RESPONSE_EXPONENT)).max(MIN_RETRY_FACTOR);
+    if use_plateau_cutback && exponent <= MIN_RESPONSE_EXPONENT {
+        factor.min(0.5)
+    } else {
+        factor
+    }
 }
 
 impl ReservoirSimulator {

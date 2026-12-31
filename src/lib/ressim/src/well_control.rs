@@ -21,12 +21,11 @@ pub(crate) struct ResolvedWellControl {
     pub(crate) producer_state: Option<ProducerControlState>,
     /// Bottomhole pressure the well is actually flowing at this step [bar].
     ///
-    /// For a BHP-controlled well this is simply the target. For a *rate*-
-    /// controlled well it is the pressure `solve_well_bhp_for_pressures`
-    /// found in order to meet the rate, which is otherwise discarded — the
-    /// `Well::bhp` field keeps holding the configured limit. Reporting-only:
-    /// nothing in the solve reads it back, so it cannot change a trajectory.
-    /// `None` for a disabled well, which has no flowing pressure.
+    /// For BHP control this is the target. For rate control it is the pressure
+    /// `solve_well_bhp_for_pressures` resolved from the supplied cell pressures.
+    /// IMPES uses it to seed the BHP unknown for a multi-completion rate well.
+    /// Reporting resolves it again at the accepted pressure. The `Well::bhp`
+    /// field holds the configured BHP. A disabled well has no flowing pressure.
     pub(crate) flowing_bhp: Option<f64>,
 }
 
@@ -300,7 +299,7 @@ impl ReservoirSimulator {
         }
     }
 
-    fn well_control_group_indices(&self, well: &Well) -> Vec<usize> {
+    pub(crate) fn well_control_group_indices(&self, well: &Well) -> Vec<usize> {
         let group_key = self.well_control_group_key(well);
         self.wells
             .iter()
@@ -575,9 +574,14 @@ impl ReservoirSimulator {
             return None;
         }
 
-        // Hysteresis margin: stay BHP-limited until achievable rate exceeds
-        // target by this fraction, preventing control mode oscillation.
-        let bhp_margin = target_rate * 0.05;
+        // Single-completion producers use the intersection of the rate target and the
+        // BHP connection law. Switching ahead of that intersection overdelivers.
+        // Other well configurations retain their existing margin.
+        let bhp_margin = if !well.injector && wells.len() == 1 {
+            0.0
+        } else {
+            target_rate * 0.05
+        };
 
         if well.injector {
             let bhp_limit = config.bhp_limit;

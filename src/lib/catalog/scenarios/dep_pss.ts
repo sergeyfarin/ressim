@@ -192,9 +192,9 @@ export const dep_pss: Scenario = {
         requiresThreePhaseMode: false,
     },
     solverPolicy: {
-        // IMPES stops advancing at the rate-to-BHP switch this run is built to show (#209).
+        // Both solvers complete the rate-to-BHP switch this run is built to show (IMPES since #209).
         defaultSolver: 'fim',
-        rationale: 'FIM carries the producer through its switch from the target rate to the BHP floor, where IMPES currently stops advancing.',
+        rationale: 'FIM carries the producer through its switch from the target rate to the BHP floor. IMPES also completes these runs, with nearly identical results.',
     },
     params: {
         mu_w: 0.5, mu_o: 1,

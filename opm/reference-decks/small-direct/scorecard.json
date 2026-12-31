@@ -32,7 +32,7 @@
             "newton_ratio": 1.0588235294117647
           },
           "warnings": 0,
-          "wall_ms": 11.1
+          "wall_ms": 14.3
         },
         "dense": {
           "metrics": {
@@ -49,7 +49,7 @@
             "newton_ratio": 1.0588235294117647
           },
           "warnings": 0,
-          "wall_ms": 9.5
+          "wall_ms": 7.6
         },
         "impes": {
           "metrics": {
@@ -64,7 +64,7 @@
             "substeps": 25
           },
           "warnings": 0,
-          "wall_ms": 4.4
+          "wall_ms": 7.5
         }
       },
       "pairs": {
@@ -82,11 +82,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "bo-1d-40": {
@@ -110,7 +110,7 @@
             "newton_ratio": 1.0555555555555556
           },
           "warnings": 0,
-          "wall_ms": 33.9
+          "wall_ms": 37.5
         },
         "dense": {
           "metrics": {
@@ -127,7 +127,7 @@
             "newton_ratio": 1.0555555555555556
           },
           "warnings": 0,
-          "wall_ms": 44.6
+          "wall_ms": 66.3
         },
         "impes": {
           "metrics": {
@@ -142,7 +142,7 @@
             "substeps": 27
           },
           "warnings": 0,
-          "wall_ms": 19.8
+          "wall_ms": 33.9
         }
       },
       "pairs": {
@@ -160,11 +160,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "dep-pvt-al-marhoun": {
@@ -188,7 +188,7 @@
             "newton_ratio": 1.0020639834881322
           },
           "warnings": 0,
-          "wall_ms": 942.8
+          "wall_ms": 1149.1
         },
         "dense": {
           "metrics": {
@@ -205,7 +205,7 @@
             "newton_ratio": 1.0020639834881322
           },
           "warnings": 0,
-          "wall_ms": 1314.2
+          "wall_ms": 1602.3
         },
         "impes": {
           "metrics": {
@@ -216,11 +216,11 @@
             "final.sw": 1.6442457451831816e-06,
             "final.sg": 0.001982764314476637,
             "cum.FOPT": 0.0,
-            "cum.FGPT": 0.013719419413205121,
+            "cum.FGPT": 0.01371941941338279,
             "substeps": 536
           },
           "warnings": 0,
-          "wall_ms": 466.4
+          "wall_ms": 616.4
         }
       },
       "pairs": {
@@ -238,11 +238,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "dep-pvt-correlation": {
@@ -266,7 +266,7 @@
             "newton_ratio": 1.0010330578512396
           },
           "warnings": 0,
-          "wall_ms": 970.9
+          "wall_ms": 1094.7
         },
         "dense": {
           "metrics": {
@@ -283,22 +283,22 @@
             "newton_ratio": 1.0010330578512396
           },
           "warnings": 0,
-          "wall_ms": 1284.6
+          "wall_ms": 1526.8
         },
         "impes": {
           "metrics": {
-            "p": 0.9087855732796868,
+            "p": 0.9087855732696895,
             "sw": 9.875908896644914e-07,
             "sg": 0.0015955150009483166,
-            "final.p": 0.9087855732796868,
+            "final.p": 0.9087855732696895,
             "final.sw": 6.365902437965865e-07,
             "final.sg": 0.0015955150009483166,
             "cum.FOPT": 0.0,
-            "cum.FGPT": 0.012060053073799815,
+            "cum.FGPT": 0.012060053073821655,
             "substeps": 540
           },
           "warnings": 0,
-          "wall_ms": 473.0
+          "wall_ms": 606.5
         }
       },
       "pairs": {
@@ -310,17 +310,17 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 0.8778173295400009,
+          "p": 0.8778173295300036,
           "sw": 4.685535000006902e-06,
           "sg": 0.0015635986009999991
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "dep-pvt-lab-report": {
@@ -344,7 +344,7 @@
             "newton_ratio": 1.002061855670103
           },
           "warnings": 0,
-          "wall_ms": 896.3
+          "wall_ms": 1116.5
         },
         "dense": {
           "metrics": {
@@ -361,7 +361,7 @@
             "newton_ratio": 1.002061855670103
           },
           "warnings": 0,
-          "wall_ms": 1286.7
+          "wall_ms": 1503.3
         },
         "impes": {
           "metrics": {
@@ -372,11 +372,11 @@
             "final.sw": 1.9965435361923856e-07,
             "final.sg": 0.0008703661933259499,
             "cum.FOPT": 0.0,
-            "cum.FGPT": 0.011109018705633434,
+            "cum.FGPT": 0.011109018705665382,
             "substeps": 495
           },
           "warnings": 0,
-          "wall_ms": 410.1
+          "wall_ms": 545.0
         }
       },
       "pairs": {
@@ -394,11 +394,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "dep-pvt-petrosky-farshad": {
@@ -422,7 +422,7 @@
             "newton_ratio": 1.0020682523267839
           },
           "warnings": 0,
-          "wall_ms": 906.7
+          "wall_ms": 1136.1
         },
         "dense": {
           "metrics": {
@@ -439,7 +439,7 @@
             "newton_ratio": 1.0020682523267839
           },
           "warnings": 0,
-          "wall_ms": 1330.2
+          "wall_ms": 1559.4
         },
         "impes": {
           "metrics": {
@@ -450,11 +450,11 @@
             "final.sw": 7.200127374595855e-07,
             "final.sg": 0.0008025744429201176,
             "cum.FOPT": 0.0,
-            "cum.FGPT": 0.008833023077360957,
+            "cum.FGPT": 0.008833023077501884,
             "substeps": 539
           },
           "warnings": 0,
-          "wall_ms": 460.1
+          "wall_ms": 591.4
         }
       },
       "pairs": {
@@ -472,11 +472,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "gas-drive-20": {
@@ -500,7 +500,7 @@
             "newton_ratio": 1.0
           },
           "warnings": 0,
-          "wall_ms": 55.2
+          "wall_ms": 87.1
         },
         "dense": {
           "metrics": {
@@ -517,7 +517,7 @@
             "newton_ratio": 1.0
           },
           "warnings": 0,
-          "wall_ms": 54.7
+          "wall_ms": 62.9
         },
         "impes": {
           "metrics": {
@@ -532,7 +532,7 @@
             "substeps": 111
           },
           "warnings": 0,
-          "wall_ms": 122.1
+          "wall_ms": 152.2
         }
       },
       "pairs": {
@@ -550,11 +550,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "go-1d-50": {
@@ -579,7 +579,7 @@
             "newton_ratio": 1.0356083086053411
           },
           "warnings": 0,
-          "wall_ms": 186.5
+          "wall_ms": 184.1
         },
         "dense": {
           "metrics": {
@@ -597,7 +597,7 @@
             "newton_ratio": 1.0356083086053411
           },
           "warnings": 0,
-          "wall_ms": 300.1
+          "wall_ms": 367.6
         },
         "impes": {
           "metrics": {
@@ -613,7 +613,7 @@
             "substeps": 213
           },
           "warnings": 0,
-          "wall_ms": 98.9
+          "wall_ms": 118.6
         }
       },
       "pairs": {
@@ -631,11 +631,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "ow-1d-50-adverse": {
@@ -659,7 +659,7 @@
             "newton_ratio": 1.606060606060606
           },
           "warnings": 0,
-          "wall_ms": 23.3
+          "wall_ms": 26.0
         },
         "dense": {
           "metrics": {
@@ -676,7 +676,7 @@
             "newton_ratio": 1.606060606060606
           },
           "warnings": 0,
-          "wall_ms": 61.3
+          "wall_ms": 65.6
         },
         "impes": {
           "metrics": {
@@ -691,7 +691,7 @@
             "substeps": 28
           },
           "warnings": 0,
-          "wall_ms": 8.4
+          "wall_ms": 10.9
         }
       },
       "pairs": {
@@ -709,11 +709,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "ow-1d-96": {
@@ -738,7 +738,7 @@
             "newton_ratio": 3.138996138996139
           },
           "warnings": 0,
-          "wall_ms": 738.7
+          "wall_ms": 914.4
         },
         "dense": {
           "metrics": {
@@ -756,7 +756,7 @@
             "newton_ratio": 3.138996138996139
           },
           "warnings": 0,
-          "wall_ms": 4933.3
+          "wall_ms": 6071.4
         },
         "impes": {
           "metrics": {
@@ -772,7 +772,7 @@
             "substeps": 632
           },
           "warnings": 0,
-          "wall_ms": 353.6
+          "wall_ms": 477.0
         }
       },
       "pairs": {
@@ -790,11 +790,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "ow-2d-12x12": {
@@ -819,7 +819,7 @@
             "newton_ratio": 2.2719298245614037
           },
           "warnings": 0,
-          "wall_ms": 665.3
+          "wall_ms": 954.4
         },
         "dense": {
           "metrics": {
@@ -837,7 +837,7 @@
             "newton_ratio": 2.2719298245614037
           },
           "warnings": 0,
-          "wall_ms": 4841.1
+          "wall_ms": 5956.2
         },
         "impes": {
           "metrics": {
@@ -853,7 +853,7 @@
             "substeps": 227
           },
           "warnings": 0,
-          "wall_ms": 438.0
+          "wall_ms": 631.2
         }
       },
       "pairs": {
@@ -871,11 +871,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "spe1-10x10x3": {
@@ -900,7 +900,7 @@
             "newton_ratio": 1.1274509803921569
           },
           "warnings": 0,
-          "wall_ms": 4405.0
+          "wall_ms": 5523.9
         },
         "dense": {
           "metrics": {
@@ -918,23 +918,23 @@
             "newton_ratio": 1.1274509803921569
           },
           "warnings": 0,
-          "wall_ms": 4103.6
+          "wall_ms": 5283.9
         },
         "impes": {
           "metrics": {
             "p": 24.26190733963125,
             "sw": 0.0002616101638100027,
             "sg": 0.10910298434543611,
-            "final.p": 1.6730658372468667,
-            "final.sw": 1.838267075957023e-05,
-            "final.sg": 0.007881977362145909,
-            "cum.FOPT": 0.0006698410590768408,
-            "cum.FGPT": 0.0019666314548382655,
-            "cum.FGIT": 0.0026074053245079116,
-            "substeps": 201
+            "final.p": 1.123971358453133,
+            "final.sw": 1.2232902704772952e-05,
+            "final.sg": 0.009369167067990458,
+            "cum.FOPT": 0.0010319903863704452,
+            "cum.FGPT": 0.0022417582469953573,
+            "cum.FGIT": 0.002630974526347542,
+            "substeps": 200
           },
           "warnings": 0,
-          "wall_ms": 5997.8
+          "wall_ms": 8105.3
         }
       },
       "pairs": {
@@ -952,11 +952,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "spe1-case2-10x10x3": {
@@ -981,7 +981,7 @@
             "newton_ratio": 1.4362017804154303
           },
           "warnings": 0,
-          "wall_ms": 6747.6
+          "wall_ms": 8164.7
         },
         "dense": {
           "metrics": {
@@ -999,23 +999,23 @@
             "newton_ratio": 1.4362017804154303
           },
           "warnings": 0,
-          "wall_ms": 6875.5
+          "wall_ms": 8318.5
         },
         "impes": {
           "metrics": {
             "p": 21.493548673553107,
             "sw": 0.0002314094271826106,
             "sg": 0.06496874570395961,
-            "final.p": 0.40629107849059665,
-            "final.sw": 4.433230935102506e-06,
-            "final.sg": 0.016916832427847528,
-            "cum.FOPT": 0.0009160263092456157,
-            "cum.FGPT": 0.00238962862922566,
-            "cum.FGIT": 0.002958328288629698,
-            "substeps": 373
+            "final.p": 0.6620910802828064,
+            "final.sw": 7.1751682921977755e-06,
+            "final.sg": 0.018782339309147522,
+            "cum.FOPT": 0.0006433972188514257,
+            "cum.FGPT": 0.0028595272234718935,
+            "cum.FGIT": 0.0030433358802860644,
+            "substeps": 372
           },
           "warnings": 0,
-          "wall_ms": 12972.8
+          "wall_ms": 16977.8
         }
       },
       "pairs": {
@@ -1029,15 +1029,15 @@
           "invariant": false,
           "p": 23.683774164199974,
           "sw": 0.0002549854421999981,
-          "sg": 0.045488035262803
+          "sg": 0.045488035262804996
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "sweep-areal": {
@@ -1062,7 +1062,7 @@
             "newton_ratio": 9.385365853658536
           },
           "warnings": 0,
-          "wall_ms": 20472.8
+          "wall_ms": 16658.5
         },
         "dense": {
           "metrics": {
@@ -1080,7 +1080,7 @@
             "newton_ratio": 9.385365853658536
           },
           "warnings": 0,
-          "wall_ms": 13357.5
+          "wall_ms": 15743.8
         },
         "impes": {
           "metrics": {
@@ -1096,7 +1096,7 @@
             "substeps": 1797
           },
           "warnings": 0,
-          "wall_ms": 16203.3
+          "wall_ms": 24461.6
         }
       },
       "pairs": {
@@ -1114,11 +1114,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "sweep-combined": {
@@ -1143,7 +1143,7 @@
             "newton_ratio": 3.7963636363636364
           },
           "warnings": 0,
-          "wall_ms": 89177.4
+          "wall_ms": 94003.7
         },
         "dense": {
           "metrics": {
@@ -1161,7 +1161,7 @@
             "newton_ratio": 3.7963636363636364
           },
           "warnings": 0,
-          "wall_ms": 74919.3
+          "wall_ms": 94419.4
         },
         "impes": {
           "metrics": {
@@ -1177,7 +1177,7 @@
             "substeps": 2134
           },
           "warnings": 0,
-          "wall_ms": 186895.1
+          "wall_ms": 223443.9
         }
       },
       "pairs": {
@@ -1195,11 +1195,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "sweep-crossflow": {
@@ -1216,7 +1216,7 @@
             "final.p": 0.12003270281564937,
             "final.sw": 0.00412430205792047,
             "final.sg": 0.0,
-            "cum.FOPT": 0.0016248967347404326,
+            "cum.FOPT": 0.0016248967347406954,
             "cum.FWPT": 0.009086639604588964,
             "cum.FWIT": 0.004770018791766771,
             "substeps": 598,
@@ -1224,7 +1224,7 @@
             "newton_ratio": 1.8012048192771084
           },
           "warnings": 0,
-          "wall_ms": 22619.5
+          "wall_ms": 7791.9
         },
         "dense": {
           "metrics": {
@@ -1234,7 +1234,7 @@
             "final.p": 0.12003270281564937,
             "final.sw": 0.00412430205792047,
             "final.sg": 0.0,
-            "cum.FOPT": 0.0016248967347404326,
+            "cum.FOPT": 0.0016248967347406954,
             "cum.FWPT": 0.009086639604588964,
             "cum.FWIT": 0.004770018791766771,
             "substeps": 598,
@@ -1242,7 +1242,7 @@
             "newton_ratio": 1.8012048192771084
           },
           "warnings": 0,
-          "wall_ms": 18032.9
+          "wall_ms": 7833.6
         },
         "impes": {
           "metrics": {
@@ -1258,7 +1258,7 @@
             "substeps": 707
           },
           "warnings": 0,
-          "wall_ms": 1348.0
+          "wall_ms": 1988.9
         }
       },
       "pairs": {
@@ -1276,11 +1276,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "sweep-vertical": {
@@ -1305,7 +1305,7 @@
             "newton_ratio": 1.3626016260162601
           },
           "warnings": 0,
-          "wall_ms": 14667.5
+          "wall_ms": 4694.3
         },
         "dense": {
           "metrics": {
@@ -1323,7 +1323,7 @@
             "newton_ratio": 1.3626016260162601
           },
           "warnings": 0,
-          "wall_ms": 11589.1
+          "wall_ms": 5032.8
         },
         "impes": {
           "metrics": {
@@ -1339,7 +1339,7 @@
             "substeps": 541
           },
           "warnings": 0,
-          "wall_ms": 1007.1
+          "wall_ms": 1418.2
         }
       },
       "pairs": {
@@ -1357,11 +1357,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "wf-capillary": {
@@ -1386,7 +1386,7 @@
             "newton_ratio": 1.1491841491841492
           },
           "warnings": 0,
-          "wall_ms": 396.7
+          "wall_ms": 500.9
         },
         "dense": {
           "metrics": {
@@ -1404,7 +1404,7 @@
             "newton_ratio": 1.1491841491841492
           },
           "warnings": 0,
-          "wall_ms": 2304.1
+          "wall_ms": 3050.1
         },
         "impes": {
           "metrics": {
@@ -1420,7 +1420,7 @@
             "substeps": 785
           },
           "warnings": 0,
-          "wall_ms": 620.8
+          "wall_ms": 537.8
         }
       },
       "pairs": {
@@ -1438,11 +1438,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "wf-gravity-stability": {
@@ -1467,7 +1467,7 @@
             "newton_ratio": 2.566757493188011
           },
           "warnings": 0,
-          "wall_ms": 655.4
+          "wall_ms": 832.9
         },
         "dense": {
           "metrics": {
@@ -1485,7 +1485,7 @@
             "newton_ratio": 2.566757493188011
           },
           "warnings": 0,
-          "wall_ms": 1747.7
+          "wall_ms": 2249.7
         },
         "impes": {
           "metrics": {
@@ -1501,7 +1501,7 @@
             "substeps": 532
           },
           "warnings": 0,
-          "wall_ms": 322.0
+          "wall_ms": 336.5
         }
       },
       "pairs": {
@@ -1519,11 +1519,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "1d_comp": {
@@ -1723,7 +1723,7 @@
             "newton_ratio": 1.0576923076923077
           },
           "warnings": 0,
-          "wall_ms": 18.5
+          "wall_ms": 20.3
         },
         "dense": {
           "metrics": {
@@ -1740,7 +1740,7 @@
             "newton_ratio": 1.0576923076923077
           },
           "warnings": 0,
-          "wall_ms": 17.6
+          "wall_ms": 16.6
         },
         "impes": {
           "metrics": {
@@ -1755,7 +1755,7 @@
             "substeps": 26
           },
           "warnings": 0,
-          "wall_ms": 10.3
+          "wall_ms": 9.7
         }
       },
       "pairs": {
@@ -1773,11 +1773,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "gas-rate-10x10x3": {
@@ -1802,7 +1802,7 @@
             "newton_ratio": 2.08
           },
           "warnings": 0,
-          "wall_ms": 773.2
+          "wall_ms": 919.6
         },
         "dense": {
           "metrics": {
@@ -1820,7 +1820,7 @@
             "newton_ratio": 2.08
           },
           "warnings": 0,
-          "wall_ms": 781.2
+          "wall_ms": 905.8
         },
         "impes": {
           "metrics": {
@@ -1836,7 +1836,7 @@
             "substeps": 27
           },
           "warnings": 0,
-          "wall_ms": 838.2
+          "wall_ms": 1116.0
         }
       },
       "pairs": {
@@ -1854,11 +1854,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "water-heavy-step1": {
@@ -1883,7 +1883,7 @@
             "newton_ratio": 10.5
           },
           "warnings": 0,
-          "wall_ms": 1797.6
+          "wall_ms": 2489.6
         },
         "dense": {
           "metrics": {
@@ -1901,7 +1901,7 @@
             "newton_ratio": 10.5
           },
           "warnings": 0,
-          "wall_ms": 1959.4
+          "wall_ms": 2351.1
         },
         "impes": {
           "metrics": {
@@ -1917,7 +1917,7 @@
             "substeps": 132
           },
           "warnings": 0,
-          "wall_ms": 8000.8
+          "wall_ms": 11027.8
         }
       },
       "pairs": {
@@ -1935,11 +1935,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "water-pressure-20x20x3": {
@@ -1963,7 +1963,7 @@
             "newton_ratio": 9.0
           },
           "warnings": 0,
-          "wall_ms": 3106.2
+          "wall_ms": 4233.7
         },
         "dense": {
           "metrics": {
@@ -1980,7 +1980,7 @@
             "newton_ratio": 9.0
           },
           "warnings": 0,
-          "wall_ms": 3092.8
+          "wall_ms": 4096.1
         },
         "impes": {
           "metrics": {
@@ -1995,7 +1995,7 @@
             "substeps": 61
           },
           "warnings": 0,
-          "wall_ms": 6162.3
+          "wall_ms": 8424.6
         }
       },
       "pairs": {
@@ -2013,11 +2013,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "water-pressure-22x22x1": {
@@ -2041,7 +2041,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 849.5
+          "wall_ms": 1127.3
         },
         "dense": {
           "metrics": {
@@ -2058,7 +2058,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 884.4
+          "wall_ms": 1117.9
         },
         "impes": {
           "metrics": {
@@ -2073,7 +2073,7 @@
             "substeps": 71
           },
           "warnings": 0,
-          "wall_ms": 1895.8
+          "wall_ms": 2849.5
         }
       },
       "pairs": {
@@ -2091,11 +2091,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "water-pressure-23x23x1": {
@@ -2119,7 +2119,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 949.5
+          "wall_ms": 1321.5
         },
         "dense": {
           "metrics": {
@@ -2136,7 +2136,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 997.9
+          "wall_ms": 1228.2
         },
         "impes": {
           "metrics": {
@@ -2151,7 +2151,7 @@
             "substeps": 69
           },
           "warnings": 0,
-          "wall_ms": 1711.4
+          "wall_ms": 2333.9
         }
       },
       "pairs": {
@@ -2169,11 +2169,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "spe5_shut_in": {
@@ -2234,7 +2234,7 @@
             "newton_ratio": 1.3013245033112584
           },
           "warnings": 0,
-          "wall_ms": 11060.0
+          "wall_ms": 4554.3
         },
         "dense": {
           "metrics": {
@@ -2252,7 +2252,7 @@
             "newton_ratio": 1.3013245033112584
           },
           "warnings": 0,
-          "wall_ms": 11121.3
+          "wall_ms": 4282.2
         },
         "impes": {
           "metrics": {
@@ -2268,7 +2268,7 @@
             "substeps": 515
           },
           "warnings": 0,
-          "wall_ms": 1838.1
+          "wall_ms": 1778.3
         }
       },
       "pairs": {
@@ -2286,11 +2286,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     },
     "layered-kvkh-1": {
@@ -2315,7 +2315,7 @@
             "newton_ratio": 1.1754966887417218
           },
           "warnings": 0,
-          "wall_ms": 8656.7
+          "wall_ms": 4074.1
         },
         "dense": {
           "metrics": {
@@ -2333,7 +2333,7 @@
             "newton_ratio": 1.1754966887417218
           },
           "warnings": 0,
-          "wall_ms": 9178.3
+          "wall_ms": 3671.2
         },
         "impes": {
           "metrics": {
@@ -2349,7 +2349,7 @@
             "substeps": 520
           },
           "warnings": 0,
-          "wall_ms": 1754.4
+          "wall_ms": 1947.5
         }
       },
       "pairs": {
@@ -2367,11 +2367,11 @@
         }
       },
       "measured": {
-        "commit": "9842d70c",
+        "commit": "4f45cade",
         "dirty": false,
-        "date": "2026-12-22",
+        "date": "2026-12-29",
         "flow": "flow 2026.10",
-        "command": "bash scripts/benchmarks.sh check --only cross_solver"
+        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
     }
   }

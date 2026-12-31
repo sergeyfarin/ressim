@@ -321,7 +321,15 @@ impl ReservoirSimulator {
             linear_iterations += solver_result.iterations;
             solution = solver_result.solution;
             active_set_passes += 1;
-            if !well_system.update(&solution) || active_set_passes >= MAX_ACTIVE_SET_PASSES {
+            let bounded_changed = well_system.update_bounded_producers(&solution);
+            let other_changed = well_system.update(&solution);
+            if !bounded_changed && !other_changed {
+                break;
+            }
+            if active_set_passes >= MAX_ACTIVE_SET_PASSES {
+                // Retry a bounded producer whose constraints did not settle. Its
+                // last active set is not the one used to assemble this operator.
+                linear_converged &= !bounded_changed;
                 break;
             }
             x0 = solution.clone();
@@ -454,7 +462,7 @@ impl ReservoirSimulator {
         // well the per-well sum is the completion's own rate, so nothing else changes.
         let mut well_rate_totals: Vec<(WellControlGroupKey, f64, f64)> = Vec::new();
         let mut crossed_control_mode = false;
-        for w in &self.wells {
+        for (entry, w) in self.wells.iter().enumerate() {
             let old_control = self.resolve_well_control_for_pressures(w, &self.pressure);
             let new_control = self.resolve_well_control_for_pressures(w, p_new.as_slice());
             let q_old = old_control
@@ -484,7 +492,11 @@ impl ReservoirSimulator {
                 }
                 None => well_rate_totals.push((key, q_old, q_new)),
             }
-            if !Self::well_control_mode_matches(old_control, new_control) {
+            // The bounded connection law has already applied the switch to the
+            // pressure and transport solve. The usual rate limit still applies.
+            if !well_system.solves_producer_constraint(entry)
+                && !Self::well_control_mode_matches(old_control, new_control)
+            {
                 crossed_control_mode = true;
             }
         }
@@ -821,8 +833,8 @@ impl ReservoirSimulator {
         let mut vals = operator.vals.to_vec();
         let mut residual = DVector::<f64>::zeros(n);
         let mut diag_inv = DVector::<f64>::zeros(n);
-        // The active set and off-diagonal entries are fixed throughout this closure.
-        // Build CSR on the first correction and replace only the storage diagonal thereafter.
+        // The off-diagonal entries are fixed throughout this closure. Build CSR on the
+        // first correction, then replace the cell diagonals for storage and bounded producers.
         let mut correction_matrix: Option<CsMat<f64>> = None;
         for idx in 0..vals.len() {
             let row = operator.rows[idx];
@@ -833,7 +845,8 @@ impl ReservoirSimulator {
 
         let finish = |x: &DVector<f64>, well_system: &WellSystem| {
             let p = DVector::from_iterator(n_cells, x.iter().take(n_cells).copied());
-            let controls = well_system.step_controls(resolved_controls);
+            let mut controls = well_system.step_controls(resolved_controls);
+            well_system.bounded_producer_controls(p.as_slice(), &mut controls);
             let deltas = self.transport_deltas(&p, &controls, dt_days);
             (p, deltas, controls)
         };
@@ -862,6 +875,12 @@ impl ReservoirSimulator {
                     1.0
                 };
             }
+            well_system.correct_bounded_producer_slopes(
+                p.as_slice(),
+                &mut vals,
+                operator.diag_positions,
+                &mut diag_inv,
+            );
             // Implicit wells: `Σ q_k − Q`, the right-hand side of the well rows' Newton step.
             #[cfg(test)]
             drop(flash_profile);

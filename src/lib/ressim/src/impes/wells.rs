@@ -1,7 +1,6 @@
 //! Well terms of the IMPES pressure equation.
 //!
-//! Two kinds of completion enter the pressure matrix as `PI·(p − p_conn)` rather than as a fixed
-//! source:
+//! Three kinds of completion can enter the pressure matrix as `PI·(p − p_conn)`:
 //!
 //! - A **BHP-controlled** completion, whose connection pressure `bhp + head` is known.
 //! - A completion of a **rate-controlled well with more than one completion**. Its BHP is an
@@ -11,7 +10,9 @@
 //!   poorly communicating layers that explicit split went bang-bang: a layer taking 37 m³/day in
 //!   one substep took none in the next, and the reversals it drove near the well destroyed water
 //!   at the saturation clamps, 42 % of pore volume on the shipped `wf_gravity` tight-`k_v` case
-//!   (#10). A single-completion rate well keeps its fixed source: its split is trivially exact.
+//!   (#10).
+//! - A **single-completion rate producer** when its BHP floor binds. Its piecewise-linear
+//!   connection law can be solved in the cell pressure row without an extra BHP unknown (#209).
 //!
 //! Either kind is **active** only while it flows the way its well does, the same sign test
 //! transport and FIM's connection law apply. The pressure equation used to keep a completion
@@ -57,6 +58,46 @@ struct ImplicitRateWell {
     limited: bool,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum ProducerConstraint {
+    Shut,
+    Bhp,
+    Rate,
+}
+
+/// One producer's rate and BHP limits with substep-start mobilities and surface conversion.
+struct BoundedProducer {
+    entry: usize,
+    cell: usize,
+    productivity_index: f64,
+    connection_limit_bar: f64,
+    bhp_limit_bar: f64,
+    target_m3_day: f64,
+    /// Branch used in the initial pressure operator. The volume solve re-evaluates it.
+    assembled_constraint: ProducerConstraint,
+}
+
+impl BoundedProducer {
+    fn constraint(&self, pressure: f64) -> ProducerConstraint {
+        let deliverable = self.productivity_index * (pressure - self.connection_limit_bar);
+        if deliverable <= 0.0 {
+            ProducerConstraint::Shut
+        } else if deliverable > self.target_m3_day {
+            ProducerConstraint::Rate
+        } else {
+            ProducerConstraint::Bhp
+        }
+    }
+
+    fn slope(&self, constraint: ProducerConstraint) -> f64 {
+        if constraint == ProducerConstraint::Bhp {
+            self.productivity_index
+        } else {
+            0.0
+        }
+    }
+}
+
 impl ImplicitRateWell {
     fn breaches_limit(&self, bhp_bar: f64) -> bool {
         if !self.bhp_limit_bar.is_finite() {
@@ -78,6 +119,7 @@ pub(crate) struct WellSystem {
     active: Vec<bool>,
     /// Entries (indices into `ReservoirSimulator::wells`) whose rate is a fixed source.
     fixed_rate_entries: Vec<usize>,
+    bounded_producers: Vec<BoundedProducer>,
 }
 
 impl WellSystem {
@@ -88,6 +130,13 @@ impl WellSystem {
 
     pub(crate) fn has_fixed_rate(&self, entry: usize) -> bool {
         self.fixed_rate_entries.contains(&entry)
+    }
+
+    /// Whether this producer can switch control within the pressure solve.
+    pub(crate) fn solves_producer_constraint(&self, entry: usize) -> bool {
+        self.bounded_producers
+            .iter()
+            .any(|well| well.entry == entry)
     }
 
     fn connection_pressure(&self, term: &CompletionTerm) -> f64 {
@@ -140,6 +189,16 @@ impl WellSystem {
         for i in 0..self.n_cells {
             b[i] = rhs[i];
         }
+        for well in &self.bounded_producers {
+            match well.assembled_constraint {
+                ProducerConstraint::Shut => {}
+                ProducerConstraint::Bhp => {
+                    vals[diag_positions[well.cell]] += well.productivity_index;
+                    b[well.cell] += well.productivity_index * well.connection_limit_bar;
+                }
+                ProducerConstraint::Rate => b[well.cell] -= well.target_m3_day,
+            }
+        }
         let mut well_diag = vec![0.0f64; self.implicit_wells.len()];
 
         for (term, _) in self.terms.iter().zip(&self.active).filter(|(_, on)| **on) {
@@ -187,6 +246,32 @@ impl WellSystem {
                 .map(|d| if d.abs() > f64::EPSILON { 1.0 / d } else { 1.0 }),
         );
         (rows, cols, vals, b, diag_inv)
+    }
+
+    /// Update the single-completion producers' pressure branches. Returns whether to re-solve.
+    pub(crate) fn update_bounded_producers(&mut self, solution: &DVector<f64>) -> bool {
+        let mut changed = false;
+        for well in &mut self.bounded_producers {
+            // Both branches give the same zero source for a zero target.
+            if well.target_m3_day == 0.0 {
+                continue;
+            }
+            let current = well.assembled_constraint;
+            let next = well.constraint(solution[well.cell]);
+            if next != current {
+                // Visit the sloped BHP branch between the two constant-rate branches.
+                // A long trial on rate can otherwise jump across the whole BHP range.
+                well.assembled_constraint = match (current, next) {
+                    (ProducerConstraint::Shut, ProducerConstraint::Rate)
+                    | (ProducerConstraint::Rate, ProducerConstraint::Shut) => {
+                        ProducerConstraint::Bhp
+                    }
+                    _ => next,
+                };
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Take the solved BHPs, apply BHP-limit switches and re-derive the active set. Returns
@@ -246,6 +331,50 @@ impl WellSystem {
         controls
     }
 
+    /// Apply the bounded connection law at the pressure used by transport.
+    pub(crate) fn bounded_producer_controls(
+        &self,
+        pressures: &[f64],
+        controls: &mut [Option<ResolvedWellControl>],
+    ) {
+        for well in &self.bounded_producers {
+            if let Some(control) = &mut controls[well.entry] {
+                let rate_controlled =
+                    well.constraint(pressures[well.cell]) == ProducerConstraint::Rate;
+                control.bhp_limited = !rate_controlled;
+                control.decision = if rate_controlled {
+                    WellControlDecision::Rate {
+                        q_m3_day: well.target_m3_day,
+                    }
+                } else {
+                    WellControlDecision::Bhp {
+                        bhp_bar: well.bhp_limit_bar,
+                    }
+                };
+            }
+        }
+    }
+
+    /// Replace the assembled producer slope with the derivative at the current iterate.
+    pub(crate) fn correct_bounded_producer_slopes(
+        &self,
+        pressures: &[f64],
+        vals: &mut [f64],
+        diag_positions: &[usize],
+        diag_inv: &mut DVector<f64>,
+    ) {
+        for well in &self.bounded_producers {
+            let slope = well.slope(well.constraint(pressures[well.cell]));
+            let diag = &mut vals[diag_positions[well.cell]];
+            *diag += slope - well.slope(well.assembled_constraint);
+            diag_inv[well.cell] = if diag.abs() > f64::EPSILON {
+                1.0 / *diag
+            } else {
+                1.0
+            };
+        }
+    }
+
     /// Newton residual `Σ q_k − Q` [m³/day] of each implicit well's rate, in unknown order,
     /// where `q_k` is the rate transport applies. A well held at its limit has none.
     pub(crate) fn rate_residuals(
@@ -289,12 +418,50 @@ impl ReservoirSimulator {
         let mut implicit_wells: Vec<ImplicitRateWell> = Vec::new();
         let mut implicit_keys: Vec<WellControlGroupKey> = Vec::new();
         let mut fixed_rate_entries = Vec::new();
+        let mut bounded_producers = Vec::new();
 
         for (entry, well) in self.wells.iter().enumerate() {
             let Some(control) = well_controls[entry] else {
                 continue;
             };
             let cell = self.idx(well.i, well.j, well.k);
+            let config = self.well_control_config(well);
+            if !well.injector
+                && config.rate_controlled
+                && self.well_control_group_indices(well).len() == 1
+                && config.bhp_limit.is_finite()
+                && well.productivity_index.is_finite()
+                && well.productivity_index > 0.0
+            {
+                // Transport uses the initial oil fraction and FVF, so freeze the
+                // surface-to-reservoir conversion here as it does for a fixed rate.
+                let target_m3_day = match config.target_surface_rate_m3_day {
+                    Some(0.0) => 0.0,
+                    Some(target_oil) => {
+                        let state = self.producer_control_state_from_resolved_control(
+                            well,
+                            control,
+                            &self.pressure,
+                        );
+                        target_oil * state.oil_fvf / state.oil_fraction
+                    }
+                    None => config.target_rate_m3_day.unwrap_or(0.0),
+                };
+                if target_m3_day.is_finite() && target_m3_day >= 0.0 {
+                    let mut bounded = BoundedProducer {
+                        entry,
+                        cell,
+                        productivity_index: well.productivity_index,
+                        connection_limit_bar: well.connection_pressure_bar(config.bhp_limit),
+                        bhp_limit_bar: config.bhp_limit,
+                        target_m3_day,
+                        assembled_constraint: ProducerConstraint::Shut,
+                    };
+                    bounded.assembled_constraint = bounded.constraint(self.pressure[cell]);
+                    bounded_producers.push(bounded);
+                    continue;
+                }
+            }
             match control.decision {
                 WellControlDecision::Disabled => {}
                 WellControlDecision::Bhp { bhp_bar } => {
@@ -366,6 +533,7 @@ impl ReservoirSimulator {
             implicit_wells,
             active: Vec::new(),
             fixed_rate_entries,
+            bounded_producers,
         };
         system.active = system
             .terms

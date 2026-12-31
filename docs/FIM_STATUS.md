@@ -99,7 +99,7 @@ This is the consolidated current-state summary for the Rust FIM solver.
 > `FIM-LINEAR-011`.
 >
 > **The slowest user-facing tests are not FIM.** Scenario tier is 116 s wall clock; the slowest
-> single test is `dep_pss` at 71.7 s CPU and that scenario is `fimEnabled: false` — 7 variants x
+> single test is `dep_pss` at 71.7 s CPU, and that scenario then ran on IMPES (FIM since #250) — 7 variants x
 > 400 report steps at ~25 ms/step. Volume, not convergence.
 >
 > **Consequence for planning: measurement does not currently justify FIM convergence work.** Do not
