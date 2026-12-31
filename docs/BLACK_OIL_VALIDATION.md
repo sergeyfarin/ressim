@@ -1483,8 +1483,16 @@ IMPES on the 27 cross-solver decks, `43768f8e` against `d2122337`:
 - Eight decks are identical in every report: the three `bo-1d` and four `dep-pvt` columns and
   `go-1d-50`. Seven more move by less than 1e-6 bar.
 - `spe1-10x10x3` moves out of its band: the final pressure error against Flow goes from 1.124 to
-  3.386 bar. `spe1-case2-10x10x3` improves from 0.662 to 0.398 bar, and its final gas saturation
-  error from 0.0188 to 0.0096.
+  3.386 bar. Its final gas saturation error also gets worse, from 0.0094 to 0.0127, inside its
+  band. `spe1-case2-10x10x3` improves from 0.662 to 0.398 bar, and its final gas saturation error
+  from 0.0188 to 0.0096. Cumulative errors go both ways, all inside their bands:
+
+  | Cumulative error against Flow | Case 1 `d2122337` | Case 1 `43768f8e` | Case 2 `d2122337` | Case 2 `43768f8e` |
+  |---|---:|---:|---:|---:|
+  | Oil produced | 0.103 % | 0.003 % | 0.064 % | 0.042 % |
+  | Gas produced | 0.224 % | 0.132 % | 0.286 % | 0.411 % |
+  | Gas injected | 0.263 % | 0.273 % | 0.304 % | 0.295 % |
+
 - On the other ten the final pressure moves by at most 0.007 bar and the final water
   saturation by at most 4.1e-4. The largest transient is in `wf-capillary`: 0.24 bar and 0.039 in
   one cell, with 764 substeps instead of 785.
@@ -1493,7 +1501,7 @@ The SPE1 change is a time-step oscillation that lands on another phase, not a di
 At 30-day reports IMPES swings from report to report near the end of the run: over the last ten
 reports the maximum cell error against FIM is 1.1 to 3.5 bar before the fix and 2.5 to 4.0 after
 it. The oscillation disappears with shorter reports, and both engines reach the same result. The
-reference is IMPES at 2.5 days, where the two differ by at most 0.006 bar. The mean averages each
+reference is IMPES at 2.5 days, where the two differ by at most 0.008 bar. The mean averages each
 30-day checkpoint's maximum absolute cell pressure error.
 
 | IMPES report spacing (days) | `d2122337` mean / final (bar) | `43768f8e` mean / final (bar) |
@@ -1502,9 +1510,24 @@ reference is IMPES at 2.5 days, where the two differ by at most 0.006 bar. The m
 | 10 | 0.549 / 0.128 | 0.551 / 0.128 |
 | 5 | 0.215 / 0.040 | 0.215 / 0.040 |
 
-Over nine spacings from 20 to 45 days the final error averages 0.83 bar before the fix and 0.86
-after it, so the fix does not make the oscillation larger. The scorecard records the 30-day value
-with the existing bands. Repeat with
+The oscillation shows no clear change in size. Which engine looks better depends on the spacings
+and on the part of the run that is averaged. The table takes each report's largest cell pressure
+error against the 2.5-day run of `43768f8e`, interpolated linearly in time, then averages over
+reports and over spacings with equal weight. Reports after 3,600 days are left out, so the final
+error is that of the last report at or before 3,600 days.
+
+| Mean error (bar), `d2122337` / `43768f8e` | Final report | Whole run | Last 600 days |
+|---|---:|---:|---:|
+| Set A | 0.83 / 0.86 | 2.18 / 2.11 | 0.97 / 1.14 |
+| Set B | 1.11 / 0.93 | 2.14 / 2.23 | 1.08 / 1.28 |
+
+Set A is 20, 22.5, 24, 25, 30, 36, 37.5, 40 and 45 days; all nine end exactly at 3,600 days. Set B
+is 20, 22.5, 25, 27.5, 30, 32.5, 35, 40 and 45 days; three of them do not. In each column of each
+set, the fix gives the larger error at four to six of the nine spacings.
+
+The scorecard records the 30-day value with the existing bands.
+[#326](https://github.com/sergeyfarin/ressim/issues/326) asks for an end-state value that does not
+depend on the phase of the oscillation. Repeat with
 `OPM_SMALL_CASE=spe1-10x10x3 OPM_SMALL_SOLVER=impes OPM_SMALL_REPORT_DT=<spacing>` and
 `tests::opm_small_direct::opm_small_direct_run_ressim` in release.
 
