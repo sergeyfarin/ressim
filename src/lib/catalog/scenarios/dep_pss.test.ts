@@ -45,15 +45,17 @@ const samplesByRun = new Map<string, Sample[]>();
 /**
  * Run a shipped variant exactly as the app does: payload from the run spec, engine set up by the
  * worker's own function. A hand-written setup here once gave the well a BHP floor the app did not
- * (#250). Each variant is simulated once per solver and shared between tests.
+ * (#250). The solver is the one the scenario ships unless a test names one. Each variant is
+ * simulated once per solver and shared between tests.
  */
-function run(dimensionKey: string, variantKey: string, solver: 'fim' | 'impes' = 'fim'): Sample[] {
-    const cacheKey = `${variantKey}/${solver}`;
-    const cached = samplesByRun.get(cacheKey);
-    if (cached) return cached;
+function run(dimensionKey: string, variantKey: string, solver?: 'fim' | 'impes'): Sample[] {
     const [spec] = buildScenarioRunSpecs({ scenarioKey: 'dep_pss', dimensionKey, variantKeys: [variantKey] });
     expect(spec?.variantKey).toBe(variantKey);
-    const payload = { ...buildCreatePayloadForRun(spec), fimEnabled: solver === 'fim' };
+    const payload = buildCreatePayloadForRun(spec);
+    if (solver) payload.fimEnabled = solver === 'fim';
+    const cacheKey = `${variantKey}/${payload.fimEnabled ? 'fim' : 'impes'}`;
+    const cached = samplesByRun.get(cacheKey);
+    if (cached) return cached;
     const sim = new ReservoirSimulator(payload.nx, payload.ny, payload.nz, Number(payload.porosity));
     configureReservoirSimulator(sim, payload);
     const values: Sample[] = [];
@@ -170,7 +172,7 @@ describe('Dietz PSS productivity scenario', () => {
     // The solver rationale shown in the scenario picker says this; IMPES used to stall here (#209).
     it('IMPES completes the switch to the BHP floor and matches FIM', async () => {
         await ensureReady();
-        const fim = run('drainage_shape', 'geom_square');
+        const fim = run('drainage_shape', 'geom_square', 'fim');
         const impes = run('drainage_shape', 'geom_square', 'impes');
 
         expect(impes).toHaveLength(fim.length);
