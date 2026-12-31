@@ -26,7 +26,7 @@ accepts. Their saturation pressures differ by 0.23 bar, so each is judged agains
 | `reference.py` | Derives each deck from `depletion/bhp/DEPLETION.DATA`, runs `flowexp_comp`, and writes or `--check`s Oracle 2 (about 2.5 minutes). `--keep DIR` leaves the decks and logs. |
 | `jutul_reference.jl`, `jutul_reference.py` | Runs the whole ladder in JutulDarcy and writes or `--check`s the fallback (about a minute, after the first compilation). |
 | `run_worker.mjs` | Runs the `pinned` ladder through the production `sim.worker.ts` and the shipped wasm bundle. |
-| `judge.py` | Applies #218's proposed bands and the refinement and sensitivity rules, compares the worker with the native engine bit for bit, and writes the evidence tables. |
+| `judge.py` | Applies #218's bands and the refinement and sensitivity rules, compares the worker with the native engine bit for bit, and writes the evidence tables. |
 | `check_judge.py` | Tampers with copies of the records and fails unless the judge changes exactly the verdicts it should. |
 
 From the repository root. `scripts/validate-compositional.sh fixture` runs `saturation.py --check` and
@@ -51,8 +51,16 @@ python3 tools/compositional_phase_appearance/check_judge.py
 The fixtures were generated with g++ 13.3 (Ubuntu 24.04); the documented environment has g++ 15.2.
 Another compiler can move the last printed digits, so `--check` allows for that: at most 1e-4 bar in
 pressure and 1e-6 in saturation, composition and relative cumulatives, all at least 100 times below
-the bands. Counts, exit codes and times must match exactly. It says which kind of match it found.
-Run on g++ 13.3 it matches byte for byte; the whole ladder has not been run with g++ 15.2.
+the bands. Counts, exit codes and times must match exactly, with one exception: the accepted-step
+count (`steps_accepted`) of a `flowexp_comp` run that aborts both in the fixture and in the rerun.
+Where the step cuts before an abort land is the solver's rounding, so that count may differ and is
+not fixture drift; the exit code and the number of reports written before the abort must still match.
+For example, `pinned` at 100 bar, level `/8`, records 71 accepted steps and has given 73 on g++ 15.2,
+with 59 reports both times. `--check` says which kind of match it found.
+On g++ 13.3 all three match byte for byte. On g++ 15.2 `saturation.py` and `jutul_reference.py` do
+too, and `reference.py` matches within the allowances.
+
+In a git worktree, set `OPM_BUILD_DIR` to the pinned build: its default is relative to the checkout.
 
 `records/` is not committed. The gated regressions are the `comp_depletion_appearance_*` tests in
 `src/lib/ressim/src/compositional/phase_appearance_tests.rs`.

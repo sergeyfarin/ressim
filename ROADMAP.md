@@ -24,10 +24,10 @@ Current execution order (reconciled 2026-12-23):
 
 1. [#212 — Audit the numerical robustness of the sensitivity studies](https://github.com/sergeyfarin/ressim/issues/212)
    (P0), a prerequisite for the next public release. Slices A
-   ([#216](https://github.com/sergeyfarin/ressim/issues/216), rate-to-BHP switch) and B
-   ([#217](https://github.com/sergeyfarin/ressim/issues/217), layered kv/kh) are done; slice C
-   ([#218](https://github.com/sergeyfarin/ressim/issues/218), compositional phase appearance)
-   is open. The parent then needs its closing table and a release recommendation per workflow.
+   ([#216](https://github.com/sergeyfarin/ressim/issues/216), rate-to-BHP switch), B
+   ([#217](https://github.com/sergeyfarin/ressim/issues/217), layered kv/kh) and C
+   ([#218](https://github.com/sergeyfarin/ressim/issues/218), compositional phase appearance) are
+   done. The parent now needs its closing table and a release recommendation per workflow.
 2. [#52 — Run SPE5, then SPE3](https://github.com/sergeyfarin/ressim/issues/52), in the order of
    §4a. The engine enablers, SPE5's published-stop run and its JutulDarcy bands are done; what
    remains is SPE5's published curves, SPE3's 3-D reference, a browser budget and native/WASM

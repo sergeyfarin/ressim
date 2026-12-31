@@ -206,7 +206,7 @@ describe('buildCreatePayloadFromState', () => {
           controlMode: 'rate',
           targetRate: 350,
           targetSurfaceRate: 100,
-          bhpLimit: undefined,
+          bhpLimit: 100, // its configured BHP is its floor under rate control (#250)
           enabled: true,
         },
       },
