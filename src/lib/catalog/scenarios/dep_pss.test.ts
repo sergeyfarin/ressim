@@ -45,14 +45,15 @@ const samplesByRun = new Map<string, Sample[]>();
 /**
  * Run a shipped variant exactly as the app does: payload from the run spec, engine set up by the
  * worker's own function. A hand-written setup here once gave the well a BHP floor the app did not
- * (#250). Each variant is simulated once and shared between tests.
+ * (#250). Each variant is simulated once per solver and shared between tests.
  */
-function run(dimensionKey: string, variantKey: string): Sample[] {
-    const cached = samplesByRun.get(variantKey);
+function run(dimensionKey: string, variantKey: string, solver: 'fim' | 'impes' = 'fim'): Sample[] {
+    const cacheKey = `${variantKey}/${solver}`;
+    const cached = samplesByRun.get(cacheKey);
     if (cached) return cached;
     const [spec] = buildScenarioRunSpecs({ scenarioKey: 'dep_pss', dimensionKey, variantKeys: [variantKey] });
     expect(spec?.variantKey).toBe(variantKey);
-    const payload = buildCreatePayloadForRun(spec);
+    const payload = { ...buildCreatePayloadForRun(spec), fimEnabled: solver === 'fim' };
     const sim = new ReservoirSimulator(payload.nx, payload.ny, payload.nz, Number(payload.porosity));
     configureReservoirSimulator(sim, payload);
     const values: Sample[] = [];
@@ -71,7 +72,7 @@ function run(dimensionKey: string, variantKey: string): Sample[] {
         });
     }
     sim.free();
-    samplesByRun.set(variantKey, values);
+    samplesByRun.set(cacheKey, values);
     return values;
 }
 
@@ -164,6 +165,21 @@ describe('Dietz PSS productivity scenario', () => {
         expect(Math.min(...samples.map((sample) => sample.bhp))).toBeGreaterThan(floor - solverBand);
         expect(Math.abs(final.bhp - floor)).toBeLessThan(solverBand);
         expect(final.reservoirRate).toBeLessThan(0.95 * Number(params.targetProducerRate));
+    }, 120_000);
+
+    // The solver rationale shown in the scenario picker says this; IMPES used to stall here (#209).
+    it('IMPES completes the switch to the BHP floor and matches FIM', async () => {
+        await ensureReady();
+        const fim = run('drainage_shape', 'geom_square');
+        const impes = run('drainage_shape', 'geom_square', 'impes');
+
+        expect(impes).toHaveLength(fim.length);
+        expect(impes.at(-1)!.time).toBeCloseTo(fim.at(-1)!.time, 6);
+        const largestGap = (key: 'bhp' | 'oilRate') =>
+            Math.max(...fim.map((sample, index) => Math.abs(sample[key] - impes[index][key])));
+        // Measured over the nine shipped runs: at most 0.0016 bar and 0.0045 m³/day at any report.
+        expect(largestGap('bhp')).toBeLessThan(0.01);
+        expect(largestGap('oilRate')).toBeLessThan(0.01);
     }, 120_000);
 
     it('recovers the tabulated shape factor of every geometry and well position', async () => {

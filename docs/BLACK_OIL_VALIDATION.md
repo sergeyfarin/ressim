@@ -1353,6 +1353,11 @@ with a target of 20 m³/day on a 290 bar floor. The surface-oil regression uses 
 cell with mobile gas and a non-unit oil FVF, and checks stock-tank oil against the smaller
 of the target and Peaceman deliverability across the switch.
 
+The shipped `dep_pss` scenario crosses the same switch. On the merged tree `87cf9bbb`, run through
+the app's payload and worker setup, IMPES completes all nine runs to day 20 at the 50 bar floor.
+Its final oil rate is within 0.0017 m³/day of FIM. At any report the difference is at most
+0.0045 m³/day in oil rate and 0.0016 bar in flowing BHP. `dep_pss.test.ts` gates the base run.
+
 A year-long report can still exhaust the retry budget in a small isolated cell. The
 1 × 1 × 0.5 m replay at 291 bar with a 290 bar producer floor stops at day zero
 with a 365-day report and completes a 100-day report.
