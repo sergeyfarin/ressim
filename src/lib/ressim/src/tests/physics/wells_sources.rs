@@ -60,7 +60,12 @@ fn physics_wells_sources_gas_injection_surface_totals_match_target_on_both_solve
 
 /// Rock and fluid from the #209/#216 worker payload.
 fn producer_switch_grid(nx: usize, fim_enabled: bool) -> ReservoirSimulator {
-    let mut sim = ReservoirSimulator::new(nx, 1, 1, 0.2);
+    producer_switch_layers(nx, &[100.0], fim_enabled)
+}
+
+/// The same rock and fluid in stacked 1 m layers with these horizontal permeabilities [mD].
+fn producer_switch_layers(nx: usize, perms: &[f64], fim_enabled: bool) -> ReservoirSimulator {
+    let mut sim = ReservoirSimulator::new(nx, 1, perms.len(), 0.2);
     sim.set_fim_enabled(fim_enabled);
     sim.set_cell_dimensions(10.0, 10.0, 1.0).unwrap();
     sim.set_fluid_properties(1.0, 0.5).unwrap();
@@ -77,9 +82,42 @@ fn producer_switch_grid(nx: usize, fim_enabled: bool) -> ReservoirSimulator {
     sim.set_well_control_modes("pressure".to_string(), "rate".to_string());
     sim.set_target_well_surface_rates(0.0, 0.0).unwrap();
     sim.set_well_bhp_limits(0.0, 500.0).unwrap();
-    sim.set_permeability_per_layer(vec![100.0], vec![100.0], vec![10.0])
+    sim.set_permeability_per_layer(perms.to_vec(), perms.to_vec(), vec![10.0; perms.len()])
         .unwrap();
     sim
+}
+
+/// Complete one physical well through every layer of column `i`.
+fn perforate_column(sim: &mut ReservoirSimulator, i: usize, bhp: f64, injector: bool, id: &str) {
+    for k in 0..sim.nz {
+        sim.add_well_with_id(i, 0, k, bhp, 0.1, 0.0, injector, id.to_string())
+            .unwrap();
+    }
+}
+
+/// Put the well `id` on a reservoir (`target`) or surface oil (`surface`) rate with a BHP floor.
+fn schedule_rate(sim: &mut ReservoirSimulator, id: &str, target: f64, surface: f64, floor: f64) {
+    sim.set_well_schedule(
+        id.to_string(),
+        "rate".to_string(),
+        target,
+        surface,
+        floor,
+        true,
+    )
+    .unwrap();
+}
+
+/// Step one report and require that it completes without a solver warning.
+fn step_report(sim: &mut ReservoirSimulator, dt: f64, label: &str) {
+    let end = sim.get_time() + dt;
+    sim.step(dt);
+    assert!(
+        (sim.get_time() - end).abs() < 1e-9 && sim.last_solver_warning.is_empty(),
+        "{label}: reached {} of {end} d, {}",
+        sim.get_time(),
+        sim.last_solver_warning
+    );
 }
 
 fn one_cell_rate_producer(fim_enabled: bool, target_m3_day: f64) -> ReservoirSimulator {
@@ -468,6 +506,316 @@ fn physics_wells_sources_zero_rate_producer_produces_nothing_on_both_solvers() {
             (sim.pressure[0] - 300.0).abs() < 1e-8,
             "fim_enabled={fim_enabled}: p = {}",
             sim.pressure[0]
+        );
+    }
+}
+
+const MULTI_COMPLETION_FLOOR_BAR: f64 = 290.0;
+/// Explicit wellbore density, so the head offset is known without the engine's mixture rule.
+const MULTI_COMPLETION_WELLBORE_KG_M3: f64 = 900.0;
+
+/// A column of one-cell layers at 300 bar whose only well is a fully perforated producer (#318).
+fn multi_completion_rate_producer(perms: &[f64], gravity: bool, target: f64) -> ReservoirSimulator {
+    let mut sim = producer_switch_layers(1, perms, false);
+    sim.set_gravity_enabled(gravity);
+    perforate_column(&mut sim, 0, MULTI_COMPLETION_FLOOR_BAR, false, "producer");
+    for well in &mut sim.wells {
+        well.wellbore_density_kg_m3 = Some(MULTI_COMPLETION_WELLBORE_KG_M3);
+    }
+    schedule_rate(
+        &mut sim,
+        "producer",
+        target,
+        f64::NAN,
+        MULTI_COMPLETION_FLOOR_BAR,
+    );
+    sim.test_completion_rates = Some(Vec::new());
+    sim
+}
+
+/// Surface water and oil in place [Sm³] of every cell, from the documented property laws.
+fn switch_grid_inventory_sm3(sim: &ReservoirSimulator) -> [f64; 2] {
+    let mut inventory = [0.0; 2];
+    for id in 0..sim.pressure.len() {
+        let dp = sim.pressure[id] - 300.0;
+        let pore_volume = 20.0 * crate::math::exp(1e-6 * dp);
+        let x = 1e-5 * dp;
+        inventory[0] += sim.sat_water[id] * pore_volume * (1.0 + x + 0.5 * x * x);
+        inventory[1] += (1.0 - sim.sat_water[id]) * pore_volume * crate::math::exp(1e-4 * dp);
+    }
+    inventory
+}
+
+#[test]
+fn physics_wells_sources_impes_multi_completion_producer_crosses_minimum_bhp() {
+    const TARGET: f64 = 1.0;
+    let mobility = |sw: f64| {
+        let se = (sw - 0.1) / 0.8;
+        (1.0 - se).powi(2) + se.powi(2) / 0.5
+    };
+    for (perms, gravity) in [
+        ([100.0, 100.0], false),
+        ([200.0, 20.0], false),
+        ([200.0, 20.0], true),
+    ] {
+        for report_dt in [1.0, 0.0625, 0.0005] {
+            let label = format!("perms {perms:?}, gravity {gravity}, report {report_dt}");
+            let mut sim = multi_completion_rate_producer(&perms, gravity, TARGET);
+            let initial = switch_grid_inventory_sm3(&sim);
+            let (mut saw_rate, mut saw_limited) = (false, false);
+            // A short first report puts a point on rate control before a long one crosses.
+            step_report(&mut sim, 0.0005, &label);
+            for _ in 0..(if report_dt < 0.01 { 200 } else { 3 }) {
+                let start_sw = sim.sat_water.clone();
+                let substeps = sim.rate_history().len();
+                step_report(&mut sim, report_dt, &label);
+                // Only a one-substep report starts from a state seen here.
+                if sim.rate_history().len() != substeps + 1 {
+                    continue;
+                }
+                let limited = sim
+                    .rate_history()
+                    .last()
+                    .unwrap()
+                    .producer_bhp_limited_fraction
+                    == 1.0;
+                let deliverable: Vec<f64> = (0..2)
+                    .map(|k| {
+                        let head = if gravity {
+                            MULTI_COMPLETION_WELLBORE_KG_M3 * 9.806_65 * k as f64 * 1e-5
+                        } else {
+                            0.0
+                        };
+                        let pi =
+                            producer_switch_well_index() * perms[k] / 100.0 * mobility(start_sw[k]);
+                        pi * (sim.pressure[k] - MULTI_COMPLETION_FLOOR_BAR - head).max(0.0)
+                    })
+                    .collect();
+                let total_deliverable: f64 = deliverable.iter().sum();
+                let rates = &sim
+                    .test_completion_rates
+                    .as_ref()
+                    .unwrap()
+                    .last()
+                    .unwrap()
+                    .rates;
+                let total = rates[0][3] + rates[1][3];
+                assert!(
+                    (total - TARGET.min(total_deliverable)).abs() < 1e-8,
+                    "{label}, t={}: rate {total}, deliverable {total_deliverable}",
+                    sim.get_time()
+                );
+                if limited {
+                    saw_limited = true;
+                    assert!(total_deliverable <= TARGET + 1e-8, "{label}");
+                    for k in 0..2 {
+                        assert!((rates[k][3] - deliverable[k]).abs() < 1e-8, "{label}");
+                    }
+                } else {
+                    saw_rate = true;
+                    assert!(!saw_limited, "{label}: returned to rate control");
+                    assert!(total_deliverable >= TARGET - 1e-8, "{label}");
+                }
+            }
+            assert!(saw_limited && (saw_rate || report_dt > 0.01), "{label}");
+            assert_eq!(
+                sim.wells[0].flowing_bhp,
+                Some(MULTI_COMPLETION_FLOOR_BAR),
+                "{label}"
+            );
+
+            // Every accepted substep, including those inside a long report.
+            let mut produced = [0.0; 2];
+            for point in sim.test_completion_rates.as_ref().unwrap() {
+                let total: f64 = point.rates.iter().map(|rate| rate[3]).sum();
+                assert!(total <= TARGET + 1e-8, "{label}: rate {total}");
+                for rate in &point.rates {
+                    produced[0] += rate[0] * point.dt_days;
+                    produced[1] += rate[1] * point.dt_days;
+                }
+            }
+            let last = switch_grid_inventory_sm3(&sim);
+            for phase in 0..2 {
+                assert!(
+                    (last[phase] + produced[phase] - initial[phase]).abs() < 1e-6 * initial[phase],
+                    "{label}: phase {phase} in place {} + produced {} != {}",
+                    last[phase],
+                    produced[phase],
+                    initial[phase]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn physics_wells_sources_impes_symmetric_completions_match_one_cell_at_half_target() {
+    for report_dt in [1.0, 0.0625, 0.004] {
+        let mut pair = multi_completion_rate_producer(&[100.0, 100.0], false, 1.0);
+        let mut single = one_cell_rate_producer(false, 0.5);
+        for report in 1..=20 {
+            let label = format!("report {report} of {report_dt} d");
+            step_report(&mut pair, report_dt, &label);
+            step_report(&mut single, report_dt, &label);
+            for k in 0..2 {
+                assert!(
+                    (pair.pressure[k] / single.pressure[0] - 1.0).abs() < 1e-6,
+                    "{label}: layer {k} at {} bar, one cell at {} bar",
+                    pair.pressure[k],
+                    single.pressure[0]
+                );
+            }
+            let rate = |sim: &ReservoirSimulator| {
+                sim.rate_history()
+                    .last()
+                    .unwrap()
+                    .total_production_liquid_reservoir
+            };
+            // A cell 1e-6 of its pressure from the floor delivers this much, so a late rate
+            // that has decayed to nothing is not held to a relative match.
+            let floor_rate = 1e-6 * producer_switch_well_index();
+            assert!(
+                (rate(&pair) - 2.0 * rate(&single)).abs() < 1e-6 * rate(&pair).max(floor_rate),
+                "{label}: {} against twice {}",
+                rate(&pair),
+                rate(&single)
+            );
+        }
+    }
+}
+
+#[test]
+fn physics_wells_sources_impes_multi_completion_producer_returns_to_rate() {
+    const TARGET: f64 = 0.96;
+    for gravity in [false, true] {
+        for report_dt in [0.25, 10.0] {
+            let label = format!("gravity {gravity}, report {report_dt}");
+            let mut sim = producer_switch_layers(5, &[200.0, 20.0], false);
+            sim.set_gravity_enabled(gravity);
+            sim.set_initial_pressure(280.0);
+            perforate_column(&mut sim, 0, 290.0, false, "producer");
+            perforate_column(&mut sim, 4, 400.0, true, "injector");
+            schedule_rate(&mut sim, "producer", TARGET, f64::NAN, 290.0);
+            sim.set_well_schedule(
+                "injector".to_string(),
+                "pressure".to_string(),
+                f64::NAN,
+                f64::NAN,
+                400.0,
+                true,
+            )
+            .unwrap();
+            for _ in 0..20 {
+                step_report(&mut sim, report_dt, &label);
+            }
+
+            let history = sim.rate_history();
+            assert_eq!(
+                history.first().unwrap().producer_bhp_limited_fraction,
+                1.0,
+                "{label}"
+            );
+            let last = history.last().unwrap();
+            assert_eq!(last.producer_bhp_limited_fraction, 0.0, "{label}");
+            assert!((last.total_production_liquid_reservoir - TARGET).abs() < 1e-8);
+            assert!(
+                history
+                    .iter()
+                    .all(|point| point.total_production_liquid_reservoir <= TARGET + 1e-8),
+                "{label}"
+            );
+        }
+    }
+}
+
+/// Layers with different water cuts, so moving flow between them changes the oil a reservoir
+/// rate carries. The surface target must still be met exactly, then the floor's deliverability.
+#[test]
+fn physics_wells_sources_impes_multi_completion_surface_oil_target_crosses_minimum_bhp() {
+    const TARGET: f64 = 0.5;
+    let mut sim = multi_completion_rate_producer(&[200.0, 20.0], false, 0.0);
+    sim.sat_water = vec![0.6, 0.2];
+    sim.sat_oil = vec![0.4, 0.8];
+    schedule_rate(
+        &mut sim,
+        "producer",
+        f64::NAN,
+        TARGET,
+        MULTI_COMPLETION_FLOOR_BAR,
+    );
+    for _ in 0..200 {
+        step_report(&mut sim, 0.0005, "surface oil target");
+    }
+
+    let (mut saw_rate, mut saw_limited) = (false, false);
+    let points = sim.test_completion_rates.as_ref().unwrap();
+    assert_eq!(points.len(), sim.rate_history().len());
+    for (point, report) in points.iter().zip(sim.rate_history()) {
+        let oil: f64 = point.rates.iter().map(|rate| rate[1]).sum();
+        if report.producer_bhp_limited_fraction == 1.0 {
+            saw_limited = true;
+            assert!(oil <= TARGET + 1e-8, "t={}: {oil}", point.time);
+        } else {
+            saw_rate = true;
+            assert!((oil - TARGET).abs() < 1e-8, "t={}: {oil}", point.time);
+        }
+    }
+    assert!(saw_rate && saw_limited);
+}
+
+#[test]
+fn physics_wells_sources_impes_multi_completion_zero_target_delivers_nothing() {
+    for surface_target in [false, true] {
+        let mut sim = producer_switch_layers(3, &[200.0, 20.0], false);
+        perforate_column(&mut sim, 0, 290.0, false, "shut");
+        perforate_column(&mut sim, 2, 250.0, false, "drain");
+        let (target, surface) = if surface_target {
+            (f64::NAN, 0.0)
+        } else {
+            (0.0, f64::NAN)
+        };
+        schedule_rate(&mut sim, "shut", target, surface, 290.0);
+        schedule_rate(&mut sim, "drain", 5.0, f64::NAN, 250.0);
+        // One layer of the shut well holds no mobile oil, so an oil-rate test alone would let
+        // its water flow.
+        sim.sat_water[0] = 0.9;
+        sim.sat_oil[0] = 0.1;
+        sim.test_completion_rates = Some(Vec::new());
+        for _ in 0..3 {
+            step_report(&mut sim, 1.0, "zero target");
+        }
+        assert!(sim.pressure[0] < 290.0, "{}", sim.pressure[0]);
+        let points = sim.test_completion_rates.as_ref().unwrap();
+        assert!(
+            points
+                .iter()
+                .all(|point| point.rates[0] == [0.0; 4] && point.rates[1] == [0.0; 4])
+        );
+        assert!(points.iter().any(|point| point.rates[2][3] > 0.0));
+    }
+}
+
+/// Contrasting layers can use every active-set pass before the open completions settle. The
+/// volume solve must then still correct the matrix that was assembled. When it corrected another
+/// one it failed and cut the timestep: these runs took 121 and 59 substeps instead of 9 and 6.
+#[test]
+fn physics_wells_sources_impes_multi_completion_contrasting_layers_keep_their_timestep() {
+    for (perms, gravity, target) in [
+        (&[1000.0, 100.0, 1.0, 1000.0, 1.0, 10.0][..], false, 3.0),
+        (&[30.0, 10.0, 1.0, 30.0, 100.0, 3.0, 1.0][..], true, 10.0),
+    ] {
+        let label = format!("perms {perms:?}");
+        let mut sim = multi_completion_rate_producer(perms, gravity, target);
+        for _ in 0..5 {
+            step_report(&mut sim, 0.01, &label);
+        }
+        let history = sim.rate_history();
+        assert!(history.len() <= 15, "{label}: {} substeps", history.len());
+        assert!(
+            history
+                .iter()
+                .all(|point| point.total_production_liquid_reservoir <= target + 1e-8),
+            "{label}"
         );
     }
 }

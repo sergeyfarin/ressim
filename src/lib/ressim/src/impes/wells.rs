@@ -1,10 +1,10 @@
 //! Well terms of the IMPES pressure equation.
 //!
-//! Three kinds of completion can enter the pressure matrix as `PI·(p − p_conn)`:
+//! Four kinds of completion can enter the pressure matrix as `PI·(p − p_conn)`:
 //!
 //! - A **BHP-controlled** completion, whose connection pressure `bhp + head` is known.
-//! - A completion of a **rate-controlled well with more than one completion**. Its BHP is an
-//!   extra unknown of the pressure system, fixed by the well's rate:
+//! - A completion of a **rate-controlled injector with more than one completion**. Its BHP is
+//!   an extra unknown of the pressure system, fixed by the well's rate:
 //!   `Σ_k PI_k·(p_k − bhp − head_k) = Q`. The split of `Q` between completions is then implicit.
 //!   It used to be computed from the beginning-of-substep pressures and held fixed, and with
 //!   poorly communicating layers that explicit split went bang-bang: a layer taking 37 m³/day in
@@ -13,15 +13,22 @@
 //!   (#10).
 //! - A **single-completion rate producer** when its BHP floor binds. Its piecewise-linear
 //!   connection law can be solved in the cell pressure row without an extra BHP unknown (#209).
+//! - A completion of a **multi-completion rate producer**. It shares the injector's extra BHP
+//!   unknown, and the well also switches to and from its BHP floor within the solve (#318).
+//!   For given cell pressures the BHP is exact: the one that meets the target, or the floor
+//!   when that is higher.
 //!
-//! Either kind is **active** only while it flows the way its well does, the same sign test
+//! Every kind is **active** only while it flows the way its well does, the same sign test
 //! transport and FIM's connection law apply. The pressure equation used to keep a completion
 //! flowing the wrong way, crossflowing back into the formation, while transport shut it (#10).
 
 use nalgebra::DVector;
+use sprs::CsMat;
 
 use crate::ReservoirSimulator;
-use crate::well_control::{ResolvedWellControl, WellControlDecision, WellControlGroupKey};
+use crate::well_control::{
+    ResolvedWellControl, WellControlConfig, WellControlDecision, WellControlGroupKey,
+};
 
 /// Re-solves allowed while active completions and BHP-limit switches settle; the last is kept.
 pub(crate) const MAX_ACTIVE_SET_PASSES: usize = 8;
@@ -51,8 +58,8 @@ struct ImplicitRateWell {
     terms: Vec<usize>,
     /// Signed total reservoir rate [m³/day]: positive out of the formation.
     target_m3_day: f64,
+    /// The injector's BHP ceiling.
     bhp_limit_bar: f64,
-    injector: bool,
     bhp_bar: f64,
     /// The solved BHP breached the limit this substep, so the well is held at the limit.
     limited: bool,
@@ -98,15 +105,144 @@ impl BoundedProducer {
     }
 }
 
-impl ImplicitRateWell {
-    fn breaches_limit(&self, bhp_bar: f64) -> bool {
-        if !self.bhp_limit_bar.is_finite() {
-            return false;
-        }
-        if self.injector {
-            bhp_bar > self.bhp_limit_bar
+/// One completion of a [`SharedBhpProducer`].
+struct SharedCompletion {
+    entry: usize,
+    cell: usize,
+    productivity_index: f64,
+    head_offset_bar: f64,
+    /// What one reservoir m³ from this completion counts towards the well's target: 1 for a
+    /// reservoir-rate target, or its surface oil [Sm³] at the substep-start phase split.
+    target_weight: f64,
+}
+
+/// A rate-controlled producer whose completions share one BHP with a floor (#318).
+struct SharedBhpProducer {
+    completions: Vec<SharedCompletion>,
+    bhp_limit_bar: f64,
+    /// Reservoir [m³/day] or surface oil [Sm³/day] rate, matching the completions' weights.
+    target: f64,
+    /// State used in the initial pressure operator. The volume solve re-evaluates it.
+    assembled: SharedBhpState,
+}
+
+/// The control a [`SharedBhpProducer`] is on for one set of cell pressures.
+struct SharedBhpState {
+    bhp_bar: f64,
+    /// At the BHP floor because the floor cannot deliver more than the target.
+    limited: bool,
+    /// `∂q/∂(p − bhp)` per completion: its productivity index while it flows, otherwise zero.
+    slopes: Vec<f64>,
+}
+
+impl SharedBhpState {
+    fn is_shut(&self) -> bool {
+        self.slopes.iter().all(|slope| *slope == 0.0)
+    }
+
+    fn same_branch(&self, other: &Self) -> bool {
+        self.limited == other.limited && self.slopes == other.slopes
+    }
+}
+
+impl SharedBhpProducer {
+    /// Cell pressure at the well's datum, where a completion stops flowing.
+    fn datum_pressure(completion: &SharedCompletion, pressures: &[f64]) -> f64 {
+        pressures[completion.cell] - completion.head_offset_bar
+    }
+
+    /// The BHP that meets the target at these cell pressures, or the floor when it is higher.
+    fn state_at(&self, pressures: &[f64]) -> SharedBhpState {
+        let mut datum_pressures: Vec<(f64, f64)> = self
+            .completions
+            .iter()
+            .map(|completion| {
+                (
+                    Self::datum_pressure(completion, pressures),
+                    completion.target_weight * completion.productivity_index,
+                )
+            })
+            .collect();
+        datum_pressures.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let highest = datum_pressures[0].0;
+        let at_limit: f64 = datum_pressures
+            .iter()
+            .map(|(pressure, slope)| slope * (pressure - self.bhp_limit_bar).max(0.0))
+            .sum();
+
+        let (bhp_bar, limited) = if self.target == 0.0 {
+            // Shut every completion, also one whose flow would not count towards the target.
+            (
+                highest.max(self.bhp_limit_bar),
+                highest <= self.bhp_limit_bar,
+            )
+        } else if at_limit <= self.target {
+            (self.bhp_limit_bar, true)
         } else {
-            bhp_bar < self.bhp_limit_bar
+            // The rate is piecewise linear in BHP. Add completions from the highest pressure
+            // down until the BHP that meets the target shuts the rest.
+            let (mut slope_sum, mut weighted_pressure) = (0.0, 0.0);
+            let mut bhp_bar = self.bhp_limit_bar;
+            for (n, (pressure, slope)) in datum_pressures.iter().enumerate() {
+                slope_sum += slope;
+                weighted_pressure += slope * (pressure - self.bhp_limit_bar);
+                if slope_sum > 0.0 {
+                    bhp_bar = self.bhp_limit_bar + (weighted_pressure - self.target) / slope_sum;
+                    if datum_pressures
+                        .get(n + 1)
+                        .is_none_or(|next| next.0 <= bhp_bar)
+                    {
+                        break;
+                    }
+                }
+            }
+            (bhp_bar, false)
+        };
+        let slopes = self
+            .completions
+            .iter()
+            .map(|completion| {
+                if Self::datum_pressure(completion, pressures) > bhp_bar {
+                    completion.productivity_index
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        SharedBhpState {
+            bhp_bar,
+            limited,
+            slopes,
+        }
+    }
+
+    /// At the floor with every completion open.
+    fn open_at_limit(&self) -> SharedBhpState {
+        SharedBhpState {
+            bhp_bar: self.bhp_limit_bar,
+            limited: true,
+            slopes: self
+                .completions
+                .iter()
+                .map(|completion| completion.productivity_index)
+                .collect(),
+        }
+    }
+
+    /// The well row's coefficients: its diagonal, then one per completion's cell pressure.
+    /// At the floor, or with nothing flowing, the row pins the BHP.
+    fn row(&self, state: &SharedBhpState) -> (f64, Vec<f64>) {
+        let slopes: Vec<f64> = self
+            .completions
+            .iter()
+            .zip(&state.slopes)
+            .map(|(completion, slope)| completion.target_weight * slope)
+            .collect();
+        let diagonal: f64 = slopes.iter().sum();
+        if state.limited || diagonal <= 0.0 {
+            (1.0, vec![0.0; slopes.len()])
+        } else {
+            (diagonal, slopes.iter().map(|slope| -slope).collect())
         }
     }
 }
@@ -120,12 +256,18 @@ pub(crate) struct WellSystem {
     /// Entries (indices into `ReservoirSimulator::wells`) whose rate is a fixed source.
     fixed_rate_entries: Vec<usize>,
     bounded_producers: Vec<BoundedProducer>,
+    shared_bhp_producers: Vec<SharedBhpProducer>,
 }
 
 impl WellSystem {
-    /// Unknowns of the extended system: cell pressures, then one BHP per implicit well.
+    /// Unknowns of the extended system: cell pressures, then one BHP per implicit well and one
+    /// per shared-BHP producer.
     pub(crate) fn unknowns(&self) -> usize {
-        self.n_cells + self.implicit_wells.len()
+        self.n_cells + self.implicit_wells.len() + self.shared_bhp_producers.len()
+    }
+
+    fn shared_row(&self, producer: usize) -> usize {
+        self.n_cells + self.implicit_wells.len() + producer
     }
 
     pub(crate) fn has_fixed_rate(&self, entry: usize) -> bool {
@@ -137,6 +279,11 @@ impl WellSystem {
         self.bounded_producers
             .iter()
             .any(|well| well.entry == entry)
+            || self
+                .shared_bhp_producers
+                .iter()
+                .flat_map(|well| &well.completions)
+                .any(|completion| completion.entry == entry)
     }
 
     fn connection_pressure(&self, term: &CompletionTerm) -> f64 {
@@ -164,6 +311,9 @@ impl WellSystem {
         }
         for (g, well) in self.implicit_wells.iter().enumerate() {
             x[self.n_cells + g] = well.bhp_bar;
+        }
+        for (g, well) in self.shared_bhp_producers.iter().enumerate() {
+            x[self.shared_row(g)] = well.assembled.bhp_bar;
         }
         x
     }
@@ -233,6 +383,30 @@ impl WellSystem {
                 b[well_row] -= well.target_m3_day;
             }
         }
+        for (g, well) in self.shared_bhp_producers.iter().enumerate() {
+            let well_row = self.shared_row(g);
+            let state = &well.assembled;
+            let (diagonal, coefficients) = well.row(state);
+            let on_rate = !state.limited && !state.is_shut();
+            b[well_row] = if on_rate { -well.target } else { state.bhp_bar };
+            rows.push(well_row);
+            cols.push(well_row);
+            vals.push(diagonal);
+            // Couplings are kept when zero, so the volume solve can switch them on.
+            for ((completion, slope), coefficient) in
+                well.completions.iter().zip(&state.slopes).zip(coefficients)
+            {
+                vals[diag_positions[completion.cell]] += slope;
+                b[completion.cell] += slope * completion.head_offset_bar;
+                rows.push(completion.cell);
+                cols.push(well_row);
+                vals.push(-slope);
+                rows.push(well_row);
+                cols.push(completion.cell);
+                vals.push(coefficient);
+                b[well_row] += coefficient * completion.head_offset_bar;
+            }
+        }
 
         let mut diag = vec![0.0f64; n];
         for idx in 0..vals.len() {
@@ -246,6 +420,31 @@ impl WellSystem {
                 .map(|d| if d.abs() > f64::EPSILON { 1.0 / d } else { 1.0 }),
         );
         (rows, cols, vals, b, diag_inv)
+    }
+
+    /// Re-derive the shared-BHP producers' control and flowing completions. Returns whether to
+    /// re-solve. The volume solve evaluates both again, so this need not settle, but it subtracts
+    /// the assembled slopes: call this only when `assemble` follows.
+    pub(crate) fn update_shared_bhp_producers(&mut self, solution: &DVector<f64>) -> bool {
+        let mut changed = false;
+        for well in &mut self.shared_bhp_producers {
+            let next = well.state_at(&solution.as_slice()[..self.n_cells]);
+            if next.same_branch(&well.assembled) {
+                continue;
+            }
+            // As for a single completion: a long trial on rate can drain every completion's cell
+            // past the floor, and a shut one can refill past the target. Visit the sloped floor
+            // branch between them.
+            let jumped = (!well.assembled.limited && next.is_shut())
+                || (well.assembled.is_shut() && !next.limited);
+            well.assembled = if jumped && well.target > 0.0 {
+                well.open_at_limit()
+            } else {
+                next
+            };
+            changed = true;
+        }
+        changed
     }
 
     /// Update the single-completion producers' pressure branches. Returns whether to re-solve.
@@ -284,7 +483,7 @@ impl WellSystem {
                 continue;
             }
             let bhp = solution[self.n_cells + g];
-            if well.breaches_limit(bhp) {
+            if bhp > well.bhp_limit_bar {
                 well.limited = true;
                 well.bhp_bar = well.bhp_limit_bar;
                 changed = true;
@@ -331,7 +530,7 @@ impl WellSystem {
         controls
     }
 
-    /// Apply the bounded connection law at the pressure used by transport.
+    /// Apply the bounded producers' rate and BHP limits at the pressure used by transport.
     pub(crate) fn bounded_producer_controls(
         &self,
         pressures: &[f64],
@@ -353,9 +552,29 @@ impl WellSystem {
                 };
             }
         }
+        for well in &self.shared_bhp_producers {
+            let state = well.state_at(pressures);
+            for (completion, slope) in well.completions.iter().zip(&state.slopes) {
+                if let Some(control) = &mut controls[completion.entry] {
+                    control.bhp_limited = state.limited;
+                    control.flowing_bhp = Some(state.bhp_bar);
+                    control.decision = if state.limited {
+                        WellControlDecision::Bhp {
+                            bhp_bar: state.bhp_bar,
+                        }
+                    } else {
+                        let drawdown = SharedBhpProducer::datum_pressure(completion, pressures)
+                            - state.bhp_bar;
+                        WellControlDecision::Rate {
+                            q_m3_day: slope * drawdown,
+                        }
+                    };
+                }
+            }
+        }
     }
 
-    /// Replace the assembled producer slope with the derivative at the current iterate.
+    /// Replace the assembled producer slopes with the derivatives at the current iterate.
     pub(crate) fn correct_bounded_producer_slopes(
         &self,
         pressures: &[f64],
@@ -372,6 +591,47 @@ impl WellSystem {
             } else {
                 1.0
             };
+        }
+        for well in &self.shared_bhp_producers {
+            let state = well.state_at(pressures);
+            for (n, completion) in well.completions.iter().enumerate() {
+                let diag = &mut vals[diag_positions[completion.cell]];
+                *diag += state.slopes[n] - well.assembled.slopes[n];
+                diag_inv[completion.cell] = if diag.abs() > f64::EPSILON {
+                    1.0 / *diag
+                } else {
+                    1.0
+                };
+            }
+        }
+    }
+
+    /// Write the shared-BHP producers' rows and couplings at the current iterate into the
+    /// correction matrix. Their BHP is exact at every iterate, so these rows have no residual:
+    /// on rate they give the BHP change that keeps the target, at the floor they hold it.
+    pub(crate) fn correct_shared_bhp_rows(
+        &self,
+        pressures: &[f64],
+        matrix: &mut CsMat<f64>,
+        diag_inv: &mut DVector<f64>,
+    ) {
+        for (g, well) in self.shared_bhp_producers.iter().enumerate() {
+            let well_row = self.shared_row(g);
+            let state = well.state_at(pressures);
+            let (diagonal, coefficients) = well.row(&state);
+            let mut set = |row: usize, col: usize, value: f64| {
+                *matrix
+                    .get_mut(row, col)
+                    .expect("pressure operator has every shared-BHP coupling") = value;
+            };
+            set(well_row, well_row, diagonal);
+            diag_inv[well_row] = 1.0 / diagonal;
+            for ((completion, slope), coefficient) in
+                well.completions.iter().zip(&state.slopes).zip(coefficients)
+            {
+                set(completion.cell, well_row, -slope);
+                set(well_row, completion.cell, coefficient);
+            }
         }
     }
 
@@ -419,6 +679,7 @@ impl ReservoirSimulator {
         let mut implicit_keys: Vec<WellControlGroupKey> = Vec::new();
         let mut fixed_rate_entries = Vec::new();
         let mut bounded_producers = Vec::new();
+        let mut shared_bhp_producers = Vec::new();
 
         for (entry, well) in self.wells.iter().enumerate() {
             let Some(control) = well_controls[entry] else {
@@ -426,9 +687,20 @@ impl ReservoirSimulator {
             };
             let cell = self.idx(well.i, well.j, well.k);
             let config = self.well_control_config(well);
+            let group = self.well_control_group_indices(well);
+            if !well.injector && config.rate_controlled && group.len() > 1 {
+                // One system per physical well, built at its first completion.
+                if group[0] == entry {
+                    shared_bhp_producers.push(self.shared_bhp_producer(
+                        &group,
+                        &config,
+                        well_controls,
+                    ));
+                }
+                continue;
+            }
             if !well.injector
                 && config.rate_controlled
-                && self.well_control_group_indices(well).len() == 1
                 && config.bhp_limit.is_finite()
                 && well.productivity_index.is_finite()
                 && well.productivity_index > 0.0
@@ -506,7 +778,6 @@ impl ReservoirSimulator {
                                 terms: Vec::new(),
                                 target_m3_day: 0.0,
                                 bhp_limit_bar: self.well_control_config(well).bhp_limit,
-                                injector: well.injector,
                                 bhp_bar: bhp_guess,
                                 limited: false,
                             });
@@ -534,6 +805,7 @@ impl ReservoirSimulator {
             active: Vec::new(),
             fixed_rate_entries,
             bounded_producers,
+            shared_bhp_producers,
         };
         system.active = system
             .terms
@@ -541,5 +813,56 @@ impl ReservoirSimulator {
             .map(|term| system.flows(term, self.pressure[term.cell]))
             .collect();
         system
+    }
+
+    /// The shared-BHP system of the rate producer whose completions are `group`.
+    fn shared_bhp_producer(
+        &self,
+        group: &[usize],
+        config: &WellControlConfig,
+        well_controls: &[Option<ResolvedWellControl>],
+    ) -> SharedBhpProducer {
+        let completions = group
+            .iter()
+            .map(|&entry| {
+                let well = &self.wells[entry];
+                // Transport uses the substep-start phase split and FVF, so the target does too.
+                let target_weight = match (config.target_surface_rate_m3_day, well_controls[entry])
+                {
+                    (Some(_), Some(control)) => {
+                        let state = self.producer_control_state_from_resolved_control(
+                            well,
+                            control,
+                            &self.pressure,
+                        );
+                        state.oil_fraction / state.oil_fvf
+                    }
+                    _ => 1.0,
+                };
+                SharedCompletion {
+                    entry,
+                    cell: self.idx(well.i, well.j, well.k),
+                    productivity_index: well.productivity_index,
+                    head_offset_bar: well.head_offset_bar,
+                    target_weight,
+                }
+            })
+            .collect();
+        let mut producer = SharedBhpProducer {
+            completions,
+            bhp_limit_bar: config.bhp_limit,
+            target: config
+                .target_surface_rate_m3_day
+                .or(config.target_rate_m3_day)
+                .unwrap_or(0.0)
+                .max(0.0),
+            assembled: SharedBhpState {
+                bhp_bar: config.bhp_limit,
+                limited: true,
+                slopes: Vec::new(),
+            },
+        };
+        producer.assembled = producer.state_at(&self.pressure);
+        producer
     }
 }

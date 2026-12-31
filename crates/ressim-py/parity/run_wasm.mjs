@@ -33,7 +33,15 @@ function runCase(c) {
     sim.setCapillaryParams(0.0, 2.0)
     sim.setFluidProperties(c.mu_o, c.mu_w)
     sim.addWellWithId(0, 0, 0, c.injector_bhp, 0.1, 0.0, true, 'inj')
-    sim.addWellWithId(c.nx - 1, 0, 0, c.producer_bhp, 0.1, 0.0, false, 'prod')
+    // On a rate target the producer is completed in every layer and `producer_bhp` is its floor.
+    const layers = c.producer_rate ? c.nz : 1
+    for (let k = 0; k < layers; k += 1) {
+        sim.addWellWithId(c.nx - 1, 0, k, c.producer_bhp, 0.1, 0.0, false, 'prod')
+    }
+    if (c.producer_rate) {
+        sim.setWellSchedule('inj', 'pressure', NaN, NaN, c.injector_bhp, true)
+        sim.setWellSchedule('prod', 'rate', c.producer_rate, NaN, c.producer_bhp, true)
+    }
 
     for (let i = 0; i < c.steps; i += 1) sim.step(c.dt_days)
 
