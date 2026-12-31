@@ -39,7 +39,14 @@ def run_case(c: dict) -> "ressim.Simulator":
     # completions into physical wells, so a client using the other one is not running the same
     # case. The browser only exposes this form, so both runners use it.
     sim.add_well_with_id(0, 0, 0, c["injector_bhp"], 0.1, 0.0, True, "inj")
-    sim.add_well_with_id(c["nx"] - 1, 0, 0, c["producer_bhp"], 0.1, 0.0, False, "prod")
+    # On a rate target the producer is completed in every layer and `producer_bhp` is its floor.
+    rate = c.get("producer_rate")
+    for k in range(c["nz"] if rate else 1):
+        sim.add_well_with_id(c["nx"] - 1, 0, k, c["producer_bhp"], 0.1, 0.0, False, "prod")
+    if rate:
+        nan = float("nan")
+        sim.set_well_schedule("inj", "pressure", nan, nan, c["injector_bhp"], True)
+        sim.set_well_schedule("prod", "rate", rate, nan, c["producer_bhp"], True)
     for _ in range(c["steps"]):
         sim.step(c["dt_days"])
     return sim
@@ -148,6 +155,12 @@ def check_case(c: dict, reference: dict, failures: list[str]) -> None:
             f"{name}: front swept {swept} of {cell_count} cells; parity on a uniform field proves "
             "nothing. Retune this case's step count in cases.json."
         )
+
+    # A rate-controlled producer is here for the switch to its floor, so the run must contain both.
+    if c.get("producer_rate"):
+        limited = {point["producer_bhp_limited_fraction"] for point in native_history}
+        if not {0.0, 1.0} <= limited:
+            sink.append(f"{name}: the producer never switched control; retune it in cases.json")
 
     solver = "FIM  " if c.get("fim") else "IMPES"
     worst_cell = max(

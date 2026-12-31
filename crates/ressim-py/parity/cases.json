@@ -81,6 +81,19 @@
       "strict": true,
       "bit_identical": true,
       "dt_days": 0.05
+    },
+    {
+      "id": "multi-completion-switch",
+      "why": "An IMPES producer completed in three layers, on a rate target its BHP floor limits for part of the run. The completions share one BHP that is solved with the cell pressures (#318), and no catalog setup reaches that code: every multi-completion producer there is on BHP. Held to bit identity.",
+      "nx": 12,
+      "nz": 3,
+      "steps": 4,
+      "dt_days": 0.05,
+      "fim": false,
+      "producer_rate": 1000.0,
+      "producer_bhp": 250.0,
+      "strict": true,
+      "bit_identical": true
     }
   ]
 }
