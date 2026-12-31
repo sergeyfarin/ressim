@@ -23,7 +23,7 @@ pub(crate) struct ResolvedWellControl {
     ///
     /// For BHP control this is the target. For rate control it is the pressure
     /// `solve_well_bhp_for_pressures` resolved from the supplied cell pressures.
-    /// IMPES uses it to seed the BHP unknown for a multi-completion rate well.
+    /// IMPES uses it to seed the BHP unknown for a multi-completion rate injector.
     /// Reporting resolves it again at the accepted pressure. The `Well::bhp`
     /// field holds the configured BHP. A disabled well has no flowing pressure.
     pub(crate) flowing_bhp: Option<f64>,
@@ -574,16 +574,10 @@ impl ReservoirSimulator {
             return None;
         }
 
-        // Single-completion producers use the intersection of the rate target and the
-        // BHP connection law. Switching ahead of that intersection overdelivers.
-        // Other well configurations retain their existing margin.
-        let bhp_margin = if !well.injector && wells.len() == 1 {
-            0.0
-        } else {
-            target_rate * 0.05
-        };
-
         if well.injector {
+            // Injectors switch 5% ahead of the limit. Producers switch where the BHP floor
+            // delivers exactly the target, because switching ahead of that overdelivers.
+            let bhp_margin = target_rate * 0.05;
             let bhp_limit = config.bhp_limit;
             let max_achievable_rate = self.total_rate_for_well_bhp(well, pressures, bhp_limit);
             if target_rate >= max_achievable_rate - bhp_margin {
@@ -604,8 +598,15 @@ impl ReservoirSimulator {
             Some((0.5 * (low + high), false))
         } else {
             let bhp_limit = config.bhp_limit;
+            if target_rate == 0.0 {
+                // Shut at the highest completion pressure, whatever phases the well holds.
+                return Some((
+                    group_max_pressure.max(bhp_limit),
+                    group_max_pressure <= bhp_limit,
+                ));
+            }
             let max_achievable_rate = self.total_rate_for_well_bhp(well, pressures, bhp_limit);
-            if target_rate >= max_achievable_rate - bhp_margin {
+            if target_rate >= max_achievable_rate {
                 return Some((bhp_limit, true));
             }
 

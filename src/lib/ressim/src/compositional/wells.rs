@@ -645,9 +645,10 @@ fn check_rate_target(well: &CompositionalWell, target: f64) -> Result<(), WellEr
 
 /// Whether a rate target is close enough to the limit's capacity that the limit should control.
 ///
-/// This is the black-oil hysteresis rule (`well_control.rs`'s `bhp_margin`): a well stays on its
-/// BHP limit until the limit can deliver the target by a margin of 5% of that target. Without the
-/// margin a well sitting exactly at capacity flips control mode on every Newton iterate.
+/// This is the hysteresis rule of black-oil injectors (`well_control.rs`'s `bhp_margin`): a well
+/// stays on its BHP limit until the limit can deliver the target by a margin of 5% of that target.
+/// Without the margin a well sitting exactly at capacity flips control mode on every Newton
+/// iterate. Black-oil IMPES producers need no margin, because the solve carries the switch (#318).
 ///
 /// The margin is 5% of the target itself, with no floor. Until #208 it was floored at one rate
 /// unit, so a target below one m³/day or mol/day kept a well on its limit while the limit

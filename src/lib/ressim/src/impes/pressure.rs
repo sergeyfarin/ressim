@@ -322,7 +322,8 @@ impl ReservoirSimulator {
             solution = solver_result.solution;
             active_set_passes += 1;
             let bounded_changed = well_system.update_bounded_producers(&solution);
-            let other_changed = well_system.update(&solution);
+            let other_changed =
+                well_system.update_shared_bhp_producers(&solution) | well_system.update(&solution);
             if !bounded_changed && !other_changed {
                 break;
             }
@@ -911,6 +912,7 @@ impl ReservoirSimulator {
                     .expect("pressure operator has every cell's storage diagonal") =
                     vals[operator.diag_positions[id]];
             }
+            well_system.correct_shared_bhp_rows(p.as_slice(), matrix, &mut diag_inv);
             #[cfg(test)]
             drop(matrix_profile);
             #[cfg(test)]
