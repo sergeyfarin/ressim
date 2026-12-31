@@ -1353,6 +1353,11 @@ with a target of 20 m³/day on a 290 bar floor. The surface-oil regression uses 
 cell with mobile gas and a non-unit oil FVF, and checks stock-tank oil against the smaller
 of the target and Peaceman deliverability across the switch.
 
+A year-long report can still exhaust the retry budget in a small isolated cell. The
+1 × 1 × 0.5 m replay at 291 bar with a 290 bar producer floor stops at day zero
+with a 365-day report and completes a 100-day report.
+[#319](https://github.com/sergeyfarin/ressim/issues/319)
+
 #### SPE1 cross-solver scorecard
 
 The 30-day cross-solver scorecard changes two IMPES final pressure errors. SPE1 Case 1 improves

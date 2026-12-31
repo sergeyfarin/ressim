@@ -440,7 +440,7 @@ const STEP_LIMIT_MIN_DT_DAYS: f64 = 1e-6;
 /// Limit rejections allowed in one substep; the last one retries at `STEP_LIMIT_MIN_DT_DAYS`.
 const MAX_STEP_LIMIT_RETRIES_PER_SUBSTEP: u32 = 32;
 /// Below this measured exponent a limited change is extrapolated as sublinear in dt; at or above
-/// it the linear retry stands. IMPES's `SATURATED_RESPONSE_EXPONENT`.
+/// it the linear retry stands. Uses the same cutoff as IMPES's `SUBLINEAR_RESPONSE_EXPONENT`.
 const STEP_LIMIT_SUBLINEAR_EXPONENT: f64 = 0.5;
 /// Floor on the exponent a sublinear change is extrapolated with, so one retry never cuts by
 /// more than `(0.9 × limit/change)^10`. IMPES's `MIN_RESPONSE_EXPONENT`.

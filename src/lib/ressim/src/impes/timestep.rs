@@ -149,6 +149,8 @@ const MIN_RETRY_FACTOR: f64 = 0.01;
 /// floor. This gives extrapolation time to clear a short-lived plateau and reserves the
 /// second half of the budget for larger cuts through a persistent one. A response close
 /// to linear keeps the linear rule.
+/// A year-long report can still exhaust those cuts when a small, isolated cell depletes
+/// much faster than the remaining retries can resolve (#319).
 fn sublinear_retry_factor(
     previous_limited_trial: Option<(f64, f64)>,
     trial_dt: f64,
