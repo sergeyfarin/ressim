@@ -1363,6 +1363,52 @@ A year-long report can still exhaust the retry budget in a small isolated cell. 
 with a 365-day report and completes a 100-day report.
 [#319](https://github.com/sergeyfarin/ressim/issues/319)
 
+### #318 — multi-completion IMPES producer transition
+
+A rate-controlled producer with several completions had the same stall. It stopped where its BHP
+floor could deliver 1.05 times the target, because the control was resolved again at the trial
+pressure and a changed mode rejected the substep at any timestep.
+
+The completions share one BHP. For given cell pressures that BHP is exact: the one that meets the
+target, or the floor when that is higher. IMPES now evaluates it at every iterate of the
+volume-balance correction, so the switch happens inside the solve in both directions. The 5% margin
+is gone for producers. Injectors keep it, and still stall at their maximum BHP.
+[#311](https://github.com/sergeyfarin/ressim/issues/311)
+
+A surface-oil target now counts each completion's own oil fraction and FVF at the start of the
+substep. It used to be converted to one reservoir rate before the solve, so oil production missed
+the target when flow moved between layers with different water cuts.
+
+Two stacked 10 × 10 × 1 m cells at 300 bar, one producer through both, target 1 m³/day, floor
+290 bar. The replay is in [#318](https://github.com/sergeyfarin/ressim/issues/318):
+
+| Case | Stopped at on `982d62f7` (d) | On `fb8c9c12` |
+|---|---:|---|
+| 100 mD in both layers, 1-day reports | 0.027954 | reaches day 2 |
+| 200 and 20 mD, 1-day reports | 0.027986 | reaches day 2 |
+| 200 and 20 mD, gravity on, 1-day reports | 0.027867 | reaches day 2 |
+| 100 mD in both layers, 0.0625-day reports | 0.027956 | reaches day 0.1875, all three reports run |
+
+The gated regressions are the `physics_wells_sources_impes_multi_completion_*` tests and
+`physics_wells_sources_impes_symmetric_completions_match_one_cell_at_half_target`. They check:
+
+- each completion's rate against independent Peaceman deliverability at the floor plus its head
+  offset, and the well's total against the smaller of target and deliverability, within
+  1e-8 m³/day;
+- independent water and stock-tank oil inventories, to 1e-6 of the initial inventory;
+- two equal layers against one cell at half the target, to 1e-6 relative;
+- the return from BHP to rate control with injection support, with gravity off and on;
+- a surface-oil target over layers with different water cuts, and a zero target.
+
+**What this does not establish.** The checks cover one- and five-cell columns with two layers and
+no Flow comparison of the switch itself. Coarse report steps still carry IMPES's explicit-transport
+error. Crossflow between completions stays shut, as before.
+
+IMPES can still create oil when a face flow reverses within a substep. A producer that alternates
+between a surface-oil target and its floor can cause this, and so can an alternating rate schedule
+with no limit switch.
+[#321](https://github.com/sergeyfarin/ressim/issues/321)
+
 #### SPE1 cross-solver scorecard
 
 The 30-day cross-solver scorecard changes two IMPES final pressure errors. SPE1 Case 1 improves
