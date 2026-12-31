@@ -258,3 +258,88 @@ fn producer_reporting_uses_same_sampled_near_well_mixture() {
     assert!(sample_fg > 0.0);
     assert!(sample_fw >= 0.0);
 }
+
+/// A phase leaves a cell with that cell's own mobility, also when the flow reverses within the
+/// substep, so a phase that is immobile there stays (#321).
+#[test]
+fn a_reversed_face_takes_nothing_from_a_cell_where_the_phase_is_immobile() {
+    // (three-phase, the immobile phase, its cell's Sw and Sg)
+    for (three_phase, phase, sw, sg) in [
+        (false, "water", 0.1, 0.0),
+        (false, "oil", 0.9, 0.0),
+        (true, "water", 0.1, 0.2),
+        (true, "oil", 0.9, 0.0),
+        (true, "gas", 0.4, 0.05),
+    ] {
+        for mobile in [0, 1] {
+            let label = format!("three-phase {three_phase}, {phase}, mobile in cell {mobile}");
+            let immobile = 1 - mobile;
+            let mut sim = ReservoirSimulator::new(2, 1, 1, 0.2);
+            sim.set_initial_pressure(300.0);
+            sim.set_rel_perm_props(0.1, 0.1, 2.0, 2.0, 1.0, 1.0)
+                .unwrap();
+            sim.set_capillary_params(0.0, 2.0).unwrap();
+            if three_phase {
+                sim.set_three_phase_rel_perm_props(
+                    0.10, 0.10, 0.05, 0.05, 0.10, 2.0, 2.0, 1.5, 0.8, 0.9, 0.7,
+                )
+                .unwrap();
+                sim.set_three_phase_mode_enabled(true);
+            }
+            for (id, sw, sg) in [
+                (mobile, 0.4, if three_phase { 0.2 } else { 0.0 }),
+                (immobile, sw, sg),
+            ] {
+                sim.sat_water[id] = sw;
+                sim.sat_gas[id] = sg;
+                sim.sat_oil[id] = 1.0 - sw - sg;
+            }
+            // The mobile cell is upstream at the start, the other one at the solved pressure.
+            sim.pressure[mobile] = 310.0;
+            sim.pressure[immobile] = 300.0;
+            let start = DVector::from_vec(sim.pressure.clone());
+            let mut reversed = DVector::from_vec(vec![300.0; 2]);
+            reversed[immobile] = 310.0;
+
+            let change = |pressure: &DVector<f64>| {
+                let deltas = sim.transport_deltas(pressure, &[], 0.01).deltas;
+                match phase {
+                    "water" => deltas.water_sc,
+                    "oil" => deltas.oil_sc,
+                    _ => deltas.free_gas_sc,
+                }
+            };
+            assert_eq!(change(&reversed), vec![0.0; 2], "{label}");
+            assert!(change(&start)[immobile] > 0.0, "{label}");
+        }
+    }
+}
+
+/// Viscous oil starts out flowing towards a watered-out cell, and the wells turn the face round
+/// within the substep. Water then flows back about a hundred times more easily, so a correction
+/// that kept the coupling of the first direction would overshoot at every iterate (#321).
+#[test]
+fn volume_balance_converges_when_a_face_reverses_to_a_much_larger_mobility() {
+    let mut sim = ReservoirSimulator::new(2, 1, 1, 0.2);
+    sim.set_cell_dimensions(10.0, 10.0, 1.0).unwrap();
+    sim.set_fluid_properties(50.0, 0.5).unwrap();
+    sim.set_initial_pressure(300.0);
+    sim.set_initial_saturation(0.1);
+    sim.set_rel_perm_props(0.1, 0.1, 2.0, 2.0, 1.0, 1.0)
+        .unwrap();
+    sim.set_capillary_params(0.0, 2.0).unwrap();
+    sim.set_permeability_per_layer(vec![400.0], vec![400.0], vec![40.0])
+        .unwrap();
+    sim.set_well_control_modes("pressure".to_string(), "pressure".to_string());
+    sim.sat_water[1] = 0.9;
+    sim.sat_oil[1] = 0.1;
+    sim.pressure = vec![301.0, 300.0];
+    sim.add_well(0, 0, 0, 200.0, 0.1, 0.0, false).unwrap();
+    sim.add_well(1, 0, 0, 400.0, 0.1, 0.0, true).unwrap();
+    sim.update_dynamic_well_productivity_indices();
+
+    let step = sim.calculate_fluxes(0.01);
+
+    assert!(step.p_new[1] > step.p_new[0], "the face must reverse");
+    assert!(step.converged);
+}

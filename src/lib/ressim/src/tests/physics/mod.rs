@@ -3,6 +3,7 @@ mod depletion_grid_convergence;
 mod depletion_liberation;
 mod depletion_oil;
 pub(crate) mod fixtures;
+mod flow_reversal;
 mod gas_cap;
 mod gas_flood;
 mod geometry_anisotropy;
