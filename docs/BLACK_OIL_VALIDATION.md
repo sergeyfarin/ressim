@@ -1363,6 +1363,31 @@ A year-long report can still exhaust the retry budget in a small isolated cell. 
 with a 365-day report and completes a 100-day report.
 [#319](https://github.com/sergeyfarin/ressim/issues/319)
 
+#### SPE1 cross-solver scorecard
+
+The 30-day cross-solver scorecard changes two IMPES final pressure errors. SPE1 Case 1 improves
+from 1.673 to 1.124 bar. Case 2 rises from 0.406 to 0.662 bar. The Case 2 rerun on canonical
+`164e54fb` reproduced the 0.406 bar result and produced up to 3,208.55 Sm³/day at the
+3,179.74 Sm³/day oil target. On `4f45cade` the maximum is 3,179.74 Sm³/day at each report
+spacing tested. For Case 2, the Flow references at 3 and 1.5 days differ by at most 0.041 bar
+in final cell pressure.
+
+The table uses Flow at 1.5 days and a common grid of 120 checkpoints spaced 30 days apart.
+The mean averages each checkpoint's maximum absolute cell pressure error.
+
+| IMPES report spacing (days) | Base mean / final pressure error (bar) | Fixed mean / final pressure error (bar) |
+|---:|---:|---:|
+| 30 | 2.155 / 0.386 | 2.126 / 0.913 |
+| 15 | 1.264 / 0.318 | 1.275 / 0.318 |
+| 7.5 | 0.693 / 0.186 | 0.685 / 0.199 |
+
+The repaired Case 2 run enforces the oil target and its final pressure error falls under
+report refinement. The 30-day scorecard records the resulting discretization change with
+the existing bands. Repeat the Case 2 pressure checks using
+`OPM_SMALL_CASE=spe1-case2-10x10x3 OPM_SMALL_SOLVER=impes OPM_SMALL_REPORT_DT=<spacing>`
+with `tests::opm_small_direct::opm_small_direct_run_ressim` in release, and generate the
+refined Flow decks with `tests::opm_small_direct::opm_small_direct_write_decks` as in #225 above.
+
 ### #318 — multi-completion IMPES producer transition
 
 A rate-controlled producer with several completions had the same stall. It stopped where its BHP
@@ -1398,41 +1423,22 @@ The gated regressions are the `physics_wells_sources_impes_multi_completion_*` t
 - independent water and stock-tank oil inventories, to 1e-6 of the initial inventory;
 - two equal layers against one cell at half the target, to 1e-6 relative;
 - the return from BHP to rate control with injection support, with gravity off and on;
-- a surface-oil target over layers with different water cuts, and a zero target.
+- a surface-oil target over layers with different water cuts, and a zero target;
+- the substep count of six- and seven-layer columns with contrasting permeability, where the
+  open completions do not settle before the volume solve starts.
 
-**What this does not establish.** The checks cover one- and five-cell columns with two layers and
-no Flow comparison of the switch itself. Coarse report steps still carry IMPES's explicit-transport
-error. Crossflow between completions stays shut, as before.
+**What this does not establish.** The checks cover small columns, most with two layers, and no
+Flow comparison of the switch itself. No shipped scenario has a rate-controlled producer with
+several completions: every multi-completion producer in the catalog is on BHP, and the rate
+producers in the Flow scorecard have one completion. Unchanged catalog and scorecard results
+therefore say nothing about this code. The native/WASM check of it is the
+`multi-completion-switch` case in `crates/ressim-py/parity/cases.json`. Coarse report steps still
+carry IMPES's explicit-transport error. Crossflow between completions stays shut, as before.
 
 IMPES can still create oil when a face flow reverses within a substep. A producer that alternates
 between a surface-oil target and its floor can cause this, and so can an alternating rate schedule
 with no limit switch.
 [#321](https://github.com/sergeyfarin/ressim/issues/321)
-
-#### SPE1 cross-solver scorecard
-
-The 30-day cross-solver scorecard changes two IMPES final pressure errors. SPE1 Case 1 improves
-from 1.673 to 1.124 bar. Case 2 rises from 0.406 to 0.662 bar. The Case 2 rerun on canonical
-`164e54fb` reproduced the 0.406 bar result and produced up to 3,208.55 Sm³/day at the
-3,179.74 Sm³/day oil target. On `4f45cade` the maximum is 3,179.74 Sm³/day at each report
-spacing tested. For Case 2, the Flow references at 3 and 1.5 days differ by at most 0.041 bar
-in final cell pressure.
-
-The table uses Flow at 1.5 days and a common grid of 120 checkpoints spaced 30 days apart.
-The mean averages each checkpoint's maximum absolute cell pressure error.
-
-| IMPES report spacing (days) | Base mean / final pressure error (bar) | Fixed mean / final pressure error (bar) |
-|---:|---:|---:|
-| 30 | 2.155 / 0.386 | 2.126 / 0.913 |
-| 15 | 1.264 / 0.318 | 1.275 / 0.318 |
-| 7.5 | 0.693 / 0.186 | 0.685 / 0.199 |
-
-The repaired Case 2 run enforces the oil target and its final pressure error falls under
-report refinement. The 30-day scorecard records the resulting discretization change with
-the existing bands. Repeat the Case 2 pressure checks using
-`OPM_SMALL_CASE=spe1-case2-10x10x3 OPM_SMALL_SOLVER=impes OPM_SMALL_REPORT_DT=<spacing>`
-with `tests::opm_small_direct::opm_small_direct_run_ressim` in release, and generate the
-refined Flow decks with `tests::opm_small_direct::opm_small_direct_write_decks` as in #225 above.
 
 ## #219 — the #216 ladder with FIM honouring the stability limits (2026-12-13)
 
