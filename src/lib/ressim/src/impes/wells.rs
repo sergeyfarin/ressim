@@ -423,7 +423,8 @@ impl WellSystem {
     }
 
     /// Re-derive the shared-BHP producers' control and flowing completions. Returns whether to
-    /// re-solve. The volume solve evaluates both again, so this need not settle.
+    /// re-solve. The volume solve evaluates both again, so this need not settle, but it subtracts
+    /// the assembled slopes: call this only when `assemble` follows.
     pub(crate) fn update_shared_bhp_producers(&mut self, solution: &DVector<f64>) -> bool {
         let mut changed = false;
         for well in &mut self.shared_bhp_producers {

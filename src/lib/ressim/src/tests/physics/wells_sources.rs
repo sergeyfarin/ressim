@@ -794,3 +794,28 @@ fn physics_wells_sources_impes_multi_completion_zero_target_delivers_nothing() {
         assert!(points.iter().any(|point| point.rates[2][3] > 0.0));
     }
 }
+
+/// Contrasting layers can use every active-set pass before the open completions settle. The
+/// volume solve must then still correct the matrix that was assembled. When it corrected another
+/// one it failed and cut the timestep: these runs took 121 and 59 substeps instead of 9 and 6.
+#[test]
+fn physics_wells_sources_impes_multi_completion_contrasting_layers_keep_their_timestep() {
+    for (perms, gravity, target) in [
+        (&[1000.0, 100.0, 1.0, 1000.0, 1.0, 10.0][..], false, 3.0),
+        (&[30.0, 10.0, 1.0, 30.0, 100.0, 3.0, 1.0][..], true, 10.0),
+    ] {
+        let label = format!("perms {perms:?}");
+        let mut sim = multi_completion_rate_producer(perms, gravity, target);
+        for _ in 0..5 {
+            step_report(&mut sim, 0.01, &label);
+        }
+        let history = sim.rate_history();
+        assert!(history.len() <= 15, "{label}: {} substeps", history.len());
+        assert!(
+            history
+                .iter()
+                .all(|point| point.total_production_liquid_reservoir <= target + 1e-8),
+            "{label}"
+        );
+    }
+}

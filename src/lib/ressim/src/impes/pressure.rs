@@ -321,13 +321,16 @@ impl ReservoirSimulator {
             linear_iterations += solver_result.iterations;
             solution = solver_result.solution;
             active_set_passes += 1;
+            let last_pass = active_set_passes >= MAX_ACTIVE_SET_PASSES;
             let bounded_changed = well_system.update_bounded_producers(&solution);
-            let other_changed =
-                well_system.update_shared_bhp_producers(&solution) | well_system.update(&solution);
+            // The volume solve replaces the shared-BHP slopes in this operator, so after the last
+            // assembly the wells keep the state it was assembled with.
+            let shared_changed = !last_pass && well_system.update_shared_bhp_producers(&solution);
+            let other_changed = well_system.update(&solution) || shared_changed;
             if !bounded_changed && !other_changed {
                 break;
             }
-            if active_set_passes >= MAX_ACTIVE_SET_PASSES {
+            if last_pass {
                 // Retry a bounded producer whose constraints did not settle. Its
                 // last active set is not the one used to assemble this operator.
                 linear_converged &= !bounded_changed;
