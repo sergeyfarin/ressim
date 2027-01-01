@@ -1,13 +1,39 @@
 {
   "$comment": "Written by compare_small_direct.py --write-scorecard; do not edit by hand. Bands are BANDS in that script. A write merges the cases it measured and keeps the rest, because the black-oil and compositional gates update different families. See opm/reference-decks/small-direct/README.md.",
   "provenance": {
-    "commit": "5d26f79",
+    "commit": "b82b8b47",
     "dirty": false,
-    "date": "2026-12-29",
-    "flow": null,
-    "command": "bash scripts/validate-compositional.sh update-scorecard-spe5",
+    "date": "2026-12-31",
+    "flow": "flow 2026.10",
+    "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard",
     "cases": [
-      "spe5_shut_in"
+      "bo-1d-10",
+      "bo-1d-20",
+      "bo-1d-40",
+      "dep-pvt-al-marhoun",
+      "dep-pvt-correlation",
+      "dep-pvt-lab-report",
+      "dep-pvt-petrosky-farshad",
+      "gas-drive-20",
+      "gas-rate-10x10x3",
+      "go-1d-50",
+      "layered-kvkh-0.1",
+      "layered-kvkh-1",
+      "ow-1d-50-adverse",
+      "ow-1d-96",
+      "ow-2d-12x12",
+      "spe1-10x10x3",
+      "spe1-case2-10x10x3",
+      "sweep-areal",
+      "sweep-combined",
+      "sweep-crossflow",
+      "sweep-vertical",
+      "water-heavy-step1",
+      "water-pressure-20x20x3",
+      "water-pressure-22x22x1",
+      "water-pressure-23x23x1",
+      "wf-capillary",
+      "wf-gravity-stability"
     ]
   },
   "cases": {
@@ -32,7 +58,7 @@
             "newton_ratio": 1.0588235294117647
           },
           "warnings": 0,
-          "wall_ms": 14.3
+          "wall_ms": 6.4
         },
         "dense": {
           "metrics": {
@@ -49,7 +75,7 @@
             "newton_ratio": 1.0588235294117647
           },
           "warnings": 0,
-          "wall_ms": 7.6
+          "wall_ms": 7.4
         },
         "impes": {
           "metrics": {
@@ -64,7 +90,7 @@
             "substeps": 25
           },
           "warnings": 0,
-          "wall_ms": 7.5
+          "wall_ms": 6.1
         }
       },
       "pairs": {
@@ -82,9 +108,9 @@
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -110,7 +136,7 @@
             "newton_ratio": 1.0555555555555556
           },
           "warnings": 0,
-          "wall_ms": 37.5
+          "wall_ms": 26.4
         },
         "dense": {
           "metrics": {
@@ -127,7 +153,7 @@
             "newton_ratio": 1.0555555555555556
           },
           "warnings": 0,
-          "wall_ms": 66.3
+          "wall_ms": 36.3
         },
         "impes": {
           "metrics": {
@@ -142,7 +168,7 @@
             "substeps": 27
           },
           "warnings": 0,
-          "wall_ms": 33.9
+          "wall_ms": 23.6
         }
       },
       "pairs": {
@@ -160,9 +186,9 @@
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -188,7 +214,7 @@
             "newton_ratio": 1.0020639834881322
           },
           "warnings": 0,
-          "wall_ms": 1149.1
+          "wall_ms": 589.1
         },
         "dense": {
           "metrics": {
@@ -205,7 +231,7 @@
             "newton_ratio": 1.0020639834881322
           },
           "warnings": 0,
-          "wall_ms": 1602.3
+          "wall_ms": 911.9
         },
         "impes": {
           "metrics": {
@@ -220,7 +246,7 @@
             "substeps": 536
           },
           "warnings": 0,
-          "wall_ms": 616.4
+          "wall_ms": 429.1
         }
       },
       "pairs": {
@@ -238,9 +264,9 @@
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -266,7 +292,7 @@
             "newton_ratio": 1.0010330578512396
           },
           "warnings": 0,
-          "wall_ms": 1094.7
+          "wall_ms": 587.3
         },
         "dense": {
           "metrics": {
@@ -283,7 +309,7 @@
             "newton_ratio": 1.0010330578512396
           },
           "warnings": 0,
-          "wall_ms": 1526.8
+          "wall_ms": 952.1
         },
         "impes": {
           "metrics": {
@@ -298,7 +324,7 @@
             "substeps": 540
           },
           "warnings": 0,
-          "wall_ms": 606.5
+          "wall_ms": 439.9
         }
       },
       "pairs": {
@@ -316,9 +342,9 @@
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -344,7 +370,7 @@
             "newton_ratio": 1.002061855670103
           },
           "warnings": 0,
-          "wall_ms": 1116.5
+          "wall_ms": 600.8
         },
         "dense": {
           "metrics": {
@@ -361,7 +387,7 @@
             "newton_ratio": 1.002061855670103
           },
           "warnings": 0,
-          "wall_ms": 1503.3
+          "wall_ms": 926.6
         },
         "impes": {
           "metrics": {
@@ -376,7 +402,7 @@
             "substeps": 495
           },
           "warnings": 0,
-          "wall_ms": 545.0
+          "wall_ms": 369.2
         }
       },
       "pairs": {
@@ -394,9 +420,9 @@
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -422,7 +448,7 @@
             "newton_ratio": 1.0020682523267839
           },
           "warnings": 0,
-          "wall_ms": 1136.1
+          "wall_ms": 613.7
         },
         "dense": {
           "metrics": {
@@ -439,7 +465,7 @@
             "newton_ratio": 1.0020682523267839
           },
           "warnings": 0,
-          "wall_ms": 1559.4
+          "wall_ms": 906.6
         },
         "impes": {
           "metrics": {
@@ -454,7 +480,7 @@
             "substeps": 539
           },
           "warnings": 0,
-          "wall_ms": 591.4
+          "wall_ms": 411.0
         }
       },
       "pairs": {
@@ -472,9 +498,9 @@
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -500,7 +526,7 @@
             "newton_ratio": 1.0
           },
           "warnings": 0,
-          "wall_ms": 87.1
+          "wall_ms": 29.9
         },
         "dense": {
           "metrics": {
@@ -517,22 +543,22 @@
             "newton_ratio": 1.0
           },
           "warnings": 0,
-          "wall_ms": 62.9
+          "wall_ms": 28.5
         },
         "impes": {
           "metrics": {
-            "p": 2.217545154634365,
-            "sw": 1.8052672832724603e-06,
-            "sg": 0.005534712707224887,
-            "final.p": 0.00257103920078805,
+            "p": 2.217544891634361,
+            "sw": 1.8052670832657824e-06,
+            "sg": 0.0055347119686249,
+            "final.p": 0.002571038700779127,
             "final.sw": 2.119003747191872e-07,
-            "final.sg": 0.004836453349922498,
-            "cum.FOPT": 0.04628537146805081,
-            "cum.FGPT": 0.002393447934095669,
+            "final.sg": 0.004836453338322472,
+            "cum.FOPT": 0.046285374493773256,
+            "cum.FGPT": 0.002393448081172692,
             "substeps": 111
           },
           "warnings": 0,
-          "wall_ms": 152.2
+          "wall_ms": 110.5
         }
       },
       "pairs": {
@@ -544,15 +570,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 1.9055954045000192,
+          "p": 1.9055954213000064,
           "sw": 1.5245430000088156e-06,
-          "sg": 0.0054274454667999905
+          "sg": 0.005427445406699982
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -579,7 +605,7 @@
             "newton_ratio": 1.0356083086053411
           },
           "warnings": 0,
-          "wall_ms": 184.1
+          "wall_ms": 128.5
         },
         "dense": {
           "metrics": {
@@ -597,7 +623,7 @@
             "newton_ratio": 1.0356083086053411
           },
           "warnings": 0,
-          "wall_ms": 367.6
+          "wall_ms": 265.6
         },
         "impes": {
           "metrics": {
@@ -613,7 +639,7 @@
             "substeps": 213
           },
           "warnings": 0,
-          "wall_ms": 118.6
+          "wall_ms": 92.5
         }
       },
       "pairs": {
@@ -631,9 +657,9 @@
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -659,7 +685,7 @@
             "newton_ratio": 1.606060606060606
           },
           "warnings": 0,
-          "wall_ms": 26.0
+          "wall_ms": 17.8
         },
         "dense": {
           "metrics": {
@@ -676,22 +702,22 @@
             "newton_ratio": 1.606060606060606
           },
           "warnings": 0,
-          "wall_ms": 65.6
+          "wall_ms": 55.5
         },
         "impes": {
           "metrics": {
-            "p": 6.025718513364069,
-            "sw": 0.04048588590301365,
+            "p": 6.025718482464072,
+            "sw": 0.04048588589761365,
             "sg": 0.0,
-            "final.p": 1.296841885221852,
-            "final.sw": 0.03268689564098218,
+            "final.p": 1.2968418848219017,
+            "final.sw": 0.03268689563098218,
             "final.sg": 0.0,
-            "cum.FOPT": 0.0027062430671736647,
-            "cum.FWIT": 0.0028002836179548706,
+            "cum.FOPT": 0.0027062430099209383,
+            "cum.FWIT": 0.0028002835600618842,
             "substeps": 28
           },
           "warnings": 0,
-          "wall_ms": 10.9
+          "wall_ms": 10.6
         }
       },
       "pairs": {
@@ -703,15 +729,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 1.6101402302999759,
-          "sw": 0.04016804785080001,
+          "p": 1.610140230699983,
+          "sw": 0.04016804784540001,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -738,7 +764,7 @@
             "newton_ratio": 3.138996138996139
           },
           "warnings": 0,
-          "wall_ms": 914.4
+          "wall_ms": 560.1
         },
         "dense": {
           "metrics": {
@@ -756,23 +782,23 @@
             "newton_ratio": 3.138996138996139
           },
           "warnings": 0,
-          "wall_ms": 6071.4
+          "wall_ms": 4369.0
         },
         "impes": {
           "metrics": {
-            "p": 7.657816536668747,
-            "sw": 0.1942343686989125,
+            "p": 7.657816537668737,
+            "sw": 0.1942343687042125,
             "sg": 0.0,
-            "final.p": 0.6348626355031115,
-            "final.sw": 0.008071154279514547,
+            "final.p": 0.6348626356030991,
+            "final.sw": 0.008071154280714476,
             "final.sg": 0.0,
-            "cum.FOPT": 0.008482633805461215,
-            "cum.FWPT": 0.047803200209798086,
-            "cum.FWIT": 0.026953331628347982,
+            "cum.FOPT": 0.00848263380794917,
+            "cum.FWPT": 0.047803200217457105,
+            "cum.FWIT": 0.02695333163285121,
             "substeps": 632
           },
           "warnings": 0,
-          "wall_ms": 477.0
+          "wall_ms": 351.7
         }
       },
       "pairs": {
@@ -784,15 +810,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 2.645076704799976,
-          "sw": 0.10402250797179996,
+          "p": 2.645076705699978,
+          "sw": 0.10402250798799997,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -819,7 +845,7 @@
             "newton_ratio": 2.2719298245614037
           },
           "warnings": 0,
-          "wall_ms": 954.4
+          "wall_ms": 596.3
         },
         "dense": {
           "metrics": {
@@ -837,23 +863,23 @@
             "newton_ratio": 2.2719298245614037
           },
           "warnings": 0,
-          "wall_ms": 5956.2
+          "wall_ms": 4434.1
         },
         "impes": {
           "metrics": {
-            "p": 24.270387141225,
-            "sw": 0.1540807427484684,
+            "p": 24.27038714132499,
+            "sw": 0.15408074274976835,
             "sg": 0.0,
-            "final.p": 1.648148976056234,
-            "final.sw": 0.02017587564019352,
+            "final.p": 1.6474563727562668,
+            "final.sw": 0.02017334208599353,
             "final.sg": 0.0,
-            "cum.FOPT": 0.024583549284963927,
-            "cum.FWPT": 0.0595542772137829,
-            "cum.FWIT": 0.030809102456739092,
+            "cum.FOPT": 0.02458666344041698,
+            "cum.FWPT": 0.05952835766958093,
+            "cum.FWIT": 0.03080702269860123,
             "substeps": 227
           },
           "warnings": 0,
-          "wall_ms": 631.2
+          "wall_ms": 456.3
         }
       },
       "pairs": {
@@ -865,15 +891,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 10.883956789199999,
-          "sw": 0.0977742542554,
+          "p": 10.884564016599995,
+          "sw": 0.0977791805015,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -900,7 +926,7 @@
             "newton_ratio": 1.1274509803921569
           },
           "warnings": 0,
-          "wall_ms": 5523.9
+          "wall_ms": 2429.1
         },
         "dense": {
           "metrics": {
@@ -918,23 +944,23 @@
             "newton_ratio": 1.1274509803921569
           },
           "warnings": 0,
-          "wall_ms": 5283.9
+          "wall_ms": 2440.1
         },
         "impes": {
           "metrics": {
-            "p": 24.26190733963125,
-            "sw": 0.0002616101638100027,
-            "sg": 0.10910298434543611,
-            "final.p": 1.123971358453133,
-            "final.sw": 1.2232902704772952e-05,
-            "final.sg": 0.009369167067990458,
-            "cum.FOPT": 0.0010319903863704452,
-            "cum.FGPT": 0.0022417582469953573,
-            "cum.FGIT": 0.002630974526347542,
-            "substeps": 200
+            "p": 24.06835601893124,
+            "sw": 0.0002595255615100017,
+            "sg": 0.10908922892705611,
+            "final.p": 3.386097115946882,
+            "final.sw": 3.711441225956458e-05,
+            "final.sg": 0.012683219429345888,
+            "cum.FOPT": 3.209233753600816e-05,
+            "cum.FGPT": 0.0013206030130913456,
+            "cum.FGIT": 0.002728896538329728,
+            "substeps": 202
           },
           "warnings": 0,
-          "wall_ms": 8105.3
+          "wall_ms": 5381.7
         }
       },
       "pairs": {
@@ -946,15 +972,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 23.781199314599974,
-          "sw": 0.000256402811800005,
-          "sg": 0.10347162749863001
+          "p": 23.587647993899964,
+          "sw": 0.00025431820950000406,
+          "sg": 0.10345787208025001
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -981,7 +1007,7 @@
             "newton_ratio": 1.4362017804154303
           },
           "warnings": 0,
-          "wall_ms": 8164.7
+          "wall_ms": 4162.1
         },
         "dense": {
           "metrics": {
@@ -999,23 +1025,23 @@
             "newton_ratio": 1.4362017804154303
           },
           "warnings": 0,
-          "wall_ms": 8318.5
+          "wall_ms": 3990.1
         },
         "impes": {
           "metrics": {
-            "p": 21.493548673553107,
-            "sw": 0.0002314094271826106,
-            "sg": 0.06496874570395961,
-            "final.p": 0.6620910802828064,
-            "final.sw": 7.1751682921977755e-06,
-            "final.sg": 0.018782339309147522,
-            "cum.FOPT": 0.0006433972188514257,
-            "cum.FGPT": 0.0028595272234718935,
-            "cum.FGIT": 0.0030433358802860644,
-            "substeps": 372
+            "p": 21.597773439353148,
+            "sw": 0.00023253033468260964,
+            "sg": 0.06485928782745964,
+            "final.p": 0.3982721251968542,
+            "final.sw": 4.297608242415096e-06,
+            "final.sg": 0.00956693965391281,
+            "cum.FOPT": 0.00041537110426799516,
+            "cum.FGPT": 0.004110251498534565,
+            "cum.FGIT": 0.0029549094783513025,
+            "substeps": 374
           },
           "warnings": 0,
-          "wall_ms": 16977.8
+          "wall_ms": 12393.3
         }
       },
       "pairs": {
@@ -1027,15 +1053,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 23.683774164199974,
-          "sw": 0.0002549854421999981,
-          "sg": 0.045488035262804996
+          "p": 23.787998930000015,
+          "sw": 0.0002561063496999971,
+          "sg": 0.045561594169803
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -1062,7 +1088,7 @@
             "newton_ratio": 9.385365853658536
           },
           "warnings": 0,
-          "wall_ms": 16658.5
+          "wall_ms": 10519.0
         },
         "dense": {
           "metrics": {
@@ -1080,7 +1106,7 @@
             "newton_ratio": 9.385365853658536
           },
           "warnings": 0,
-          "wall_ms": 15743.8
+          "wall_ms": 10166.9
         },
         "impes": {
           "metrics": {
@@ -1090,13 +1116,13 @@
             "final.p": 1.3820272845687782,
             "final.sw": 0.007158031106595963,
             "final.sg": 0.0,
-            "cum.FOPT": 0.007254871655798201,
-            "cum.FWPT": 0.02602140021795002,
-            "cum.FWIT": 0.019343511455341914,
+            "cum.FOPT": 0.007254871655820432,
+            "cum.FWPT": 0.02602140021795029,
+            "cum.FWIT": 0.01934351145535077,
             "substeps": 1797
           },
           "warnings": 0,
-          "wall_ms": 24461.6
+          "wall_ms": 18763.9
         }
       },
       "pairs": {
@@ -1114,9 +1140,9 @@
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -1143,7 +1169,7 @@
             "newton_ratio": 3.7963636363636364
           },
           "warnings": 0,
-          "wall_ms": 94003.7
+          "wall_ms": 62382.9
         },
         "dense": {
           "metrics": {
@@ -1161,23 +1187,23 @@
             "newton_ratio": 3.7963636363636364
           },
           "warnings": 0,
-          "wall_ms": 94419.4
+          "wall_ms": 61264.6
         },
         "impes": {
           "metrics": {
-            "p": 27.95454577477969,
-            "sw": 0.22944494123381037,
+            "p": 27.9551334644797,
+            "sw": 0.22944595452491037,
             "sg": 0.0,
-            "final.p": 2.2654901984593607,
-            "final.sw": 0.09060126056343115,
+            "final.p": 2.265467027959403,
+            "final.sw": 0.09060084310353114,
             "final.sg": 0.0,
-            "cum.FOPT": 0.0056876644006280085,
-            "cum.FWPT": 0.013467590337915364,
-            "cum.FWIT": 0.012128854555258972,
+            "cum.FOPT": 0.005687737237451776,
+            "cum.FWPT": 0.013467773274920426,
+            "cum.FWIT": 0.012129018619234145,
             "substeps": 2134
           },
           "warnings": 0,
-          "wall_ms": 223443.9
+          "wall_ms": 175443.9
         }
       },
       "pairs": {
@@ -1189,15 +1215,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 11.00527932929998,
-          "sw": 0.10153508752040002,
+          "p": 11.004787634999985,
+          "sw": 0.10152190519680002,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -1224,7 +1250,7 @@
             "newton_ratio": 1.8012048192771084
           },
           "warnings": 0,
-          "wall_ms": 7791.9
+          "wall_ms": 4571.5
         },
         "dense": {
           "metrics": {
@@ -1242,23 +1268,23 @@
             "newton_ratio": 1.8012048192771084
           },
           "warnings": 0,
-          "wall_ms": 7833.6
+          "wall_ms": 4537.0
         },
         "impes": {
           "metrics": {
-            "p": 4.4292476419281,
-            "sw": 0.11409418318431025,
+            "p": 4.422957345528118,
+            "sw": 0.11427836478821024,
             "sg": 0.0,
-            "final.p": 0.20994295798436724,
-            "final.sw": 0.01224801080742055,
+            "final.p": 0.2099007034843794,
+            "final.sw": 0.012251517081820484,
             "final.sg": 0.0,
-            "cum.FOPT": 0.003356622712375245,
-            "cum.FWPT": 0.016005823310165732,
-            "cum.FWIT": 0.008688437819280904,
+            "cum.FOPT": 0.003356807038985016,
+            "cum.FWPT": 0.015991987358013722,
+            "cum.FWIT": 0.008682712881272437,
             "substeps": 707
           },
           "warnings": 0,
-          "wall_ms": 1988.9
+          "wall_ms": 1531.2
         }
       },
       "pairs": {
@@ -1270,15 +1296,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 1.9966761606000318,
-          "sw": 0.05707388460759999,
+          "p": 1.9965458395000155,
+          "sw": 0.05830765096519999,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -1305,7 +1331,7 @@
             "newton_ratio": 1.3626016260162601
           },
           "warnings": 0,
-          "wall_ms": 4694.3
+          "wall_ms": 3167.4
         },
         "dense": {
           "metrics": {
@@ -1323,23 +1349,23 @@
             "newton_ratio": 1.3626016260162601
           },
           "warnings": 0,
-          "wall_ms": 5032.8
+          "wall_ms": 3000.3
         },
         "impes": {
           "metrics": {
-            "p": 4.4027868970312625,
-            "sw": 0.09946280787687914,
+            "p": 4.4027724862312425,
+            "sw": 0.09972935621787915,
             "sg": 0.0,
-            "final.p": 0.29793676889374865,
-            "final.sw": 0.009155219631107325,
+            "final.p": 0.2971663183937494,
+            "final.sw": 0.009178912216607327,
             "final.sg": 0.0,
-            "cum.FOPT": 0.003773786034337675,
-            "cum.FWPT": 0.015128170671142473,
-            "cum.FWIT": 0.010352911055537302,
+            "cum.FOPT": 0.0037735968373867556,
+            "cum.FWPT": 0.015122079475778252,
+            "cum.FWIT": 0.010349302828856167,
             "substeps": 541
           },
           "warnings": 0,
-          "wall_ms": 1418.2
+          "wall_ms": 1103.8
         }
       },
       "pairs": {
@@ -1351,15 +1377,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 2.3979063763999875,
-          "sw": 0.069691881506,
+          "p": 2.3978264672999785,
+          "sw": 0.0701134554282,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -1386,7 +1412,7 @@
             "newton_ratio": 1.1491841491841492
           },
           "warnings": 0,
-          "wall_ms": 500.9
+          "wall_ms": 317.7
         },
         "dense": {
           "metrics": {
@@ -1404,23 +1430,23 @@
             "newton_ratio": 1.1491841491841492
           },
           "warnings": 0,
-          "wall_ms": 3050.1
+          "wall_ms": 2186.4
         },
         "impes": {
           "metrics": {
-            "p": 0.48667325191877353,
-            "sw": 0.051083245698834545,
+            "p": 0.4792455399718847,
+            "sw": 0.051413935589639304,
             "sg": 0.0,
-            "final.p": 0.029664268946874017,
-            "final.sw": 0.0038679914857830955,
+            "final.p": 0.029903617846855468,
+            "final.sw": 0.0037596711159830765,
             "final.sg": 0.0,
-            "cum.FOPT": 0.0032742768338943507,
-            "cum.FWPT": 0.01676066032773042,
-            "cum.FWIT": 0.012699191472608128,
-            "substeps": 785
+            "cum.FOPT": 0.0032853578667149832,
+            "cum.FWPT": 0.016817964438566844,
+            "cum.FWIT": 0.012742589387955302,
+            "substeps": 764
           },
           "warnings": 0,
-          "wall_ms": 537.8
+          "wall_ms": 398.9
         }
       },
       "pairs": {
@@ -1432,15 +1458,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 0.3569675406999977,
-          "sw": 0.047838373172100046,
+          "p": 0.3641106199000319,
+          "sw": 0.04924538573859999,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -1467,7 +1493,7 @@
             "newton_ratio": 2.566757493188011
           },
           "warnings": 0,
-          "wall_ms": 832.9
+          "wall_ms": 498.6
         },
         "dense": {
           "metrics": {
@@ -1485,23 +1511,23 @@
             "newton_ratio": 2.566757493188011
           },
           "warnings": 0,
-          "wall_ms": 2249.7
+          "wall_ms": 1563.6
         },
         "impes": {
           "metrics": {
-            "p": 1.6687429274562362,
-            "sw": 0.3009364335257607,
+            "p": 1.6651922458562467,
+            "sw": 0.3003409276186607,
             "sg": 0.0,
-            "final.p": 0.038495061707806144,
-            "final.sw": 0.005835106360341236,
+            "final.p": 0.03849212600781016,
+            "final.sw": 0.005834735131341251,
             "final.sg": 0.0,
-            "cum.FOPT": 0.0033341856272093586,
-            "cum.FWPT": 0.004277711091823654,
-            "cum.FWIT": 0.0002715677322149572,
+            "cum.FOPT": 0.003333947642806492,
+            "cum.FWPT": 0.004277446331412725,
+            "cum.FWIT": 0.0002715676782204287,
             "substeps": 532
           },
           "warnings": 0,
-          "wall_ms": 336.5
+          "wall_ms": 243.5
         }
       },
       "pairs": {
@@ -1513,15 +1539,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 0.6232329297999968,
-          "sw": 0.14044882782579998,
+          "p": 0.6196822482000073,
+          "sw": 0.140401800666,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -1723,7 +1749,7 @@
             "newton_ratio": 1.0576923076923077
           },
           "warnings": 0,
-          "wall_ms": 20.3
+          "wall_ms": 13.2
         },
         "dense": {
           "metrics": {
@@ -1740,7 +1766,7 @@
             "newton_ratio": 1.0576923076923077
           },
           "warnings": 0,
-          "wall_ms": 16.6
+          "wall_ms": 12.7
         },
         "impes": {
           "metrics": {
@@ -1755,7 +1781,7 @@
             "substeps": 26
           },
           "warnings": 0,
-          "wall_ms": 9.7
+          "wall_ms": 8.2
         }
       },
       "pairs": {
@@ -1773,9 +1799,9 @@
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -1802,7 +1828,7 @@
             "newton_ratio": 2.08
           },
           "warnings": 0,
-          "wall_ms": 919.6
+          "wall_ms": 421.7
         },
         "dense": {
           "metrics": {
@@ -1820,23 +1846,23 @@
             "newton_ratio": 2.08
           },
           "warnings": 0,
-          "wall_ms": 905.8
+          "wall_ms": 429.1
         },
         "impes": {
           "metrics": {
-            "p": 8.44066387974999,
+            "p": 8.440663873949973,
             "sw": 0.00011300053179399971,
-            "sg": 0.10073760538317506,
-            "final.p": 8.44066387974999,
+            "sg": 0.10073760538557502,
+            "final.p": 8.440663873949973,
             "final.sw": 0.00011300053179399971,
-            "final.sg": 0.036113960496115316,
-            "cum.FOPT": 0.00024736867606979133,
-            "cum.FGPT": 0.00024736866688751687,
-            "cum.FGIT": 0.07030940745806076,
+            "final.sg": 0.03611396049591531,
+            "cum.FOPT": 0.00024736874348660906,
+            "cum.FGPT": 0.0002473687387905249,
+            "cum.FGIT": 0.07030940743625565,
             "substeps": 27
           },
           "warnings": 0,
-          "wall_ms": 1116.0
+          "wall_ms": 790.4
         }
       },
       "pairs": {
@@ -1848,15 +1874,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 0.8829434722999849,
-          "sw": 1.1812783799997062e-05,
-          "sg": 0.03731707383675001
+          "p": 0.8829434781000032,
+          "sw": 1.1812783900000401e-05,
+          "sg": 0.037317073836910006
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -1883,7 +1909,7 @@
             "newton_ratio": 10.5
           },
           "warnings": 0,
-          "wall_ms": 2489.6
+          "wall_ms": 1465.5
         },
         "dense": {
           "metrics": {
@@ -1901,23 +1927,23 @@
             "newton_ratio": 10.5
           },
           "warnings": 0,
-          "wall_ms": 2351.1
+          "wall_ms": 1472.8
         },
         "impes": {
           "metrics": {
-            "p": 7.580666870207807,
-            "sw": 0.22935389123595473,
+            "p": 7.580550697007823,
+            "sw": 0.22935117121635473,
             "sg": 0.0,
-            "final.p": 7.580666870207807,
-            "final.sw": 0.22935389123595473,
+            "final.p": 7.580550697007823,
+            "final.sw": 0.22935117121635473,
             "final.sg": 0.0,
-            "cum.FOPT": 0.49035564402926035,
-            "cum.FWPT": 0.9999990202197361,
-            "cum.FWIT": 0.31354345377293025,
+            "cum.FOPT": 0.4903555049301658,
+            "cum.FWPT": 0.9999990279286396,
+            "cum.FWIT": 0.3135432695096054,
             "substeps": 132
           },
           "warnings": 0,
-          "wall_ms": 11027.8
+          "wall_ms": 8495.9
         }
       },
       "pairs": {
@@ -1929,15 +1955,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 17.17677795369997,
-          "sw": 0.0857605762141,
+          "p": 17.182905400899983,
+          "sw": 0.08578664395810001,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -1963,7 +1989,7 @@
             "newton_ratio": 9.0
           },
           "warnings": 0,
-          "wall_ms": 4233.7
+          "wall_ms": 2529.5
         },
         "dense": {
           "metrics": {
@@ -1980,22 +2006,22 @@
             "newton_ratio": 9.0
           },
           "warnings": 0,
-          "wall_ms": 4096.1
+          "wall_ms": 2919.3
         },
         "impes": {
           "metrics": {
-            "p": 27.613244932099974,
-            "sw": 0.18544355761183884,
+            "p": 27.613037868499987,
+            "sw": 0.18544323330183887,
             "sg": 0.0,
-            "final.p": 27.613244932099974,
-            "final.sw": 0.18544355761183884,
+            "final.p": 27.613037868499987,
+            "final.sw": 0.18544323330183887,
             "final.sg": 0.0,
-            "cum.FOPT": 0.07181716846297934,
-            "cum.FWIT": 0.07930206559440149,
+            "cum.FOPT": 0.07181684054753458,
+            "cum.FWIT": 0.079301686557504,
             "substeps": 61
           },
           "warnings": 0,
-          "wall_ms": 8424.6
+          "wall_ms": 6835.0
         }
       },
       "pairs": {
@@ -2007,15 +2033,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 1.563560960899963,
-          "sw": 0.0462023994977,
+          "p": 1.5633636781000178,
+          "sw": 0.04616049279760001,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -2041,7 +2067,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 1127.3
+          "wall_ms": 728.4
         },
         "dense": {
           "metrics": {
@@ -2058,22 +2084,22 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 1117.9
+          "wall_ms": 801.5
         },
         "impes": {
           "metrics": {
             "p": 13.648936802799994,
-            "sw": 0.12232002031035541,
+            "sw": 0.1223200203102554,
             "sg": 0.0,
             "final.p": 13.648936802799994,
-            "final.sw": 0.12232002031035541,
+            "final.sw": 0.1223200203102554,
             "final.sg": 0.0,
-            "cum.FOPT": 0.052234960881596425,
-            "cum.FWIT": 0.05518015719061,
+            "cum.FOPT": 0.05223496088172167,
+            "cum.FWIT": 0.0551801571907679,
             "substeps": 71
           },
           "warnings": 0,
-          "wall_ms": 2849.5
+          "wall_ms": 2356.7
         }
       },
       "pairs": {
@@ -2085,15 +2111,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 2.163256105900018,
-          "sw": 0.0372895464677,
+          "p": 2.1632561060000057,
+          "sw": 0.03728954646759999,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -2119,7 +2145,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 1321.5
+          "wall_ms": 844.3
         },
         "dense": {
           "metrics": {
@@ -2136,7 +2162,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 1228.2
+          "wall_ms": 793.9
         },
         "impes": {
           "metrics": {
@@ -2146,12 +2172,12 @@
             "final.p": 13.443897603528114,
             "final.sw": 0.12126047512310277,
             "final.sg": 0.0,
-            "cum.FOPT": 0.05133004371440123,
-            "cum.FWIT": 0.05455129511699775,
+            "cum.FOPT": 0.0513300437144024,
+            "cum.FWIT": 0.054551295116998744,
             "substeps": 69
           },
           "warnings": 0,
-          "wall_ms": 2333.9
+          "wall_ms": 1726.3
         }
       },
       "pairs": {
@@ -2169,9 +2195,9 @@
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -2234,7 +2260,7 @@
             "newton_ratio": 1.3013245033112584
           },
           "warnings": 0,
-          "wall_ms": 4554.3
+          "wall_ms": 3053.9
         },
         "dense": {
           "metrics": {
@@ -2252,23 +2278,23 @@
             "newton_ratio": 1.3013245033112584
           },
           "warnings": 0,
-          "wall_ms": 4282.2
+          "wall_ms": 3121.6
         },
         "impes": {
           "metrics": {
-            "p": 8.694150112562511,
-            "sw": 0.09822888206052344,
+            "p": 8.694142005062503,
+            "sw": 0.09859512156552344,
             "sg": 0.0,
-            "final.p": 0.8220200645375257,
-            "final.sw": 0.013870605236522032,
+            "final.p": 0.8217843166374905,
+            "final.sw": 0.013854106861322046,
             "final.sg": 0.0,
-            "cum.FOPT": 0.0004087128145713505,
-            "cum.FWPT": 0.0004779844768981945,
-            "cum.FWIT": 0.00010514477404598496,
-            "substeps": 515
+            "cum.FOPT": 0.00041081469122327617,
+            "cum.FWPT": 0.0004821100686857387,
+            "cum.FWIT": 0.00010514710911108577,
+            "substeps": 516
           },
           "warnings": 0,
-          "wall_ms": 1778.3
+          "wall_ms": 1475.3
         }
       },
       "pairs": {
@@ -2280,15 +2306,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 3.195198233000042,
-          "sw": 0.09138713438079998,
+          "p": 3.193108919300016,
+          "sw": 0.09173859271269999,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }
@@ -2315,7 +2341,7 @@
             "newton_ratio": 1.1754966887417218
           },
           "warnings": 0,
-          "wall_ms": 4074.1
+          "wall_ms": 2453.8
         },
         "dense": {
           "metrics": {
@@ -2333,23 +2359,23 @@
             "newton_ratio": 1.1754966887417218
           },
           "warnings": 0,
-          "wall_ms": 3671.2
+          "wall_ms": 2484.3
         },
         "impes": {
           "metrics": {
-            "p": 8.362017052124997,
-            "sw": 0.0833823010262551,
+            "p": 8.362015187725007,
+            "sw": 0.08382690922865513,
             "sg": 0.0,
-            "final.p": 0.40699021940309876,
-            "final.sw": 0.008232460393894803,
+            "final.p": 0.4070162582031003,
+            "final.sw": 0.008203524166194798,
             "final.sg": 0.0,
-            "cum.FOPT": 0.00038297663233749024,
-            "cum.FWPT": 0.00039222537981392234,
-            "cum.FWIT": 0.0001461438340176617,
+            "cum.FOPT": 0.0003877216455293765,
+            "cum.FWPT": 0.00040315728358196636,
+            "cum.FWIT": 0.00014614516796347413,
             "substeps": 520
           },
           "warnings": 0,
-          "wall_ms": 1947.5
+          "wall_ms": 1657.1
         }
       },
       "pairs": {
@@ -2361,15 +2387,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 2.9970651589,
-          "sw": 0.0830456727093,
+          "p": 2.9992002421000166,
+          "sw": 0.08355476550150001,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "4f45cade",
+        "commit": "b82b8b47",
         "dirty": false,
-        "date": "2026-12-29",
+        "date": "2026-12-31",
         "flow": "flow 2026.10",
         "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
       }

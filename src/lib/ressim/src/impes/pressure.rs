@@ -85,14 +85,31 @@ pub(crate) struct PressureStep {
     pub(crate) linear_iterations: usize,
 }
 
+/// Two neighbouring cells and the triplet positions of their couplings, `[lower, upper]` cell
+/// first. Faces are listed in the order [`ReservoirSimulator::transport_deltas`] visits them.
+struct Face {
+    cells: [usize; 2],
+    coupling_positions: [usize; 2],
+}
+
+/// Component changes over one substep, with the face couplings that produced them.
+pub(crate) struct Transport {
+    pub(crate) deltas: TransportDeltas,
+    /// Total transmissibility of each face [m³/day/bar], `Σ T·λ` over the phases with each
+    /// phase's mobility from its upwind cell: the derivative of the face's reservoir flux with
+    /// respect to its pressure difference.
+    face_transmissibility: Vec<f64>,
+}
+
 /// The assembled pressure matrix, as triplets, with what the volume-balance Newton step needs
-/// to swap its storage diagonal.
+/// to swap its storage diagonal and the couplings of faces whose flow reverses.
 struct PressureOperator<'a> {
     rows: &'a [usize],
     cols: &'a [usize],
     vals: &'a [f64],
     diag_positions: &'a [usize],
     accumulation: &'a [f64],
+    faces: &'a [Face],
 }
 
 impl ReservoirSimulator {
@@ -121,6 +138,9 @@ impl ReservoirSimulator {
         let mut b_rhs = DVector::<f64>::zeros(n_cells);
         let mut accumulation = vec![0.0f64; n_cells];
         let mut diag_positions = vec![0usize; n_cells];
+        let mut faces: Vec<Face> = Vec::with_capacity(n_cells * 3);
+        // Index in `faces` of each cell's face towards +x, +y and +z.
+        let mut upper_faces = vec![[0usize; 3]; n_cells];
 
         let well_controls: Vec<Option<ResolvedWellControl>> = self
             .wells
@@ -259,6 +279,20 @@ impl ReservoirSimulator {
                         }
 
                         diag += t_total;
+                        let axis = match dim {
+                            'x' => 0,
+                            'y' => 1,
+                            _ => 2,
+                        };
+                        if *n_id > id {
+                            upper_faces[id][axis] = faces.len();
+                            faces.push(Face {
+                                cells: [id, *n_id],
+                                coupling_positions: [vals.len(), 0],
+                            });
+                        } else {
+                            faces[upper_faces[*n_id][axis]].coupling_positions[1] = vals.len();
+                        }
                         rows.push(id);
                         cols.push(*n_id);
                         vals.push(-t_total);
@@ -353,6 +387,7 @@ impl ReservoirSimulator {
                 vals: ext_vals,
                 diag_positions: &diag_positions,
                 accumulation: &accumulation,
+                faces: &faces,
             },
             &mut linear_converged,
             &mut linear_iterations,
@@ -535,18 +570,24 @@ impl ReservoirSimulator {
     }
 
     /// Component changes over a substep of `dt_days` for the pressure field `p_new`: inter-cell
-    /// fluxes (explicit mobilities, upwinded on the beginning-of-substep potential) plus well
-    /// sources and sinks.
+    /// fluxes plus well sources and sinks.
+    ///
+    /// Mobilities are explicit, but each phase takes its mobility from the cell it leaves at
+    /// `p_new`, the pressure that also sets its flux. Taking the cell from the
+    /// beginning-of-substep potential let a face that reversed within the substep drain one
+    /// cell with the other's mobility, past its residual saturation (#321).
     pub(crate) fn transport_deltas(
         &self,
         p_new: &DVector<f64>,
         well_controls: &[Option<ResolvedWellControl>],
         dt_days: f64,
-    ) -> TransportDeltas {
+    ) -> Transport {
         #[cfg(test)]
         let _profile = super::profile::span("transport and FVF");
         let n_cells = self.nx * self.ny * self.nz;
         let mut deltas = TransportDeltas::zeros(n_cells);
+        // Per face `[oil, water, gas]`, summed in the order the pressure operator sums them.
+        let mut phase_transmissibility: Vec<[f64; 3]> = Vec::with_capacity(n_cells * 3);
 
         for k in 0..self.nz {
             for j in 0..self.ny {
@@ -570,23 +611,14 @@ impl ReservoirSimulator {
                         let pc_i = self.get_capillary_pressure(self.sat_water[id]);
                         let pc_j = self.get_capillary_pressure(self.sat_water[nid]);
 
-                        let rho_w_old_i = self.get_rho_w(self.pressure[id]);
-                        let rho_w_old_j = self.get_rho_w(self.pressure[nid]);
                         let rho_w_new_i = self.get_rho_w(p_new[id]);
                         let rho_w_new_j = self.get_rho_w(p_new[nid]);
-                        let grav_w_old = self.gravity_head_bar(
-                            depth_i,
-                            depth_j,
-                            self.interface_density_barrier(rho_w_old_i, rho_w_old_j),
-                        );
                         let grav_w_new = self.gravity_head_bar(
                             depth_i,
                             depth_j,
                             self.interface_density_barrier(rho_w_new_i, rho_w_new_j),
                         );
 
-                        let dphi_w_old =
-                            (self.pressure[id] - self.pressure[nid]) - (pc_i - pc_j) - grav_w_old;
                         let dphi_w = (p_new[id] - p_new[nid]) - (pc_i - pc_j) - grav_w_new;
 
                         let (lam_w_i, lam_w_j) = if self.three_phase_mode {
@@ -599,7 +631,11 @@ impl ReservoirSimulator {
                             (w_i, w_j)
                         };
 
-                        let lam_w_up = if dphi_w_old >= 0.0 { lam_w_i } else { lam_w_j };
+                        let (up_w, lam_w_up) = if dphi_w >= 0.0 {
+                            (id, lam_w_i)
+                        } else {
+                            (nid, lam_w_j)
+                        };
                         let geom_t =
                             DARCY_METRIC_FACTOR * self.geometric_transmissibility(id, nid, dim);
                         let t_w = geom_t * lam_w_up;
@@ -608,21 +644,13 @@ impl ReservoirSimulator {
 
                         deltas.water_m3[id] -= dv_water;
                         deltas.water_m3[nid] += dv_water;
-                        let up_w = if dphi_w_old >= 0.0 { id } else { nid };
                         let dv_water_sc = dv_water * self.water_inverse_fvf(p_new[up_w]);
                         deltas.water_sc[id] -= dv_water_sc;
                         deltas.water_sc[nid] += dv_water_sc;
+                        let mut t_o = 0.0;
                         if !self.three_phase_mode {
                             // Two-phase oil has the same explicit upwind mobility as the
                             // pressure operator, but its own potential (water includes Pc).
-                            let grav_o_old = self.gravity_head_bar(
-                                depth_i,
-                                depth_j,
-                                self.interface_density_barrier(
-                                    self.get_rho_o(self.pressure[id]),
-                                    self.get_rho_o(self.pressure[nid]),
-                                ),
-                            );
                             let grav_o_new = self.gravity_head_bar(
                                 depth_i,
                                 depth_j,
@@ -631,21 +659,23 @@ impl ReservoirSimulator {
                                     self.get_rho_o(p_new[nid]),
                                 ),
                             );
-                            let dphi_o_old = self.pressure[id] - self.pressure[nid] - grav_o_old;
                             let dphi_o = p_new[id] - p_new[nid] - grav_o_new;
-                            let up_o = if dphi_o_old >= 0.0 { id } else { nid };
+                            let up_o = if dphi_o >= 0.0 { id } else { nid };
                             let (_, lam_o) = self.phase_mobilities(up_o);
-                            let dv_oil_sc = geom_t * lam_o * dphi_o * dt_days
+                            t_o = geom_t * lam_o;
+                            let dv_oil_sc = t_o * dphi_o * dt_days
                                 / self.get_b_o_cell(up_o, p_new[up_o]).max(1e-9);
                             deltas.oil_sc[id] -= dv_oil_sc;
                             deltas.oil_sc[nid] += dv_oil_sc;
                         }
+                        phase_transmissibility.push([t_o, t_w, 0.0]);
                     }
                 }
             }
         }
 
         if self.three_phase_mode {
+            let mut face_transmissibility = phase_transmissibility.iter_mut();
             for k in 0..self.nz {
                 for j in 0..self.ny {
                     for i in 0..self.nx {
@@ -668,37 +698,23 @@ impl ReservoirSimulator {
 
                             let pc_og_i = self.get_gas_oil_capillary_pressure(self.sat_gas[id]);
                             let pc_og_j = self.get_gas_oil_capillary_pressure(self.sat_gas[nid]);
-                            let rho_g_old_i = self.get_rho_g(self.pressure[id]);
-                            let rho_g_old_j = self.get_rho_g(self.pressure[nid]);
                             let rho_g_new_i = self.get_rho_g(p_new[id]);
                             let rho_g_new_j = self.get_rho_g(p_new[nid]);
-                            let grav_g_old = self.gravity_head_bar(
-                                depth_i,
-                                depth_j,
-                                self.interface_density_barrier(rho_g_old_i, rho_g_old_j),
-                            );
                             let grav_g_new = self.gravity_head_bar(
                                 depth_i,
                                 depth_j,
                                 self.interface_density_barrier(rho_g_new_i, rho_g_new_j),
                             );
 
-                            let dphi_g_old = (self.pressure[id] - self.pressure[nid])
-                                + (pc_og_i - pc_og_j)
-                                - grav_g_old;
                             let dphi_g =
                                 (p_new[id] - p_new[nid]) + (pc_og_i - pc_og_j) - grav_g_new;
 
-                            let lam_g_up = if dphi_g_old >= 0.0 {
-                                self.gas_mobility(id)
-                            } else {
-                                self.gas_mobility(nid)
-                            };
+                            let up_id = if dphi_g >= 0.0 { id } else { nid };
+                            let lam_g_up = self.gas_mobility(up_id);
                             let geom_t =
                                 DARCY_METRIC_FACTOR * self.geometric_transmissibility(id, nid, dim);
                             let t_g = geom_t * lam_g_up;
                             let gas_flux_m3_day = t_g * dphi_g;
-                            let up_id = if dphi_g_old >= 0.0 { id } else { nid };
                             let gas_flux_sc_day =
                                 gas_flux_m3_day / self.get_b_g(p_new[up_id]).max(1e-9);
                             let dv_gas_sc = gas_flux_sc_day * dt_days;
@@ -707,31 +723,20 @@ impl ReservoirSimulator {
                             deltas.free_gas_sc[nid] += dv_gas_sc;
 
                             {
-                                let rho_o_old_i = self.get_rho_o_cell(id, self.pressure[id]);
-                                let rho_o_old_j = self.get_rho_o_cell(nid, self.pressure[nid]);
                                 let rho_o_new_i = self.get_rho_o_cell(id, p_new[id]);
                                 let rho_o_new_j = self.get_rho_o_cell(nid, p_new[nid]);
-                                let grav_o_old = self.gravity_head_bar(
-                                    depth_i,
-                                    depth_j,
-                                    self.interface_density_barrier(rho_o_old_i, rho_o_old_j),
-                                );
                                 let grav_o_new = self.gravity_head_bar(
                                     depth_i,
                                     depth_j,
                                     self.interface_density_barrier(rho_o_new_i, rho_o_new_j),
                                 );
-                                let dphi_o_old =
-                                    (self.pressure[id] - self.pressure[nid]) - grav_o_old;
                                 let dphi_o = (p_new[id] - p_new[nid]) - grav_o_new;
 
-                                let (_, lam_o_i, _) = self.phase_mobilities_3p(id);
-                                let (_, lam_o_j, _) = self.phase_mobilities_3p(nid);
-                                let lam_o_up = if dphi_o_old >= 0.0 { lam_o_i } else { lam_o_j };
+                                let up_id = if dphi_o >= 0.0 { id } else { nid };
+                                let (_, lam_o_up, _) = self.phase_mobilities_3p(up_id);
                                 let t_o = geom_t * lam_o_up;
 
                                 let oil_flux_res_day = t_o * dphi_o;
-                                let up_id = if dphi_o_old >= 0.0 { id } else { nid };
                                 let oil_flux_sc_day = oil_flux_res_day
                                     / self.get_b_o_cell(up_id, p_new[up_id]).max(1e-9);
                                 let dv_oil_sc = oil_flux_sc_day * dt_days;
@@ -742,6 +747,10 @@ impl ReservoirSimulator {
                                     let dv_dg_sc = dv_oil_sc * self.rs[up_id];
                                     deltas.dissolved_gas_sc[id] -= dv_dg_sc;
                                     deltas.dissolved_gas_sc[nid] += dv_dg_sc;
+                                }
+                                if let Some(face) = face_transmissibility.next() {
+                                    face[0] = t_o;
+                                    face[2] = t_g;
                                 }
                             }
                         }
@@ -803,7 +812,13 @@ impl ReservoirSimulator {
             }
         }
 
-        deltas
+        Transport {
+            deltas,
+            face_transmissibility: phase_transmissibility
+                .iter()
+                .map(|[oil, water, gas]| oil + water + gas)
+                .collect(),
+        }
     }
 
     /// Drive the component volume balance `V(p, N(p)) = Vp(p)` to convergence, starting from
@@ -812,9 +827,11 @@ impl ReservoirSimulator {
     /// `N(p)` is each cell's masses after this substep's transport at pressure `p`, and `V` is
     /// the volume [`flash_cell`](ReservoirSimulator::flash_cell) gives them. The Newton matrix
     /// is the assembled pressure operator with its storage diagonal `Vp·c_t/dt` replaced by the
-    /// closure's own slope, and the right-hand side is the volume residual over dt. The linear
-    /// solve's `c_t` only supplies the first guess, so an approximate storage term, such as the
-    /// one for a substep crossing the bubble point, costs iterations rather than mass (#37).
+    /// closure's own slope, and the right-hand side is the volume residual over dt. A face where
+    /// a phase flows the other way than the operator assumed gets the coupling transport used, so
+    /// the correction follows the reversal (#321). The linear solve's `c_t` only supplies the
+    /// first guess, so an approximate storage term, such as the one for a substep crossing the
+    /// bubble point, costs iterations rather than mass (#37).
     fn iterate_volume_balance(
         &self,
         x_initial: DVector<f64>,
@@ -837,8 +854,8 @@ impl ReservoirSimulator {
         let mut vals = operator.vals.to_vec();
         let mut residual = DVector::<f64>::zeros(n);
         let mut diag_inv = DVector::<f64>::zeros(n);
-        // The off-diagonal entries are fixed throughout this closure. Build CSR on the
-        // first correction, then replace the cell diagonals for storage and bounded producers.
+        // Build CSR on the first correction, then replace the cell diagonals, the couplings of
+        // faces that changed direction and the shared-BHP rows.
         let mut correction_matrix: Option<CsMat<f64>> = None;
         for idx in 0..vals.len() {
             let row = operator.rows[idx];
@@ -851,13 +868,17 @@ impl ReservoirSimulator {
             let p = DVector::from_iterator(n_cells, x.iter().take(n_cells).copied());
             let mut controls = well_system.step_controls(resolved_controls);
             well_system.bounded_producer_controls(p.as_slice(), &mut controls);
-            let deltas = self.transport_deltas(&p, &controls, dt_days);
-            (p, deltas, controls)
+            let transport = self.transport_deltas(&p, &controls, dt_days);
+            (p, transport, controls)
         };
 
         for _ in 0..MAX_VOLUME_BALANCE_ITERATIONS {
             well_system.set_bhps(&x);
-            let (p, deltas, controls) = finish(&x, well_system);
+            let (p, transport, controls) = finish(&x, well_system);
+            let Transport {
+                deltas,
+                face_transmissibility,
+            } = transport;
             #[cfg(test)]
             let flash_profile = super::profile::span("flash and storage");
             let mut worst = 0.0_f64;
@@ -871,8 +892,18 @@ impl ReservoirSimulator {
                     / storage.max(VOLUME_BALANCE_MIN_COMPRESSIBILITY * flash.pore_volume_m3);
                 worst = worst.max(pressure_equivalent);
                 let pos = operator.diag_positions[id];
-                let diag = operator.vals[pos] - operator.accumulation[id] + storage / dt_days;
-                vals[pos] = diag;
+                vals[pos] = operator.vals[pos] - operator.accumulation[id] + storage / dt_days;
+            }
+            for (face, transmissibility) in operator.faces.iter().zip(&face_transmissibility) {
+                for (cell, position) in face.cells.into_iter().zip(face.coupling_positions) {
+                    vals[position] = -transmissibility;
+                    // Exactly zero while every phase keeps its assembled direction.
+                    vals[operator.diag_positions[cell]] +=
+                        transmissibility + operator.vals[position];
+                }
+            }
+            for id in 0..n_cells {
+                let diag = vals[operator.diag_positions[id]];
                 diag_inv[id] = if diag.abs() > f64::EPSILON {
                     1.0 / diag
                 } else {
@@ -915,6 +946,18 @@ impl ReservoirSimulator {
                     .expect("pressure operator has every cell's storage diagonal") =
                     vals[operator.diag_positions[id]];
             }
+            for face in operator.faces {
+                let [lower, upper] = face.cells;
+                for (row, col, position) in [
+                    (lower, upper, face.coupling_positions[0]),
+                    (upper, lower, face.coupling_positions[1]),
+                ] {
+                    *matrix
+                        .get_mut(row, col)
+                        .expect("pressure operator has both couplings of every face") =
+                        vals[position];
+                }
+            }
             well_system.correct_shared_bhp_rows(p.as_slice(), matrix, &mut diag_inv);
             #[cfg(test)]
             drop(matrix_profile);
@@ -939,7 +982,7 @@ impl ReservoirSimulator {
         }
 
         well_system.set_bhps(&x);
-        let (p, deltas, controls) = finish(&x, well_system);
-        (p, deltas, controls, false)
+        let (p, transport, controls) = finish(&x, well_system);
+        (p, transport.deltas, controls, false)
     }
 }
