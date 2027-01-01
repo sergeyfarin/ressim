@@ -204,7 +204,7 @@ The harness still deliberately leaves these outside it:
   cost several MB of reference fields in the repository. Judged not worth it on 2026-09-25, when
   the gate took 20 s locally. It now takes about 10 min, most of it ResSim's own runs, which a
   Flow cache would not shorten: CI would pay that time as well as the megabytes. The decision
-  stands until the owner revisits it.
+  stands until the owner revisits it (#329).
 
 ## 10. IMPES dissolved-gas limit is a constant, not a stability parameter (2026-09-25, #44)
 
