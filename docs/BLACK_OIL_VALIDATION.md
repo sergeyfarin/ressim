@@ -1525,9 +1525,8 @@ Set A is 20, 22.5, 24, 25, 30, 36, 37.5, 40 and 45 days; all nine end exactly at
 is 20, 22.5, 25, 27.5, 30, 32.5, 35, 40 and 45 days; three of them do not. In each column of each
 set, the fix gives the larger error at four to six of the nine spacings.
 
-The scorecard records the 30-day value with the existing bands.
-[#326](https://github.com/sergeyfarin/ressim/issues/326) asks for an end-state value that does not
-depend on the phase of the oscillation. Repeat with
+The scorecard records the 30-day value. Since [#326](https://github.com/sergeyfarin/ressim/issues/326)
+the end state is judged at 10-day reports instead, as the next section describes. Repeat with
 `OPM_SMALL_CASE=spe1-10x10x3 OPM_SMALL_SOLVER=impes OPM_SMALL_REPORT_DT=<spacing>` and
 `tests::opm_small_direct::opm_small_direct_run_ressim` in release.
 
@@ -1535,6 +1534,43 @@ depend on the phase of the oscillation. Repeat with
 alternating schedule. A substep can still take more *mobile* gas than a cell holds, with no
 reversal, because the saturation-change limit can exceed the gas present.
 [#324](https://github.com/sergeyfarin/ressim/issues/324)
+
+### #326 — the SPE1 IMPES end state is judged at 10-day reports (2027-01-01)
+
+**Problem.** The cross-solver gate compared `final.p`, the largest cell pressure error against Flow
+at the last report, on SPE1 at 30-day reports. IMPES swings there from report to report, so the
+value depends on where the swing stands at day 3,600. The #321 fix took Case 1 from 1.124 to
+3.386 bar without moving the answer at short reports. With 3.386 bar recorded, the band would have
+accepted 4.28 bar.
+
+**Change.** Two decks repeat the SPE1 pair at 360 × 10 d reports: `spe1-10x10x3-dt10` and
+`spe1-case2-10x10x3-dt10`. The gate bands `final.p` and `final.sg` of IMPES there. On the 30-day decks
+it records and prints those two metrics but no longer bands them (`END_STATE_JUDGED_BY` in
+`tools/opm_flow/compare_small_direct.py`). No value in `BANDS` changed. All other metrics of the
+30-day IMPES rows, and all FIM rows, are banded as before.
+
+**Why this is a better judge.** IMPES errors against Flow 2026.10 on the same deck, before
+(`d2122337`) and after (`e708abf9`) the #321 fix:
+
+| Metric | Case | 30 d, before → after | 10 d, before → after | 10-day limit from "before" |
+|---|---|---:|---:|---:|
+| `final.p` (bar) | 1 | 1.124 → 3.386 | 0.0774 → 0.0780 | 0.147 |
+| `final.p` (bar) | 2 | 0.662 → 0.398 | 0.0942 → 0.0969 | 0.168 |
+| `final.sg` | 1 | 0.0094 → 0.0127 | 0.00415 → 0.00413 | 0.0072 |
+| `final.sg` | 2 | 0.0188 → 0.0096 | 0.00720 → 0.00645 | 0.0110 |
+
+At 10 days every metric of both IMPES rows stays inside its band across the fix, not only these
+two. The error is also smooth in time: over the last ten reports Case 1 goes from 0.068 to
+0.078 bar and Case 2 from 0.067 to 0.097 bar on `e708abf9`.
+
+**What this does not establish.** Ten days is not a converged time step. The worst error over the
+run is still 14 bar in Case 1 (day 750) and 21 bar in Case 2 (day 1,330). It is banded as the
+worst-over-reports `p`. The 30-day oscillation itself is unchanged.
+
+Repeat the 30-day and 10-day rows with
+`bash scripts/validate-cross-solver.sh --case spe1-10x10x3 --case spe1-10x10x3-dt10 --case
+spe1-case2-10x10x3 --case spe1-case2-10x10x3-dt10`. `d2122337` has no 10-day deck: there, run the
+30-day case with `OPM_SMALL_REPORT_DT=10` and compare it with the 10-day deck's Flow run.
 
 ## #219 — the #216 ladder with FIM honouring the stability limits (2026-12-13)
 

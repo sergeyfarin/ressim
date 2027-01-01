@@ -1,11 +1,11 @@
 {
   "$comment": "Written by compare_small_direct.py --write-scorecard; do not edit by hand. Bands are BANDS in that script. A write merges the cases it measured and keeps the rest, because the black-oil and compositional gates update different families. See opm/reference-decks/small-direct/README.md.",
   "provenance": {
-    "commit": "b82b8b47",
+    "commit": "53021739",
     "dirty": false,
-    "date": "2026-12-31",
+    "date": "2027-01-01",
     "flow": "flow 2026.10",
-    "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard",
+    "command": "bash scripts/validate-cross-solver.sh --update",
     "cases": [
       "bo-1d-10",
       "bo-1d-20",
@@ -23,7 +23,9 @@
       "ow-1d-96",
       "ow-2d-12x12",
       "spe1-10x10x3",
+      "spe1-10x10x3-dt10",
       "spe1-case2-10x10x3",
+      "spe1-case2-10x10x3-dt10",
       "sweep-areal",
       "sweep-combined",
       "sweep-crossflow",
@@ -58,7 +60,7 @@
             "newton_ratio": 1.0588235294117647
           },
           "warnings": 0,
-          "wall_ms": 6.4
+          "wall_ms": 5.6
         },
         "dense": {
           "metrics": {
@@ -75,7 +77,7 @@
             "newton_ratio": 1.0588235294117647
           },
           "warnings": 0,
-          "wall_ms": 7.4
+          "wall_ms": 4.4
         },
         "impes": {
           "metrics": {
@@ -90,7 +92,7 @@
             "substeps": 25
           },
           "warnings": 0,
-          "wall_ms": 6.1
+          "wall_ms": 3.5
         }
       },
       "pairs": {
@@ -108,11 +110,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "bo-1d-40": {
@@ -136,7 +138,7 @@
             "newton_ratio": 1.0555555555555556
           },
           "warnings": 0,
-          "wall_ms": 26.4
+          "wall_ms": 18.0
         },
         "dense": {
           "metrics": {
@@ -153,7 +155,7 @@
             "newton_ratio": 1.0555555555555556
           },
           "warnings": 0,
-          "wall_ms": 36.3
+          "wall_ms": 27.6
         },
         "impes": {
           "metrics": {
@@ -168,7 +170,7 @@
             "substeps": 27
           },
           "warnings": 0,
-          "wall_ms": 23.6
+          "wall_ms": 15.8
         }
       },
       "pairs": {
@@ -186,11 +188,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "dep-pvt-al-marhoun": {
@@ -214,7 +216,7 @@
             "newton_ratio": 1.0020639834881322
           },
           "warnings": 0,
-          "wall_ms": 589.1
+          "wall_ms": 563.3
         },
         "dense": {
           "metrics": {
@@ -231,7 +233,7 @@
             "newton_ratio": 1.0020639834881322
           },
           "warnings": 0,
-          "wall_ms": 911.9
+          "wall_ms": 837.8
         },
         "impes": {
           "metrics": {
@@ -246,7 +248,7 @@
             "substeps": 536
           },
           "warnings": 0,
-          "wall_ms": 429.1
+          "wall_ms": 388.2
         }
       },
       "pairs": {
@@ -264,11 +266,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "dep-pvt-correlation": {
@@ -292,7 +294,7 @@
             "newton_ratio": 1.0010330578512396
           },
           "warnings": 0,
-          "wall_ms": 587.3
+          "wall_ms": 549.2
         },
         "dense": {
           "metrics": {
@@ -309,7 +311,7 @@
             "newton_ratio": 1.0010330578512396
           },
           "warnings": 0,
-          "wall_ms": 952.1
+          "wall_ms": 832.2
         },
         "impes": {
           "metrics": {
@@ -324,7 +326,7 @@
             "substeps": 540
           },
           "warnings": 0,
-          "wall_ms": 439.9
+          "wall_ms": 387.3
         }
       },
       "pairs": {
@@ -342,11 +344,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "dep-pvt-lab-report": {
@@ -370,7 +372,7 @@
             "newton_ratio": 1.002061855670103
           },
           "warnings": 0,
-          "wall_ms": 600.8
+          "wall_ms": 564.0
         },
         "dense": {
           "metrics": {
@@ -387,7 +389,7 @@
             "newton_ratio": 1.002061855670103
           },
           "warnings": 0,
-          "wall_ms": 926.6
+          "wall_ms": 832.1
         },
         "impes": {
           "metrics": {
@@ -402,7 +404,7 @@
             "substeps": 495
           },
           "warnings": 0,
-          "wall_ms": 369.2
+          "wall_ms": 338.2
         }
       },
       "pairs": {
@@ -420,11 +422,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "dep-pvt-petrosky-farshad": {
@@ -448,7 +450,7 @@
             "newton_ratio": 1.0020682523267839
           },
           "warnings": 0,
-          "wall_ms": 613.7
+          "wall_ms": 565.3
         },
         "dense": {
           "metrics": {
@@ -465,7 +467,7 @@
             "newton_ratio": 1.0020682523267839
           },
           "warnings": 0,
-          "wall_ms": 906.6
+          "wall_ms": 833.0
         },
         "impes": {
           "metrics": {
@@ -480,7 +482,7 @@
             "substeps": 539
           },
           "warnings": 0,
-          "wall_ms": 411.0
+          "wall_ms": 393.6
         }
       },
       "pairs": {
@@ -498,11 +500,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "gas-drive-20": {
@@ -526,7 +528,7 @@
             "newton_ratio": 1.0
           },
           "warnings": 0,
-          "wall_ms": 29.9
+          "wall_ms": 29.6
         },
         "dense": {
           "metrics": {
@@ -543,7 +545,7 @@
             "newton_ratio": 1.0
           },
           "warnings": 0,
-          "wall_ms": 28.5
+          "wall_ms": 26.1
         },
         "impes": {
           "metrics": {
@@ -558,7 +560,7 @@
             "substeps": 111
           },
           "warnings": 0,
-          "wall_ms": 110.5
+          "wall_ms": 97.9
         }
       },
       "pairs": {
@@ -576,11 +578,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "go-1d-50": {
@@ -605,7 +607,7 @@
             "newton_ratio": 1.0356083086053411
           },
           "warnings": 0,
-          "wall_ms": 128.5
+          "wall_ms": 107.1
         },
         "dense": {
           "metrics": {
@@ -623,7 +625,7 @@
             "newton_ratio": 1.0356083086053411
           },
           "warnings": 0,
-          "wall_ms": 265.6
+          "wall_ms": 231.7
         },
         "impes": {
           "metrics": {
@@ -639,7 +641,7 @@
             "substeps": 213
           },
           "warnings": 0,
-          "wall_ms": 92.5
+          "wall_ms": 80.6
         }
       },
       "pairs": {
@@ -657,11 +659,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "ow-1d-50-adverse": {
@@ -685,7 +687,7 @@
             "newton_ratio": 1.606060606060606
           },
           "warnings": 0,
-          "wall_ms": 17.8
+          "wall_ms": 16.5
         },
         "dense": {
           "metrics": {
@@ -702,7 +704,7 @@
             "newton_ratio": 1.606060606060606
           },
           "warnings": 0,
-          "wall_ms": 55.5
+          "wall_ms": 44.2
         },
         "impes": {
           "metrics": {
@@ -717,7 +719,7 @@
             "substeps": 28
           },
           "warnings": 0,
-          "wall_ms": 10.6
+          "wall_ms": 7.7
         }
       },
       "pairs": {
@@ -735,11 +737,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "ow-1d-96": {
@@ -764,7 +766,7 @@
             "newton_ratio": 3.138996138996139
           },
           "warnings": 0,
-          "wall_ms": 560.1
+          "wall_ms": 514.8
         },
         "dense": {
           "metrics": {
@@ -782,7 +784,7 @@
             "newton_ratio": 3.138996138996139
           },
           "warnings": 0,
-          "wall_ms": 4369.0
+          "wall_ms": 3979.7
         },
         "impes": {
           "metrics": {
@@ -798,7 +800,7 @@
             "substeps": 632
           },
           "warnings": 0,
-          "wall_ms": 351.7
+          "wall_ms": 325.4
         }
       },
       "pairs": {
@@ -816,11 +818,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "ow-2d-12x12": {
@@ -845,7 +847,7 @@
             "newton_ratio": 2.2719298245614037
           },
           "warnings": 0,
-          "wall_ms": 596.3
+          "wall_ms": 492.3
         },
         "dense": {
           "metrics": {
@@ -863,7 +865,7 @@
             "newton_ratio": 2.2719298245614037
           },
           "warnings": 0,
-          "wall_ms": 4434.1
+          "wall_ms": 3907.2
         },
         "impes": {
           "metrics": {
@@ -879,7 +881,7 @@
             "substeps": 227
           },
           "warnings": 0,
-          "wall_ms": 456.3
+          "wall_ms": 412.4
         }
       },
       "pairs": {
@@ -897,11 +899,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "spe1-10x10x3": {
@@ -926,7 +928,7 @@
             "newton_ratio": 1.1274509803921569
           },
           "warnings": 0,
-          "wall_ms": 2429.1
+          "wall_ms": 2188.2
         },
         "dense": {
           "metrics": {
@@ -944,7 +946,7 @@
             "newton_ratio": 1.1274509803921569
           },
           "warnings": 0,
-          "wall_ms": 2440.1
+          "wall_ms": 1997.1
         },
         "impes": {
           "metrics": {
@@ -960,7 +962,7 @@
             "substeps": 202
           },
           "warnings": 0,
-          "wall_ms": 5381.7
+          "wall_ms": 4700.2
         }
       },
       "pairs": {
@@ -978,11 +980,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "spe1-case2-10x10x3": {
@@ -1007,7 +1009,7 @@
             "newton_ratio": 1.4362017804154303
           },
           "warnings": 0,
-          "wall_ms": 4162.1
+          "wall_ms": 3592.7
         },
         "dense": {
           "metrics": {
@@ -1025,7 +1027,7 @@
             "newton_ratio": 1.4362017804154303
           },
           "warnings": 0,
-          "wall_ms": 3990.1
+          "wall_ms": 3287.1
         },
         "impes": {
           "metrics": {
@@ -1041,7 +1043,7 @@
             "substeps": 374
           },
           "warnings": 0,
-          "wall_ms": 12393.3
+          "wall_ms": 10722.5
         }
       },
       "pairs": {
@@ -1059,11 +1061,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "sweep-areal": {
@@ -1088,7 +1090,7 @@
             "newton_ratio": 9.385365853658536
           },
           "warnings": 0,
-          "wall_ms": 10519.0
+          "wall_ms": 8696.2
         },
         "dense": {
           "metrics": {
@@ -1106,7 +1108,7 @@
             "newton_ratio": 9.385365853658536
           },
           "warnings": 0,
-          "wall_ms": 10166.9
+          "wall_ms": 8476.5
         },
         "impes": {
           "metrics": {
@@ -1122,7 +1124,7 @@
             "substeps": 1797
           },
           "warnings": 0,
-          "wall_ms": 18763.9
+          "wall_ms": 15547.3
         }
       },
       "pairs": {
@@ -1140,11 +1142,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "sweep-combined": {
@@ -1169,7 +1171,7 @@
             "newton_ratio": 3.7963636363636364
           },
           "warnings": 0,
-          "wall_ms": 62382.9
+          "wall_ms": 50830.6
         },
         "dense": {
           "metrics": {
@@ -1187,7 +1189,7 @@
             "newton_ratio": 3.7963636363636364
           },
           "warnings": 0,
-          "wall_ms": 61264.6
+          "wall_ms": 50304.8
         },
         "impes": {
           "metrics": {
@@ -1203,7 +1205,7 @@
             "substeps": 2134
           },
           "warnings": 0,
-          "wall_ms": 175443.9
+          "wall_ms": 167214.0
         }
       },
       "pairs": {
@@ -1221,11 +1223,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "sweep-crossflow": {
@@ -1250,7 +1252,7 @@
             "newton_ratio": 1.8012048192771084
           },
           "warnings": 0,
-          "wall_ms": 4571.5
+          "wall_ms": 3744.1
         },
         "dense": {
           "metrics": {
@@ -1268,7 +1270,7 @@
             "newton_ratio": 1.8012048192771084
           },
           "warnings": 0,
-          "wall_ms": 4537.0
+          "wall_ms": 3743.3
         },
         "impes": {
           "metrics": {
@@ -1284,7 +1286,7 @@
             "substeps": 707
           },
           "warnings": 0,
-          "wall_ms": 1531.2
+          "wall_ms": 1325.7
         }
       },
       "pairs": {
@@ -1302,11 +1304,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "sweep-vertical": {
@@ -1331,7 +1333,7 @@
             "newton_ratio": 1.3626016260162601
           },
           "warnings": 0,
-          "wall_ms": 3167.4
+          "wall_ms": 2492.3
         },
         "dense": {
           "metrics": {
@@ -1349,7 +1351,7 @@
             "newton_ratio": 1.3626016260162601
           },
           "warnings": 0,
-          "wall_ms": 3000.3
+          "wall_ms": 2499.1
         },
         "impes": {
           "metrics": {
@@ -1365,7 +1367,7 @@
             "substeps": 541
           },
           "warnings": 0,
-          "wall_ms": 1103.8
+          "wall_ms": 992.9
         }
       },
       "pairs": {
@@ -1383,11 +1385,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "wf-capillary": {
@@ -1412,7 +1414,7 @@
             "newton_ratio": 1.1491841491841492
           },
           "warnings": 0,
-          "wall_ms": 317.7
+          "wall_ms": 265.4
         },
         "dense": {
           "metrics": {
@@ -1430,7 +1432,7 @@
             "newton_ratio": 1.1491841491841492
           },
           "warnings": 0,
-          "wall_ms": 2186.4
+          "wall_ms": 2103.1
         },
         "impes": {
           "metrics": {
@@ -1446,7 +1448,7 @@
             "substeps": 764
           },
           "warnings": 0,
-          "wall_ms": 398.9
+          "wall_ms": 363.1
         }
       },
       "pairs": {
@@ -1464,11 +1466,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "wf-gravity-stability": {
@@ -1493,7 +1495,7 @@
             "newton_ratio": 2.566757493188011
           },
           "warnings": 0,
-          "wall_ms": 498.6
+          "wall_ms": 420.6
         },
         "dense": {
           "metrics": {
@@ -1511,7 +1513,7 @@
             "newton_ratio": 2.566757493188011
           },
           "warnings": 0,
-          "wall_ms": 1563.6
+          "wall_ms": 1363.5
         },
         "impes": {
           "metrics": {
@@ -1527,7 +1529,7 @@
             "substeps": 532
           },
           "warnings": 0,
-          "wall_ms": 243.5
+          "wall_ms": 222.7
         }
       },
       "pairs": {
@@ -1545,11 +1547,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "1d_comp": {
@@ -1749,7 +1751,7 @@
             "newton_ratio": 1.0576923076923077
           },
           "warnings": 0,
-          "wall_ms": 13.2
+          "wall_ms": 9.5
         },
         "dense": {
           "metrics": {
@@ -1766,7 +1768,7 @@
             "newton_ratio": 1.0576923076923077
           },
           "warnings": 0,
-          "wall_ms": 12.7
+          "wall_ms": 8.8
         },
         "impes": {
           "metrics": {
@@ -1781,7 +1783,7 @@
             "substeps": 26
           },
           "warnings": 0,
-          "wall_ms": 8.2
+          "wall_ms": 7.5
         }
       },
       "pairs": {
@@ -1799,11 +1801,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "gas-rate-10x10x3": {
@@ -1828,7 +1830,7 @@
             "newton_ratio": 2.08
           },
           "warnings": 0,
-          "wall_ms": 421.7
+          "wall_ms": 337.9
         },
         "dense": {
           "metrics": {
@@ -1846,7 +1848,7 @@
             "newton_ratio": 2.08
           },
           "warnings": 0,
-          "wall_ms": 429.1
+          "wall_ms": 340.2
         },
         "impes": {
           "metrics": {
@@ -1862,7 +1864,7 @@
             "substeps": 27
           },
           "warnings": 0,
-          "wall_ms": 790.4
+          "wall_ms": 664.1
         }
       },
       "pairs": {
@@ -1880,11 +1882,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "water-heavy-step1": {
@@ -1909,7 +1911,7 @@
             "newton_ratio": 10.5
           },
           "warnings": 0,
-          "wall_ms": 1465.5
+          "wall_ms": 1186.5
         },
         "dense": {
           "metrics": {
@@ -1927,7 +1929,7 @@
             "newton_ratio": 10.5
           },
           "warnings": 0,
-          "wall_ms": 1472.8
+          "wall_ms": 1189.7
         },
         "impes": {
           "metrics": {
@@ -1943,7 +1945,7 @@
             "substeps": 132
           },
           "warnings": 0,
-          "wall_ms": 8495.9
+          "wall_ms": 7104.2
         }
       },
       "pairs": {
@@ -1961,11 +1963,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "water-pressure-20x20x3": {
@@ -1989,7 +1991,7 @@
             "newton_ratio": 9.0
           },
           "warnings": 0,
-          "wall_ms": 2529.5
+          "wall_ms": 2136.3
         },
         "dense": {
           "metrics": {
@@ -2006,7 +2008,7 @@
             "newton_ratio": 9.0
           },
           "warnings": 0,
-          "wall_ms": 2919.3
+          "wall_ms": 2167.9
         },
         "impes": {
           "metrics": {
@@ -2021,7 +2023,7 @@
             "substeps": 61
           },
           "warnings": 0,
-          "wall_ms": 6835.0
+          "wall_ms": 5753.5
         }
       },
       "pairs": {
@@ -2039,11 +2041,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "water-pressure-22x22x1": {
@@ -2067,7 +2069,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 728.4
+          "wall_ms": 600.9
         },
         "dense": {
           "metrics": {
@@ -2084,7 +2086,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 801.5
+          "wall_ms": 593.7
         },
         "impes": {
           "metrics": {
@@ -2099,7 +2101,7 @@
             "substeps": 71
           },
           "warnings": 0,
-          "wall_ms": 2356.7
+          "wall_ms": 1848.1
         }
       },
       "pairs": {
@@ -2117,11 +2119,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "water-pressure-23x23x1": {
@@ -2145,7 +2147,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 844.3
+          "wall_ms": 646.7
         },
         "dense": {
           "metrics": {
@@ -2162,7 +2164,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 793.9
+          "wall_ms": 647.0
         },
         "impes": {
           "metrics": {
@@ -2177,7 +2179,7 @@
             "substeps": 69
           },
           "warnings": 0,
-          "wall_ms": 1726.3
+          "wall_ms": 1532.5
         }
       },
       "pairs": {
@@ -2195,11 +2197,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "spe5_shut_in": {
@@ -2260,7 +2262,7 @@
             "newton_ratio": 1.3013245033112584
           },
           "warnings": 0,
-          "wall_ms": 3053.9
+          "wall_ms": 2476.9
         },
         "dense": {
           "metrics": {
@@ -2278,7 +2280,7 @@
             "newton_ratio": 1.3013245033112584
           },
           "warnings": 0,
-          "wall_ms": 3121.6
+          "wall_ms": 2446.2
         },
         "impes": {
           "metrics": {
@@ -2294,7 +2296,7 @@
             "substeps": 516
           },
           "warnings": 0,
-          "wall_ms": 1475.3
+          "wall_ms": 1317.6
         }
       },
       "pairs": {
@@ -2312,11 +2314,11 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     },
     "layered-kvkh-1": {
@@ -2341,7 +2343,7 @@
             "newton_ratio": 1.1754966887417218
           },
           "warnings": 0,
-          "wall_ms": 2453.8
+          "wall_ms": 2048.5
         },
         "dense": {
           "metrics": {
@@ -2359,7 +2361,7 @@
             "newton_ratio": 1.1754966887417218
           },
           "warnings": 0,
-          "wall_ms": 2484.3
+          "wall_ms": 2052.7
         },
         "impes": {
           "metrics": {
@@ -2375,7 +2377,7 @@
             "substeps": 520
           },
           "warnings": 0,
-          "wall_ms": 1657.1
+          "wall_ms": 1339.9
         }
       },
       "pairs": {
@@ -2393,11 +2395,173 @@
         }
       },
       "measured": {
-        "commit": "b82b8b47",
+        "commit": "53021739",
         "dirty": false,
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "flow": "flow 2026.10",
-        "command": "opm_small_direct_run_ressim (release, 27 decks \u00d7 IMPES and both FIM routes); compare_small_direct.py --inventory-check --write-scorecard"
+        "command": "bash scripts/validate-cross-solver.sh --update"
+      }
+    },
+    "spe1-10x10x3-dt10": {
+      "flow": {
+        "substeps": 362,
+        "newton": 752
+      },
+      "runs": {
+        "sparse": {
+          "metrics": {
+            "p": 3.03842260702811,
+            "sw": 3.278205804158052e-05,
+            "sg": 0.018665571970106765,
+            "final.p": 0.015462517125001796,
+            "final.sw": 2.120689990142699e-07,
+            "final.sg": 0.0014575155381563731,
+            "cum.FOPT": 0.0003948208452803363,
+            "cum.FGPT": 7.991647942865799e-05,
+            "cum.FGIT": 8.679262082150243e-09,
+            "substeps": 371,
+            "newton": 771,
+            "newton_ratio": 1.0252659574468086
+          },
+          "warnings": 0,
+          "wall_ms": 4343.0
+        },
+        "dense": {
+          "metrics": {
+            "p": 3.03842260702811,
+            "sw": 3.278205804158052e-05,
+            "sg": 0.018665571970106765,
+            "final.p": 0.015462517125001796,
+            "final.sw": 2.120689990142699e-07,
+            "final.sg": 0.0014575155381563731,
+            "cum.FOPT": 0.0003948208452803363,
+            "cum.FGPT": 7.991647942865799e-05,
+            "cum.FGIT": 8.679262082150243e-09,
+            "substeps": 371,
+            "newton": 771,
+            "newton_ratio": 1.0252659574468086
+          },
+          "warnings": 0,
+          "wall_ms": 4233.0
+        },
+        "impes": {
+          "metrics": {
+            "p": 14.008638640156278,
+            "sw": 0.00015104606541976873,
+            "sg": 0.05929411142758841,
+            "final.p": 0.07796063234064832,
+            "final.sw": 8.055075391838473e-07,
+            "final.sg": 0.004130687158849164,
+            "cum.FOPT": 0.0003793471606399223,
+            "cum.FGPT": 0.0010735219819226914,
+            "cum.FGIT": 0.000962164976484203,
+            "substeps": 378
+          },
+          "warnings": 0,
+          "wall_ms": 5830.8
+        }
+      },
+      "pairs": {
+        "sparse_vs_dense": {
+          "invariant": true,
+          "p": 0.0,
+          "sw": 0.0,
+          "sg": 0.0
+        },
+        "sparse_vs_impes": {
+          "invariant": false,
+          "p": 14.344203805300026,
+          "sw": 0.00015464679969999506,
+          "sg": 0.05924539668321
+        }
+      },
+      "measured": {
+        "commit": "53021739",
+        "dirty": false,
+        "date": "2027-01-01",
+        "flow": "flow 2026.10",
+        "command": "bash scripts/validate-cross-solver.sh --update"
+      }
+    },
+    "spe1-case2-10x10x3-dt10": {
+      "flow": {
+        "substeps": 362,
+        "newton": 751
+      },
+      "runs": {
+        "sparse": {
+          "metrics": {
+            "p": 3.7437880754937396,
+            "sw": 4.040629152719799e-05,
+            "sg": 0.029710786167055525,
+            "final.p": 0.11772545082499164,
+            "final.sw": 1.3190009441887973e-06,
+            "final.sg": 0.0031281353521156463,
+            "cum.FOPT": 0.0009811597619307666,
+            "cum.FGPT": 0.0004363814778940874,
+            "cum.FGIT": 4.625767912842951e-09,
+            "substeps": 385,
+            "newton": 798,
+            "newton_ratio": 1.062583222370173
+          },
+          "warnings": 0,
+          "wall_ms": 4379.4
+        },
+        "dense": {
+          "metrics": {
+            "p": 3.7437880754937396,
+            "sw": 4.040629152719799e-05,
+            "sg": 0.029710786167055525,
+            "final.p": 0.11772545082499164,
+            "final.sw": 1.3190009441887973e-06,
+            "final.sg": 0.0031281353521156463,
+            "cum.FOPT": 0.0009811597619307666,
+            "cum.FGPT": 0.0004363814778940874,
+            "cum.FGIT": 4.625767912842951e-09,
+            "substeps": 385,
+            "newton": 798,
+            "newton_ratio": 1.062583222370173
+          },
+          "warnings": 0,
+          "wall_ms": 4503.8
+        },
+        "impes": {
+          "metrics": {
+            "p": 21.262585742671888,
+            "sw": 0.00022906545153976443,
+            "sg": 0.05800187554785552,
+            "final.p": 0.09688011520938744,
+            "final.sw": 1.0231273291499976e-06,
+            "final.sg": 0.00644998760701565,
+            "cum.FOPT": 0.0008140385517142611,
+            "cum.FGPT": 0.0011305702510905518,
+            "cum.FGIT": 0.0010243448923704316,
+            "substeps": 494
+          },
+          "warnings": 0,
+          "wall_ms": 8746.3
+        }
+      },
+      "pairs": {
+        "sparse_vs_dense": {
+          "invariant": true,
+          "p": 0.0,
+          "sw": 0.0,
+          "sg": 0.0
+        },
+        "sparse_vs_impes": {
+          "invariant": false,
+          "p": 19.254483238100022,
+          "sw": 0.00020748340140000487,
+          "sg": 0.029295765396047002
+        }
+      },
+      "measured": {
+        "commit": "53021739",
+        "dirty": false,
+        "date": "2027-01-01",
+        "flow": "flow 2026.10",
+        "command": "bash scripts/validate-cross-solver.sh --update"
       }
     }
   }

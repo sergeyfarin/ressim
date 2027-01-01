@@ -23,6 +23,8 @@ discovers both roots.
 | `gas-drive-20` | 20×1×1 | 60 | `three_phase_acceptance` `gas_drive`: saturated solution-gas drive, BHP producer, redissolution on (#55) |
 | `spe1-10x10x3` | 10×10×3 | 900 | `spe1_acceptance` SPE1 Case 1: gravity, three layers, gas rate injector, ORAT producer with a BHP floor (#55) |
 | `spe1-case2-10x10x3` | 10×10×3 | 900 | the same with redissolution (Case 2): no `DRSDT`, so JutulDarcy runs the same model. Guards the saturated-Rs convention above the table: until #35 continued the saturated curve, ResSim was 112 bar and 5.8 % cumulative oil off Flow and JutulDarcy here |
+| `spe1-10x10x3-dt10` | 10×10×3 | 900 | `spe1-10x10x3` at 360 × 10 d reports instead of 120 × 30 d: judges the IMPES end state (#326) |
+| `spe1-case2-10x10x3-dt10` | 10×10×3 | 900 | `spe1-case2-10x10x3` at 360 × 10 d reports, for the same reason (#326) |
 | `wf-capillary` | 96×1×1 | 292 | `wf_capillary` base case: the `wf_bl1d` slab with Brooks–Corey P_c (P_e = 3 bar) under a 40 bar drawdown |
 | `wf-gravity-stability` | 1×1×60 | 184 | `wf_gravity_stability` base case: vertical column flooded upward at 100 rm³/day, gravity on |
 | `water-heavy-step1` | 12×12×3 | ~1,300 | generated wasm `water-pressure` heavy control, `TSTEP 1.0` |
@@ -116,6 +118,16 @@ missing, or a metric the run measures has no baseline.
 - sparse and dense stop agreeing;
 - a run the scorecard covers produces no output.
 
+**SPE1's IMPES end state is judged at 10-day reports (#326).** At the 30-day reports of
+`spe1-10x10x3` and `spe1-case2-10x10x3`, IMPES pressure swings from report to report near the end
+of the run. That is explicit-transport time-step error, and `final.p` and `final.sg` sample one
+instant of it. They are still recorded, and `--check` prints them as "not banded here", but a change
+in them is not a regression. The same metrics are banded on `spe1-10x10x3-dt10` and
+`spe1-case2-10x10x3-dt10`, where the error does not swing. Every other metric of the 30-day IMPES
+rows keeps its band, and so does every FIM metric. The list is `END_STATE_JUDGED_BY` in the
+comparator; it applies only while the scorecard holds the 10-day row, so removing that row brings
+the 30-day band back. Evidence: `docs/BLACK_OIL_VALIDATION.md`, "#326".
+
 Bands are `BANDS` in `tools/opm_flow/compare_small_direct.py`. Each is a relative allowance plus an
 absolute floor, so roundoff on a near-zero baseline is not a failure.
 
@@ -132,7 +144,8 @@ the change that earned them. Its `provenance` then names the commit, the Flow ve
 command, and `provenance.cases` scopes that write to the cases it actually measured; cases kept
 from an earlier write are unchanged. A preserved case that predates the per-case `measured` block
 inherits the earlier top-level provenance, so a partial update cannot re-attribute it to the new
-commit. Flow output is cached per deck SHA-256, so a warm check takes about 20 s.
+commit. Flow output is cached per deck SHA-256, so a warm check spends most of its time on the
+ResSim runs: about 10 min for all 29 decks, nearly half of it on `sweep-combined`.
 
 `--grid-refine` is the grid counterpart of `--refine`: it runs the uniform `bo-1d` column at 10,
 20 and 40 cells through FIM sparse and IMPES, needs no Flow or OPM bindings, and prints each
