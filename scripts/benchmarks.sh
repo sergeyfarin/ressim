@@ -234,6 +234,9 @@ from opm_flow_tool.cases import GAS_DRIVE
 open('$decks/gas_drive/CASE.DATA', 'w').write(GAS_DRIVE.deck)"
         specs=()
         for d in "$repo_root"/opm/reference-decks/small-direct/*/CASE.DATA; do
+            # The 10-day SPE1 decks repeat a model already in the list; they exist to judge the
+            # ResSim IMPES end state (#326), which JutulDarcy has no part in.
+            case "$d" in *-dt10/CASE.DATA) continue ;; esac
             specs+=("$(basename "$(dirname "$d")")=$d")
         done
         specs+=("gas_drive=$decks/gas_drive/CASE.DATA")

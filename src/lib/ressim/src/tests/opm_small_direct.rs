@@ -40,7 +40,7 @@ pub(super) struct Case {
     pub(super) report_dt_days: f64,
 }
 
-const CASES: [Case; 27] = [
+const CASES: [Case; 29] = [
     Case {
         key: "ow-1d-96",
         note: "wf_bl1d geometry: 96x1x1 waterflood, BHP injector/producer, M~2",
@@ -130,6 +130,22 @@ const CASES: [Case; 27] = [
         note: "spe1_acceptance SPE1 with gas redissolution (Case 2): the SPE1 model JutulDarcy can run",
         report_steps: 120,
         report_dt_days: 30.0,
+    },
+    // #326: the same two models at 10-day reports. At 30 days IMPES pressure swings from report to
+    // report near the end of the run, so the last report samples one instant of a time-step
+    // oscillation; at 10 days it does not. The scorecard judges the IMPES end state here
+    // (`END_STATE_JUDGED_BY` in compare_small_direct.py).
+    Case {
+        key: "spe1-10x10x3-dt10",
+        note: "spe1-10x10x3 at 10-day reports: judges the IMPES end state, free of the 30-day time-step oscillation",
+        report_steps: 360,
+        report_dt_days: 10.0,
+    },
+    Case {
+        key: "spe1-case2-10x10x3-dt10",
+        note: "spe1-case2-10x10x3 at 10-day reports: judges the IMPES end state, free of the 30-day time-step oscillation",
+        report_steps: 360,
+        report_dt_days: 10.0,
     },
     // The catalog waterfloods that had only an analytical reference: their base cases, over the
     // scenario's own report schedule. Four of them are past the forced-direct threshold; like
@@ -252,8 +268,10 @@ fn build(key: &str) -> ReservoirSimulator {
         "dep-pvt-petrosky-farshad" => dep_pvt_column(DepPvtRung::PetroskyFarshad),
         "dep-pvt-al-marhoun" => dep_pvt_column(DepPvtRung::AlMarhoun),
         "gas-drive-20" => super::three_phase_acceptance::make_gas_drive_acceptance_sim(),
-        "spe1-10x10x3" => super::spe1_acceptance::make_spe1_acceptance_sim(),
-        "spe1-case2-10x10x3" => {
+        "spe1-10x10x3" | "spe1-10x10x3-dt10" => {
+            super::spe1_acceptance::make_spe1_acceptance_sim()
+        }
+        "spe1-case2-10x10x3" | "spe1-case2-10x10x3-dt10" => {
             let mut sim = super::spe1_acceptance::make_spe1_acceptance_sim();
             sim.set_gas_redissolution_enabled(true);
             sim

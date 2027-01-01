@@ -23,6 +23,8 @@ discovers both roots.
 | `gas-drive-20` | 20×1×1 | 60 | `three_phase_acceptance` `gas_drive`: saturated solution-gas drive, BHP producer, redissolution on (#55) |
 | `spe1-10x10x3` | 10×10×3 | 900 | `spe1_acceptance` SPE1 Case 1: gravity, three layers, gas rate injector, ORAT producer with a BHP floor (#55) |
 | `spe1-case2-10x10x3` | 10×10×3 | 900 | the same with redissolution (Case 2): no `DRSDT`, so JutulDarcy runs the same model. Guards the saturated-Rs convention above the table: until #35 continued the saturated curve, ResSim was 112 bar and 5.8 % cumulative oil off Flow and JutulDarcy here |
+| `spe1-10x10x3-dt10` | 10×10×3 | 900 | `spe1-10x10x3` at 360 × 10 d reports instead of 120 × 30 d: judges the IMPES end state (#326) |
+| `spe1-case2-10x10x3-dt10` | 10×10×3 | 900 | `spe1-case2-10x10x3` at 360 × 10 d reports, for the same reason (#326) |
 | `wf-capillary` | 96×1×1 | 292 | `wf_capillary` base case: the `wf_bl1d` slab with Brooks–Corey P_c (P_e = 3 bar) under a 40 bar drawdown |
 | `wf-gravity-stability` | 1×1×60 | 184 | `wf_gravity_stability` base case: vertical column flooded upward at 100 rm³/day, gravity on |
 | `water-heavy-step1` | 12×12×3 | ~1,300 | generated wasm `water-pressure` heavy control, `TSTEP 1.0` |
