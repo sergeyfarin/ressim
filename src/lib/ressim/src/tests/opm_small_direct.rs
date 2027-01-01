@@ -268,9 +268,7 @@ fn build(key: &str) -> ReservoirSimulator {
         "dep-pvt-petrosky-farshad" => dep_pvt_column(DepPvtRung::PetroskyFarshad),
         "dep-pvt-al-marhoun" => dep_pvt_column(DepPvtRung::AlMarhoun),
         "gas-drive-20" => super::three_phase_acceptance::make_gas_drive_acceptance_sim(),
-        "spe1-10x10x3" | "spe1-10x10x3-dt10" => {
-            super::spe1_acceptance::make_spe1_acceptance_sim()
-        }
+        "spe1-10x10x3" | "spe1-10x10x3-dt10" => super::spe1_acceptance::make_spe1_acceptance_sim(),
         "spe1-case2-10x10x3" | "spe1-case2-10x10x3-dt10" => {
             let mut sim = super::spe1_acceptance::make_spe1_acceptance_sim();
             sim.set_gas_redissolution_enabled(true);
@@ -1411,12 +1409,12 @@ fn opm_small_direct_run_ressim() {
         sim.set_fim_enabled(fim);
         if fim {
             sim.set_fim_direct_backend(backend.clone()).unwrap();
-            // Diagnostic: FIM's two-phase relperm table knot count (0 = exact Corey, the curve
-            // the deck carries). See the small-direct README, "FIM's 21-knot relperm table".
             // Diagnostic: Flow's BiCGSTAB/CPRW linear lifecycle (FIM-Y2D6, native, default off).
             if std::env::var_os("OPM_SMALL_FIM_FLOW_LIFECYCLE").is_some() {
                 sim.set_fim_flow_lifecycle(true);
             }
+            // Diagnostic: FIM's two-phase relperm table knot count (0 = exact Corey, the curve
+            // the deck carries). See the small-direct README, "FIM's 21-knot relperm table".
             if let Ok(points) = std::env::var("OPM_SMALL_FIM_COREY_POINTS") {
                 sim.set_fim_corey_table_points(
                     points
