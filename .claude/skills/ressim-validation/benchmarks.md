@@ -3,8 +3,8 @@
 Reference for the `ressim-validation` skill: the two gates that run for any change that can
 move an answer.
 
-Cross-solver gate — every ResSim solver against OPM Flow and against each other (~20 s with
-Flow cached; fails when `flow` or its `opm.io` package is missing, and reruns Flow whenever its
+Cross-solver gate — every ResSim solver against OPM Flow and against each other (about
+10 min for every deck, so run it in the background; fails when `flow` or its `opm.io` package is missing, and reruns Flow whenever its
 version changes):
 
 ```bash

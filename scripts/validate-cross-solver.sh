@@ -30,8 +30,8 @@ set -euo pipefail
 # Needs `flow` and its `opm.io` Python package for the normal and time-refined modes, and fails
 # when either is missing, so a run that compared nothing never reads as a pass. It prints the Flow
 # version it ran; a cached Flow run is reused only when the deck and the Flow version both match.
-# About 20 s with Flow cached, ~40 s cold. `--grid-refine` is the exception: it needs only ResSim
-# and numpy.
+# About 10 min for every deck (8 cores, 2027-01-01), most of it IMPES and FIM on `sweep-combined`;
+# `--case` runs one deck. `--grid-refine` needs only ResSim and numpy.
 #
 # Deliberately NOT in validate:* or PR CI: CI has no Flow. Run it after any change to the
 # engine's physics, PVT, wells, either timestep controller or the small-system linear route,
