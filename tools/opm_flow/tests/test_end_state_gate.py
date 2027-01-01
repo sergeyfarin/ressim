@@ -80,7 +80,18 @@ class EndStateGate(unittest.TestCase):
             self.assertEqual((failures, improvements), ([], []))
             printed = [n for n in notes if n.startswith(f"{COARSE}/impes {metric}:")]
             self.assertEqual(len(printed), 1, notes)
-            self.assertIn(FINE, printed[0])
+            self.assertIn(f"{FINE} judges it", printed[0])
+
+    def test_a_run_without_the_ten_day_case_says_the_end_state_was_not_judged(self):
+        report = self.drifted(COARSE, "impes", "final.p")
+        del report[FINE]
+        failures, _, notes = check(report, self.card)
+        self.assertEqual(failures, [])
+        printed = [n for n in notes if n.startswith(f"{COARSE}/impes final.")]
+        self.assertEqual(len(printed), len(END_STATE_METRICS), notes)
+        for note in printed:
+            self.assertIn(f"NOT JUDGED in this run; add `--case {FINE}`", note)
+            self.assertNotIn("judges it", note)
 
     def test_everything_else_at_thirty_days_keeps_its_band(self):
         gated = [("impes", "p"), ("impes", "sg"), ("impes", "final.sw"),

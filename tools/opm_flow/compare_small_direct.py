@@ -1294,8 +1294,10 @@ def check(
                 failures.append(f"{where} {metric}: {side} value {value!r} is not a finite number")
                 return
         if judged_by is not None:
-            notes.append(f"{where} {metric}: {fmt(new)} vs scorecard {fmt(base)}, not banded here; "
-                         f"{judged_by} judges it (END_STATE_JUDGED_BY)")
+            # The judging case is not always measured: `--case` can select this one alone.
+            judged = (f"{judged_by} judges it (END_STATE_JUDGED_BY)" if judged_by in report
+                      else f"NOT JUDGED in this run; add `--case {judged_by}`")
+            notes.append(f"{where} {metric}: {fmt(new)} vs scorecard {fmt(base)}, not banded here; {judged}")
             return
         r, a = band_for(metric)
         if new > base * (1 + r) + a:
