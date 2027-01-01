@@ -144,7 +144,8 @@ the change that earned them. Its `provenance` then names the commit, the Flow ve
 command, and `provenance.cases` scopes that write to the cases it actually measured; cases kept
 from an earlier write are unchanged. A preserved case that predates the per-case `measured` block
 inherits the earlier top-level provenance, so a partial update cannot re-attribute it to the new
-commit. Flow output is cached per deck SHA-256, so a warm check takes about 20 s.
+commit. Flow output is cached per deck SHA-256, so a warm check spends most of its time on the
+ResSim runs: about 10 min for all 29 decks, nearly half of it on `sweep-combined`.
 
 `--grid-refine` is the grid counterpart of `--refine`: it runs the uniform `bo-1d` column at 10,
 20 and 40 cells through FIM sparse and IMPES, needs no Flow or OPM bindings, and prints each

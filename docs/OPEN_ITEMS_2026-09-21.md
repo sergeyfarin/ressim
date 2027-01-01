@@ -201,8 +201,10 @@ The harness still deliberately leaves these outside it:
   validates a small 1D depletion case, not the full SPE3 reservoir, which has a full-horizon
   native replay (#157) but no independent reference yet.
 - **CI.** CI has no Flow. A committed Flow-output cache would let CI run the check, but it would
-  cost several MB of reference fields in the repository. Not worth it while the gate takes 20 s
-  locally.
+  cost several MB of reference fields in the repository. Judged not worth it on 2026-09-25, when
+  the gate took 20 s locally. It now takes about 10 min, most of it ResSim's own runs, which a
+  Flow cache would not shorten: CI would pay that time as well as the megabytes. The decision
+  stands until the owner revisits it.
 
 ## 10. IMPES dissolved-gas limit is a constant, not a stability parameter (2026-09-25, #44)
 
