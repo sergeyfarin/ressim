@@ -42,7 +42,7 @@ A committed scorecard turns both families into one ratchet:
 `--check` fails when an accuracy or work metric regresses past its band (see `BANDS`), when a run
 the scorecard covers is missing, or when a run raised a solver warning the scorecard did not
 record, or when a pair of cases in `SENSITIVITY_CHECKS` changes by a different amount than Flow's
-pair (#217). It reports improvements past the same band, so a better baseline is written deliberately
+pair (#217). The metrics in `END_STATE_JUDGED_BY` are printed but banded on another case (#326). It reports improvements past the same band, so a better baseline is written deliberately
 rather than left unrecorded. `--write-scorecard` merges the cases measured by this invocation into
 the file, so the black-oil and compositional gates can each update their own family; pass
 `--prune-scorecard` to replace the file instead. `scripts/validate-cross-solver.sh` and
@@ -137,6 +137,18 @@ BANDS = {
     "reports": (0.0, 0.0),
     "reason_differs": (0.0, 0.0),
 }
+# Runs whose end state another case judges (#326). At 30-day reports SPE1's IMPES pressure swings
+# from report to report near the end of the run, a time-step oscillation that is gone at 10 days.
+# `final.*` there samples one instant of it: one engine fix (#321) that left the 10-day answer
+# alone took `final.p` from 1.124 to 3.386 bar. So these metrics are measured, recorded and
+# printed on the 30-day case but not banded; the same metrics are banded on the 10-day case.
+# `end_state_judge` keeps the band wherever the scorecard has no such row, so dropping the
+# replacement brings the 30-day gate back instead of leaving the end state ungated.
+END_STATE_JUDGED_BY = {
+    ("spe1-10x10x3", "impes"): "spe1-10x10x3-dt10",
+    ("spe1-case2-10x10x3", "impes"): "spe1-case2-10x10x3-dt10",
+}
+END_STATE_METRICS = ("final.p", "final.sg")
 # The producer summary differences a scored diagnostic stores in the scorecard and can band.
 SUMMARY_KEYS = ("producer_oil_relative", "producer_gor_relative", "pv_mean_p_bar",
                 "producer_water_cut")
@@ -1164,6 +1176,13 @@ def band_for(metric: str) -> tuple[float, float]:
     return BANDS["cum" if family == "cum" else name]
 
 
+def end_state_judge(case: str, run_id: str, metric: str, scorecard: dict) -> str | None:
+    """The case that bands this metric in place of `case`, or None when `case` bands it itself."""
+    judge = END_STATE_JUDGED_BY.get((case, run_id)) if metric in END_STATE_METRICS else None
+    row = scorecard["cases"].get(judge, {}).get("runs", {}).get(run_id, {})
+    return judge if metric in row.get("metrics", {}) else None
+
+
 ACCEPTANCE_KEYS = {"$comment", "summary", "stop_reports", "same_stop_reason"}
 
 
@@ -1269,11 +1288,15 @@ def check(
     failures, improvements, notes = [], [], []
     missing = []
 
-    def judge(where: str, metric: str, new: float, base: float) -> None:
+    def judge(where: str, metric: str, new: float, base: float, judged_by: str | None = None) -> None:
         for side, value in (("measured", new), ("scorecard", base)):
             if not is_finite_number(value):
                 failures.append(f"{where} {metric}: {side} value {value!r} is not a finite number")
                 return
+        if judged_by is not None:
+            notes.append(f"{where} {metric}: {fmt(new)} vs scorecard {fmt(base)}, not banded here; "
+                         f"{judged_by} judges it (END_STATE_JUDGED_BY)")
+            return
         r, a = band_for(metric)
         if new > base * (1 + r) + a:
             failures.append(f"{where} {metric}: {fmt(new)} vs scorecard {fmt(base)}")
@@ -1310,7 +1333,8 @@ def check(
                 if new is None:
                     failures.append(f"{case}/{run_id} {metric}: no longer reported")
                     continue
-                judge(f"{case}/{run_id}", metric, new, base)
+                judge(f"{case}/{run_id}", metric, new, base,
+                      end_state_judge(case, run_id, metric, scorecard))
             if case in required:
                 for metric in sorted(run["metrics"].keys() - base_run["metrics"].keys()):
                     failures.append(f"{case}/{run_id} {metric}: measured but has no scorecard baseline")

@@ -118,6 +118,16 @@ missing, or a metric the run measures has no baseline.
 - sparse and dense stop agreeing;
 - a run the scorecard covers produces no output.
 
+**SPE1's IMPES end state is judged at 10-day reports (#326).** At the 30-day reports of
+`spe1-10x10x3` and `spe1-case2-10x10x3`, IMPES pressure swings from report to report near the end
+of the run. That is explicit-transport time-step error, and `final.p` and `final.sg` sample one
+instant of it. They are still recorded, and `--check` prints them as "not banded here", but a change
+in them is not a regression. The same metrics are banded on `spe1-10x10x3-dt10` and
+`spe1-case2-10x10x3-dt10`, where the error does not swing. Every other metric of the 30-day IMPES
+rows keeps its band, and so does every FIM metric. The list is `END_STATE_JUDGED_BY` in the
+comparator; it applies only while the scorecard holds the 10-day row, so removing that row brings
+the 30-day band back. Evidence: `docs/BLACK_OIL_VALIDATION.md`, "#326".
+
 Bands are `BANDS` in `tools/opm_flow/compare_small_direct.py`. Each is a relative allowance plus an
 absolute floor, so roundoff on a near-zero baseline is not a failure.
 
