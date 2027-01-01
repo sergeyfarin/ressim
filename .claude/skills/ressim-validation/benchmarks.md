@@ -18,7 +18,9 @@ It runs FIM (sparse and dense LU) and IMPES natively on the small-direct decks
 (`opm/reference-decks/small-direct/`), runs Flow on the same decks, and fails when an accuracy
 metric against Flow (worst and final cell Δp/ΔSw/ΔSg, cumulatives) or a work metric (substeps,
 Newton) regresses past its band, when a run raises a new solver warning, or when sparse and dense
-stop agreeing. It prints improvements past the band too: re-baseline them deliberately with
+stop agreeing. One exception: on the two 30-day SPE1 decks the IMPES `final.p` and `final.sg` are
+printed but not banded, because the `-dt10` decks judge them (#326); a `--case` run of a 30-day
+deck alone therefore does not judge the IMPES end state, and says so. It prints improvements past the band too: re-baseline them deliberately with
 `--update` on a committed tree and commit the scorecard with the change that earned it, so the
 scorecard's provenance names that commit. **Do not hand-copy small-direct numbers into a doc**;
 use `--markdown`.
@@ -33,7 +35,8 @@ bash scripts/benchmarks.sh render --check        # page and README summary in sy
 ```
 
 The full tier runs JutulDarcy (`tools/jutul`, needs `juliaup add 1.12`; ~4 min of it is Julia
-compiling on first use of each model type) as a second simulator on the same decks.
+compiling on first use of each model type) as a second simulator on the same decks, except the
+`-dt10` ones, which repeat a model it already runs.
 
 `check` fails when a banded error grows by more than a tenth of its band or leaves it, or when a
 recorded measurement disappears (a renamed test, a broken producer). Every other change is listed:
