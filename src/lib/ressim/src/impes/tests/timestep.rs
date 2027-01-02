@@ -185,3 +185,54 @@ fn rate_controlled_flowing_bhp_is_reported_from_accepted_pressure() {
         "reported BHP {reported} must match accepted-state BHP {accepted_control}, not initial-state BHP {initial_control}"
     );
 }
+
+/// #311: the decision that stalled an injector at its maximum BHP. From 309.1 bar the 310 bar
+/// ceiling can deliver 1.11 times the 1 m³/day target, and the trial takes the cell to where it
+/// delivers less. No limit that scales with dt objects to these trials, and the switch is part
+/// of the solve, so the timestep must not be cut. It used to be halved at every dt.
+#[test]
+fn injector_bhp_switch_does_not_cut_the_timestep() {
+    for layers in [1, 2] {
+        let mut sim = ReservoirSimulator::new(1, 1, layers, 0.2);
+        sim.set_fim_enabled(false);
+        sim.set_cell_dimensions(10.0, 10.0, 1.0).unwrap();
+        sim.set_initial_pressure(309.1);
+        sim.set_initial_saturation(0.3);
+        sim.set_fluid_compressibilities(1e-4, 1e-5).unwrap();
+        sim.set_capillary_params(0.0, 2.0).unwrap();
+        sim.set_gravity_enabled(false);
+        sim.set_stability_params(0.1, 75.0, 0.75);
+        sim.set_permeability_per_layer(
+            vec![100.0; layers],
+            vec![100.0; layers],
+            vec![10.0; layers],
+        )
+        .unwrap();
+        for k in 0..layers {
+            sim.add_well_with_id(0, 0, k, 310.0, 0.1, 0.0, true, "injector".to_string())
+                .unwrap();
+        }
+        sim.set_well_schedule(
+            "injector".to_string(),
+            "rate".to_string(),
+            layers as f64,
+            f64::NAN,
+            310.0,
+            true,
+        )
+        .unwrap();
+        sim.update_dynamic_well_productivity_indices();
+
+        let limited = |dt: f64| {
+            let step = sim.calculate_fluxes(dt);
+            assert!(step.converged, "{layers} layers, dt {dt}");
+            assert_eq!(step.change_factor, 1.0, "{layers} layers, dt {dt}");
+            assert_eq!(step.stable_dt_factor, 1.0, "{layers} layers, dt {dt}");
+            step.well_controls[0].unwrap().bhp_limited
+        };
+        assert!(!limited(1e-6));
+        // Into the old 5% margin, then past the switch.
+        assert!(!limited(1e-4));
+        assert!(limited(2e-3) && limited(1.0));
+    }
+}

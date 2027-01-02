@@ -819,3 +819,401 @@ fn physics_wells_sources_impes_multi_completion_contrasting_layers_keep_their_ti
         );
     }
 }
+
+const INJECTOR_CEILING_BAR: f64 = 310.0;
+
+/// A column of one-cell layers at 300 bar whose only well is a fully perforated water injector
+/// on a reservoir rate with a BHP ceiling (#311). One layer is the single-completion case.
+fn column_rate_injector(
+    perms: &[f64],
+    gravity: bool,
+    target: f64,
+    ceiling: f64,
+) -> ReservoirSimulator {
+    let mut sim = producer_switch_layers(1, perms, false);
+    sim.set_gravity_enabled(gravity);
+    perforate_column(&mut sim, 0, INJECTOR_CEILING_BAR, true, "injector");
+    for well in &mut sim.wells {
+        well.wellbore_density_kg_m3 = Some(MULTI_COMPLETION_WELLBORE_KG_M3);
+    }
+    schedule_rate(&mut sim, "injector", target, f64::NAN, ceiling);
+    sim.test_completion_rates = Some(Vec::new());
+    sim
+}
+
+/// The #311 replay: one cell, 1 m³/day, 310 bar ceiling. It stopped at 0.01335 d, where the
+/// ceiling could still deliver 1.05 times the target. Every accepted substep is checked.
+#[test]
+fn physics_wells_sources_impes_injector_crosses_maximum_bhp() {
+    const TARGET: f64 = 1.0;
+    for report_dt in [1.0, 0.25, 0.0625] {
+        let label = format!("report {report_dt}");
+        let mut sim = column_rate_injector(&[100.0], false, TARGET, INJECTOR_CEILING_BAR);
+        let initial = switch_grid_inventory_sm3(&sim);
+        // A short first report puts a point on rate control before a long one crosses.
+        step_report(&mut sim, report_dt / 128.0, &label);
+        while sim.get_time() < 2.0 - 1e-9 {
+            let dt = report_dt.min(2.0 - sim.get_time());
+            step_report(&mut sim, dt, &label);
+        }
+
+        let (mut previous_time, mut previous_sw, mut injected) = (0.0, 0.3, 0.0);
+        let (mut saw_rate, mut saw_limited) = (false, false);
+        for point in sim.rate_history() {
+            let se: f64 = (previous_sw - 0.1) / 0.8;
+            let mobility = (1.0 - se).powi(2) + se.powi(2) / 0.5;
+            let drawdown = INJECTOR_CEILING_BAR - point.avg_reservoir_pressure;
+            let deliverable = producer_switch_well_index() * mobility * drawdown.max(0.0);
+            let rate = point.total_injection_reservoir;
+            assert!(
+                (rate - TARGET.min(deliverable)).abs() < 1e-8,
+                "{label}, t={}: rate {rate}, deliverable {deliverable}",
+                point.time
+            );
+            if point.injector_bhp_limited_fraction == 1.0 {
+                saw_limited = true;
+                assert!(deliverable <= TARGET + 1e-8, "{label}");
+            } else {
+                saw_rate = true;
+                assert!(!saw_limited && deliverable >= TARGET - 1e-8, "{label}");
+            }
+            injected += point.total_injection * (point.time - previous_time);
+            (previous_time, previous_sw) = (point.time, point.avg_water_saturation);
+        }
+        assert!(saw_rate && saw_limited, "{label}");
+        assert_eq!(sim.wells[0].flowing_bhp, Some(INJECTOR_CEILING_BAR));
+        assert!(
+            (sim.pressure[0] - INJECTOR_CEILING_BAR).abs() < 1e-3,
+            "{label}"
+        );
+        let last = switch_grid_inventory_sm3(&sim);
+        assert!(
+            (last[0] - injected - initial[0]).abs() < 1e-6 * initial[0],
+            "{label}"
+        );
+        assert!((last[1] - initial[1]).abs() < 1e-6 * initial[1], "{label}");
+    }
+}
+
+#[test]
+fn physics_wells_sources_impes_multi_completion_injector_crosses_maximum_bhp() {
+    const TARGET: f64 = 1.0;
+    for (perms, gravity) in [
+        ([100.0, 100.0], false),
+        ([200.0, 20.0], false),
+        ([200.0, 20.0], true),
+    ] {
+        for report_dt in [1.0, 0.0625, 0.0005] {
+            let label = format!("perms {perms:?}, gravity {gravity}, report {report_dt}");
+            let mut sim = column_rate_injector(&perms, gravity, TARGET, INJECTOR_CEILING_BAR);
+            let initial = switch_grid_inventory_sm3(&sim);
+            let (mut saw_rate, mut saw_limited) = (false, false);
+            for _ in 0..(if report_dt < 0.01 { 200 } else { 3 }) {
+                let start_sw = sim.sat_water.clone();
+                let substeps = sim.rate_history().len();
+                step_report(&mut sim, report_dt, &label);
+                // Only a one-substep report starts from a state seen here.
+                if sim.rate_history().len() != substeps + 1 {
+                    continue;
+                }
+                let deliverable: Vec<f64> = (0..2)
+                    .map(|k| {
+                        let head = if gravity {
+                            MULTI_COMPLETION_WELLBORE_KG_M3 * 9.806_65 * k as f64 * 1e-5
+                        } else {
+                            0.0
+                        };
+                        let se: f64 = (start_sw[k] - 0.1) / 0.8;
+                        let mobility = (1.0 - se).powi(2) + se.powi(2) / 0.5;
+                        let pi = producer_switch_well_index() * perms[k] / 100.0 * mobility;
+                        pi * (INJECTOR_CEILING_BAR + head - sim.pressure[k]).max(0.0)
+                    })
+                    .collect();
+                let total_deliverable: f64 = deliverable.iter().sum();
+                let rates = &sim
+                    .test_completion_rates
+                    .as_ref()
+                    .unwrap()
+                    .last()
+                    .unwrap()
+                    .rates;
+                let total = -(rates[0][3] + rates[1][3]);
+                assert!(
+                    (total - TARGET.min(total_deliverable)).abs() < 1e-8,
+                    "{label}, t={}: rate {total}, deliverable {total_deliverable}",
+                    sim.get_time()
+                );
+                let report = sim.rate_history().last().unwrap();
+                if report.injector_bhp_limited_fraction == 1.0 {
+                    saw_limited = true;
+                    for k in 0..2 {
+                        assert!((-rates[k][3] - deliverable[k]).abs() < 1e-8, "{label}");
+                    }
+                } else {
+                    saw_rate = true;
+                    assert!(!saw_limited, "{label}: returned to rate control");
+                }
+            }
+            assert!(saw_limited && (saw_rate || report_dt > 0.01), "{label}");
+            assert_eq!(
+                sim.wells[0].flowing_bhp,
+                Some(INJECTOR_CEILING_BAR),
+                "{label}"
+            );
+
+            let mut injected = 0.0;
+            for point in sim.test_completion_rates.as_ref().unwrap() {
+                let total: f64 = point.rates.iter().map(|rate| rate[3]).sum();
+                assert!(-total <= TARGET + 1e-8, "{label}: rate {total}");
+                assert!(point.rates.iter().all(|rate| rate[3] <= 0.0), "{label}");
+                injected -= point.rates.iter().map(|rate| rate[0]).sum::<f64>() * point.dt_days;
+            }
+            let last = switch_grid_inventory_sm3(&sim);
+            assert!(
+                (last[0] - injected - initial[0]).abs() < 1e-6 * initial[0],
+                "{label}: water {} after injecting {injected}, {} before",
+                last[0],
+                initial[0]
+            );
+            assert!((last[1] - initial[1]).abs() < 1e-6 * initial[1], "{label}");
+        }
+    }
+}
+
+/// A well on its ceiling must be able to go back to rate: the cells start above the ceiling and
+/// a producer draws them down until the target is deliverable again.
+#[test]
+fn physics_wells_sources_impes_injector_returns_to_rate() {
+    const TARGET: f64 = 0.96;
+    for (perms, gravity) in [
+        (&[100.0][..], false),
+        (&[200.0, 20.0][..], false),
+        (&[200.0, 20.0][..], true),
+    ] {
+        for report_dt in [0.25, 10.0] {
+            let label = format!("perms {perms:?}, gravity {gravity}, report {report_dt}");
+            let mut sim = producer_switch_layers(5, perms, false);
+            sim.set_gravity_enabled(gravity);
+            sim.set_initial_pressure(320.0);
+            perforate_column(&mut sim, 0, INJECTOR_CEILING_BAR, true, "injector");
+            perforate_column(&mut sim, 4, 200.0, false, "producer");
+            schedule_rate(&mut sim, "injector", TARGET, f64::NAN, INJECTOR_CEILING_BAR);
+            sim.set_well_schedule(
+                "producer".to_string(),
+                "pressure".to_string(),
+                f64::NAN,
+                f64::NAN,
+                200.0,
+                true,
+            )
+            .unwrap();
+            for _ in 0..20 {
+                step_report(&mut sim, report_dt, &label);
+            }
+
+            let history = sim.rate_history();
+            let first = history.first().unwrap();
+            assert_eq!(first.injector_bhp_limited_fraction, 1.0, "{label}");
+            let last = history.last().unwrap();
+            assert_eq!(last.injector_bhp_limited_fraction, 0.0, "{label}");
+            assert!(
+                (last.total_injection_reservoir - TARGET).abs() < 1e-8,
+                "{label}"
+            );
+            assert!(
+                history
+                    .iter()
+                    .all(|point| point.total_injection_reservoir <= TARGET + 1e-8),
+                "{label}"
+            );
+        }
+    }
+}
+
+/// A surface target is met at the pressure transport converts injection at, then the ceiling's
+/// deliverability. Gas FVF falls by a third on the way from 200 to 310 bar, so a reservoir rate
+/// fixed at the start of the substep delivers more than the target. The water case keeps the
+/// default injected fluid, gas, which a two-phase model ignores.
+#[test]
+fn physics_wells_sources_impes_injector_surface_target_crosses_maximum_bhp() {
+    for gas in [false, true] {
+        for perms in [&[100.0][..], &[200.0, 20.0][..]] {
+            let label = format!("gas {gas}, perms {perms:?}");
+            let mut sim = column_rate_injector(perms, false, 0.0, INJECTOR_CEILING_BAR);
+            sim.set_initial_pressure(200.0);
+            sim.b_w = 1.05;
+            let target = if gas {
+                sim.set_three_phase_rel_perm_props(
+                    0.10, 0.10, 0.05, 0.05, 0.10, 2.0, 2.0, 1.5, 0.8, 0.9, 0.7,
+                )
+                .unwrap();
+                sim.set_three_phase_mode_enabled(true);
+                let row = |p_bar: f64| PvtRow {
+                    p_bar,
+                    rs_m3m3: 0.0,
+                    bo_m3m3: 1.2,
+                    mu_o_cp: 1.0,
+                    bg_m3m3: 1.0 / p_bar,
+                    mu_g_cp: 0.02,
+                };
+                sim.pvt_table = Some(PvtTable::new(
+                    [100.0, 200.0, 250.0, 300.0, 350.0, 400.0].map(row).to_vec(),
+                    sim.pvt.c_o,
+                ));
+                sim.set_initial_gas_saturation(0.15);
+                4000.0
+            } else {
+                4.0
+            };
+            schedule_rate(&mut sim, "injector", f64::NAN, target, INJECTOR_CEILING_BAR);
+
+            let (mut saw_rate, mut saw_limited, mut largest_rise) = (false, false, 0.0_f64);
+            for _ in 0..100 {
+                let substeps = sim.rate_history().len();
+                let start_pressure = sim.pressure[0];
+                sim.update_dynamic_well_productivity_indices();
+                let pi: Vec<f64> = sim
+                    .wells
+                    .iter()
+                    .map(|well| well.productivity_index)
+                    .collect();
+                step_report(&mut sim, 0.002, &label);
+                let report = sim.rate_history().last().unwrap();
+                assert!(
+                    report.total_injection <= target * (1.0 + 1e-9),
+                    "{label}, t={}: {}",
+                    report.time,
+                    report.total_injection
+                );
+                if sim.rate_history().len() != substeps + 1 {
+                    continue;
+                }
+                let deliverable: f64 = pi
+                    .iter()
+                    .zip(&sim.pressure)
+                    .map(|(pi, &p)| {
+                        let x = 1e-5 * (p - sim.water_pvt_reference_pressure_bar);
+                        let water = (1.0 + x + 0.5 * x * x) / 1.05;
+                        let surface = if gas { 1.0 / sim.get_b_g(p) } else { water };
+                        pi * (INJECTOR_CEILING_BAR - p).max(0.0) * surface
+                    })
+                    .sum();
+                let limited = report.injector_bhp_limited_fraction == 1.0;
+                assert!(
+                    (report.total_injection - target.min(deliverable)).abs() < 1e-9 * target,
+                    "{label}, t={}: {} against deliverable {deliverable}",
+                    report.time,
+                    report.total_injection
+                );
+                if limited {
+                    saw_limited = true;
+                } else {
+                    saw_rate = true;
+                    largest_rise = largest_rise.max(sim.pressure[0] - start_pressure);
+                    assert!(
+                        (report.total_injection / target - 1.0).abs() < 1e-9,
+                        "{label}"
+                    );
+                }
+            }
+            assert!(
+                saw_rate && saw_limited && largest_rise > 1.0,
+                "{label}: {saw_rate} {saw_limited} {largest_rise}"
+            );
+            assert_eq!(sim.wells[0].flowing_bhp, Some(INJECTOR_CEILING_BAR));
+        }
+    }
+}
+
+#[test]
+fn physics_wells_sources_impes_zero_target_injector_allows_neighbour_to_fill_above_ceiling() {
+    for perms in [&[100.0][..], &[200.0, 20.0][..]] {
+        for surface_target in [false, true] {
+            let mut sim = producer_switch_layers(3, perms, false);
+            perforate_column(&mut sim, 0, INJECTOR_CEILING_BAR, true, "shut");
+            perforate_column(&mut sim, 2, 350.0, true, "fill");
+            let (target, surface) = if surface_target {
+                (f64::NAN, 0.0)
+            } else {
+                (0.0, f64::NAN)
+            };
+            schedule_rate(&mut sim, "shut", target, surface, INJECTOR_CEILING_BAR);
+            schedule_rate(&mut sim, "fill", 5.0, f64::NAN, 350.0);
+            sim.test_completion_rates = Some(Vec::new());
+            for _ in 0..3 {
+                step_report(&mut sim, 1.0, "zero target");
+            }
+            assert!(
+                sim.pressure[0] > INJECTOR_CEILING_BAR,
+                "{}",
+                sim.pressure[0]
+            );
+            let points = sim.test_completion_rates.as_ref().unwrap();
+            for k in 0..perms.len() {
+                assert!(points.iter().all(|point| point.rates[k] == [0.0; 4]));
+            }
+            assert!(points.iter().any(|point| point.rates[perms.len()][3] < 0.0));
+        }
+    }
+}
+
+/// An "unlimited" ceiling is a huge number. The shared BHP must not lose its digits to it.
+#[test]
+fn physics_wells_sources_impes_multi_completion_injector_meets_target_under_a_huge_ceiling() {
+    const TARGET: f64 = 0.1;
+    let mut sim = column_rate_injector(&[200.0, 20.0], true, TARGET, 1e9);
+    for _ in 0..5 {
+        step_report(&mut sim, 0.01, "huge ceiling");
+    }
+    for point in sim.rate_history() {
+        assert_eq!(point.injector_bhp_limited_fraction, 0.0);
+        assert!(
+            (point.total_injection_reservoir - TARGET).abs() < 1e-12,
+            "{}",
+            point.total_injection_reservoir - TARGET
+        );
+    }
+}
+
+/// A gas injector on a surface target that passes tens of pore volumes per report. Its reservoir
+/// rate falls as the pressure rises. Without that slope the volume solve failed on most long
+/// trials, and the timestep cut from an unconverged state was far too deep: one and two layers
+/// took 218 and 282 substeps here instead of 61 and 86.
+#[test]
+fn physics_wells_sources_impes_surface_gas_target_keeps_its_timestep_at_high_throughput() {
+    for perms in [&[200.0][..], &[500.0, 50.0][..]] {
+        let mut sim = producer_switch_layers(6, perms, false);
+        sim.set_cell_dimensions(5.0, 10.0, 1.0).unwrap();
+        sim.set_three_phase_rel_perm_props(
+            0.10, 0.10, 0.05, 0.05, 0.10, 2.0, 2.0, 1.5, 0.8, 0.9, 0.7,
+        )
+        .unwrap();
+        sim.set_three_phase_mode_enabled(true);
+        sim.set_injected_fluid("gas").unwrap();
+        sim.set_gas_fluid_properties(0.02, 3e-3, 10.0).unwrap();
+        perforate_column(&mut sim, 0, 400.0, true, "injector");
+        perforate_column(&mut sim, 5, 200.0, false, "producer");
+        sim.set_well_schedule(
+            "producer".to_string(),
+            "pressure".to_string(),
+            f64::NAN,
+            f64::NAN,
+            200.0,
+            true,
+        )
+        .unwrap();
+        let target = 1000.0 * perms.len() as f64;
+        schedule_rate(&mut sim, "injector", f64::NAN, target, 400.0);
+        for _ in 0..8 {
+            step_report(&mut sim, 10.0, "surface gas target");
+        }
+        let history = sim.rate_history();
+        let last = history.last().unwrap();
+        assert!((last.total_injection / target - 1.0).abs() < 1e-9);
+        assert!(
+            history.len() <= 120,
+            "{perms:?}: {} substeps",
+            history.len()
+        );
+    }
+}
