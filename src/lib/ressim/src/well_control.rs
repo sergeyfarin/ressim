@@ -23,7 +23,6 @@ pub(crate) struct ResolvedWellControl {
     ///
     /// For BHP control this is the target. For rate control it is the pressure
     /// `solve_well_bhp_for_pressures` resolved from the supplied cell pressures.
-    /// IMPES uses it to seed the BHP unknown for a multi-completion rate injector.
     /// Reporting resolves it again at the accepted pressure. The `Well::bhp`
     /// field holds the configured BHP. A disabled well has no flowing pressure.
     pub(crate) flowing_bhp: Option<f64>,
@@ -457,6 +456,27 @@ impl ReservoirSimulator {
         }
     }
 
+    /// Surface volume [Sm³] of one reservoir m³ of the injected fluid at `pressure_bar`.
+    ///
+    /// A two-phase model injects water whatever `injected_fluid` says, and that field defaults
+    /// to gas.
+    pub(crate) fn injected_surface_per_reservoir_volume(&self, pressure_bar: f64) -> f64 {
+        match self.injected_fluid {
+            InjectedFluid::Gas if self.three_phase_mode => {
+                1.0 / self.get_b_g(pressure_bar).max(1e-9)
+            }
+            _ => self.water_inverse_fvf(pressure_bar),
+        }
+    }
+
+    /// Relative growth of [`Self::injected_surface_per_reservoir_volume`] with pressure [1/bar].
+    pub(crate) fn injected_fluid_compressibility(&self, pressure_bar: f64) -> f64 {
+        match self.injected_fluid {
+            InjectedFluid::Gas if self.three_phase_mode => self.get_c_g(pressure_bar),
+            _ => self.pvt.c_w,
+        }
+    }
+
     fn completion_surface_rate_sc_day(
         &self,
         well: &Well,
@@ -466,11 +486,8 @@ impl ReservoirSimulator {
     ) -> Option<f64> {
         let q_m3_day = self.completion_rate_for_bhp(well, pressure_bar, bhp_bar)?;
         if well.injector {
-            let injected_sc_rate = match self.injected_fluid {
-                InjectedFluid::Water => (-q_m3_day) * self.water_inverse_fvf(pressure_bar),
-                InjectedFluid::Gas => (-q_m3_day) / self.get_b_g(pressure_bar).max(1e-9),
-            };
-            Some(injected_sc_rate.max(0.0))
+            let surface_volume = self.injected_surface_per_reservoir_volume(pressure_bar);
+            Some((-q_m3_day * surface_volume).max(0.0))
         } else {
             let producer_state = self.producer_control_state_for_pressures(well, pressures);
             let oil_rate_sc = q_m3_day * producer_state.oil_fraction / producer_state.oil_fvf;
@@ -574,13 +591,12 @@ impl ReservoirSimulator {
             return None;
         }
 
+        // Either well switches where its BHP limit delivers exactly the target. Switching ahead
+        // of that would overdeliver.
         if well.injector {
-            // Injectors switch 5% ahead of the limit. Producers switch where the BHP floor
-            // delivers exactly the target, because switching ahead of that overdelivers.
-            let bhp_margin = target_rate * 0.05;
             let bhp_limit = config.bhp_limit;
             let max_achievable_rate = self.total_rate_for_well_bhp(well, pressures, bhp_limit);
-            if target_rate >= max_achievable_rate - bhp_margin {
+            if target_rate >= max_achievable_rate {
                 return Some((bhp_limit, true));
             }
 

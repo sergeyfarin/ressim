@@ -1397,8 +1397,7 @@ pressure and a changed mode rejected the substep at any timestep.
 The completions share one BHP. For given cell pressures that BHP is exact: the one that meets the
 target, or the floor when that is higher. IMPES now evaluates it at every iterate of the
 volume-balance correction, so the switch happens inside the solve in both directions. The 5% margin
-is gone for producers. Injectors keep it, and still stall at their maximum BHP.
-[#311](https://github.com/sergeyfarin/ressim/issues/311)
+is gone for producers. Injectors kept it, and kept the stall, until #311 below.
 
 A surface-oil target now counts each completion's own oil fraction and FVF at the start of the
 substep. It used to be converted to one reservoir rate before the solve, so oil production missed
@@ -1437,6 +1436,97 @@ carry IMPES's explicit-transport error. Crossflow between completions stays shut
 
 This work also showed IMPES creating oil when a face flow reverses within a substep. That was a
 transport defect, fixed in #321 below.
+
+### #311 — IMPES injector rate-to-BHP transition
+
+A rate-controlled injector stalled at its maximum BHP for the same reason as the producers in #209
+and #318, whether it had one completion or several. In the replay below, a trace of every trial
+shows each timestep limit at 1 except the fixed halving for a control-mode switch, which stayed at
+0.5 from dt = 0.095 d down to 4e-12 d.
+
+Injectors now use the producers' switch, mirrored by the sign of the flow: a single completion in
+its cell's pressure row, several completions on one shared BHP. An injector with several completions
+used to carry its BHP as a separate unknown that could reach the ceiling within a substep but not
+leave it again. That code is gone, and so is the 5% margin.
+
+Two errors in surface injection targets went with it:
+
+- The target became a reservoir rate at the substep-start pressure, but transport converts injection
+  at the solved pressure. Gas injection missed its target whenever the cell pressure moved. The
+  target now uses the pressure transport uses.
+- In a two-phase model the target was converted as gas unless the injected fluid had been set to
+  water, although such a model always injects water.
+
+The replay is one 10 × 10 × 1 m cell at 300 bar, 1 m³/day of water, 310 bar ceiling, one-day
+reports. The second row adds a layer.
+
+| Case | Stopped at on `42245780` (d) | On this fix |
+|---|---:|---|
+| One cell, 100 mD | 0.013351 | reaches day 2 |
+| Two layers, 200 and 20 mD | 0.027977 | reaches day 2 |
+
+The gated regressions are `injector_bhp_switch_does_not_cut_the_timestep`, which isolates the
+limiting decision, and the `physics_wells_sources_impes_*injector*` tests. They check:
+
+- every accepted substep of the replay against independent Peaceman deliverability and the target,
+  within 1e-8 m³/day, at 1, 0.25 and 0.0625-day reports; two-layer wells per completion, with
+  gravity off and on;
+- independent water and oil inventories, to 1e-6 of the initial inventory;
+- the return from the ceiling to rate control while a producer draws the cells down;
+- surface water and surface gas targets through the switch, to 1e-9 of the target;
+- a zero target while a neighbour raises the cell above the ceiling, and a 1e9 bar ceiling.
+
+`physics_wells_sources_impes_surface_gas_target_keeps_its_timestep_at_high_throughput` guards the
+pressure slope a surface gas target needs in the volume solve. Without it the same runs take 218 and
+282 substeps instead of 61 and 86.
+
+Gas injection rate on the SPE1 decks over the whole run, where the target is 2,831,680 Sm³/day:
+
+| Deck | `42245780`, lowest to highest | On this fix |
+|---|---:|---:|
+| `spe1-10x10x3` | 2,802,339 to 2,936,639 | 2,831,680 in every substep |
+| `spe1-case2-10x10x3` | 2,790,146 to 2,899,223 | 2,831,680 in every substep |
+| `spe1-10x10x3-dt10` | 2,821,702 to 2,990,578 | 2,831,680 in every substep |
+| `spe1-case2-10x10x3-dt10` | 2,816,415 to 2,918,099 | 2,831,680 in every substep |
+
+#### Scorecard changes
+
+Only the SPE1 decks and `gas-rate-10x10x3` move, all of them gas injectors on a surface target. The
+other IMPES decks change by roundoff and FIM does not change. The error in gas injected goes to
+zero, from 0.27 % and 0.30 % on the 30-day SPE1 decks and 0.10 % on both 10-day ones. Three metrics
+leave their band against the recorded run:
+
+| Metric | Deck | Before | After |
+|---|---|---:|---:|
+| `final.p` (bar) | `spe1-10x10x3-dt10` | 0.0780 | 0.1852 |
+| `final.p` (bar) | `spe1-case2-10x10x3-dt10` | 0.0969 | 0.2375 |
+| `cum.FOPT` | `spe1-10x10x3` (30-day reports) | 0.003 % | 0.191 % |
+
+The old end pressures were close to Flow because two errors cancelled. Long steps leave the
+pressure too high at the end of the run, in IMPES and in Flow. The old engine also injected
+0.10 % too little gas at 10-day reports, which lowered it. Against Flow at 2.5-day reports, with the
+final field's mean signed error and largest cell error, and the largest cell error averaged over
+the 360 common 10-day reports:
+
+| Case | Reports (days) | `42245780` mean / max / run average (bar) | This fix mean / max / run average (bar) |
+|---|---:|---:|---:|
+| 1 | 10 | +0.094 / 0.130 / 0.724 | +0.194 / 0.238 / 0.814 |
+| 1 | 5 | +0.022 / 0.042 / 0.430 | +0.071 / 0.095 / 0.456 |
+| 1 | 2.5 | −0.011 / 0.024 / 0.292 | +0.014 / 0.028 / 0.276 |
+| 2 | 10 | +0.213 / 0.277 / 0.845 | +0.343 / 0.416 / 0.788 |
+| 2 | 5 | +0.056 / 0.084 / 0.572 | +0.116 / 0.150 / 0.515 |
+| 2 | 2.5 | −0.019 / 0.032 / 0.443 | +0.009 / 0.023 / 0.397 |
+
+With the target met, the mean error shrinks steadily towards zero. The old error passes through zero
+and changes sign. At 10-day reports the end pressure really is further from refined Flow, by about
+0.11 and 0.14 bar. Flow's own 10-day run is 0.063 and 0.186 bar from its 2.5-day run there.
+Cumulative oil and gas at 10-day reports improve on both cases. The 30-day decks are in the
+oscillating range described under #321, so their single values move either way. No band changed.
+
+**What this does not establish.** There is no Flow comparison of an injector crossing to its ceiling
+during a run; no scorecard deck does so. The regression cases are one to six cells long. Coarse
+report steps still carry IMPES's explicit-transport error, and crossflow between completions stays
+shut.
 
 ### #321 — IMPES face flows that reverse within a substep
 

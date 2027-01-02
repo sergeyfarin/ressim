@@ -1,9 +1,9 @@
 {
   "$comment": "Written by compare_small_direct.py --write-scorecard; do not edit by hand. Bands are BANDS in that script. A write merges the cases it measured and keeps the rest, because the black-oil and compositional gates update different families. See opm/reference-decks/small-direct/README.md.",
   "provenance": {
-    "commit": "53021739",
+    "commit": "63c127f4",
     "dirty": false,
-    "date": "2027-01-01",
+    "date": "2027-01-02",
     "flow": "flow 2026.10",
     "command": "bash scripts/validate-cross-solver.sh --update",
     "cases": [
@@ -60,7 +60,7 @@
             "newton_ratio": 1.0588235294117647
           },
           "warnings": 0,
-          "wall_ms": 5.6
+          "wall_ms": 5.7
         },
         "dense": {
           "metrics": {
@@ -77,7 +77,7 @@
             "newton_ratio": 1.0588235294117647
           },
           "warnings": 0,
-          "wall_ms": 4.4
+          "wall_ms": 4.3
         },
         "impes": {
           "metrics": {
@@ -110,9 +110,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -155,7 +155,7 @@
             "newton_ratio": 1.0555555555555556
           },
           "warnings": 0,
-          "wall_ms": 27.6
+          "wall_ms": 27.9
         },
         "impes": {
           "metrics": {
@@ -170,7 +170,7 @@
             "substeps": 27
           },
           "warnings": 0,
-          "wall_ms": 15.8
+          "wall_ms": 15.6
         }
       },
       "pairs": {
@@ -188,9 +188,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -216,7 +216,7 @@
             "newton_ratio": 1.0020639834881322
           },
           "warnings": 0,
-          "wall_ms": 563.3
+          "wall_ms": 537.1
         },
         "dense": {
           "metrics": {
@@ -233,7 +233,7 @@
             "newton_ratio": 1.0020639834881322
           },
           "warnings": 0,
-          "wall_ms": 837.8
+          "wall_ms": 850.6
         },
         "impes": {
           "metrics": {
@@ -248,7 +248,7 @@
             "substeps": 536
           },
           "warnings": 0,
-          "wall_ms": 388.2
+          "wall_ms": 381.7
         }
       },
       "pairs": {
@@ -266,9 +266,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -294,7 +294,7 @@
             "newton_ratio": 1.0010330578512396
           },
           "warnings": 0,
-          "wall_ms": 549.2
+          "wall_ms": 541.5
         },
         "dense": {
           "metrics": {
@@ -311,7 +311,7 @@
             "newton_ratio": 1.0010330578512396
           },
           "warnings": 0,
-          "wall_ms": 832.2
+          "wall_ms": 840.9
         },
         "impes": {
           "metrics": {
@@ -326,7 +326,7 @@
             "substeps": 540
           },
           "warnings": 0,
-          "wall_ms": 387.3
+          "wall_ms": 379.4
         }
       },
       "pairs": {
@@ -344,9 +344,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -372,7 +372,7 @@
             "newton_ratio": 1.002061855670103
           },
           "warnings": 0,
-          "wall_ms": 564.0
+          "wall_ms": 530.3
         },
         "dense": {
           "metrics": {
@@ -389,7 +389,7 @@
             "newton_ratio": 1.002061855670103
           },
           "warnings": 0,
-          "wall_ms": 832.1
+          "wall_ms": 837.4
         },
         "impes": {
           "metrics": {
@@ -404,7 +404,7 @@
             "substeps": 495
           },
           "warnings": 0,
-          "wall_ms": 338.2
+          "wall_ms": 337.7
         }
       },
       "pairs": {
@@ -422,9 +422,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -450,7 +450,7 @@
             "newton_ratio": 1.0020682523267839
           },
           "warnings": 0,
-          "wall_ms": 565.3
+          "wall_ms": 535.5
         },
         "dense": {
           "metrics": {
@@ -467,7 +467,7 @@
             "newton_ratio": 1.0020682523267839
           },
           "warnings": 0,
-          "wall_ms": 833.0
+          "wall_ms": 838.9
         },
         "impes": {
           "metrics": {
@@ -482,7 +482,7 @@
             "substeps": 539
           },
           "warnings": 0,
-          "wall_ms": 393.6
+          "wall_ms": 397.4
         }
       },
       "pairs": {
@@ -500,9 +500,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -528,7 +528,7 @@
             "newton_ratio": 1.0
           },
           "warnings": 0,
-          "wall_ms": 29.6
+          "wall_ms": 27.8
         },
         "dense": {
           "metrics": {
@@ -545,7 +545,7 @@
             "newton_ratio": 1.0
           },
           "warnings": 0,
-          "wall_ms": 26.1
+          "wall_ms": 26.9
         },
         "impes": {
           "metrics": {
@@ -560,7 +560,7 @@
             "substeps": 111
           },
           "warnings": 0,
-          "wall_ms": 97.9
+          "wall_ms": 96.4
         }
       },
       "pairs": {
@@ -578,9 +578,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -607,7 +607,7 @@
             "newton_ratio": 1.0356083086053411
           },
           "warnings": 0,
-          "wall_ms": 107.1
+          "wall_ms": 104.4
         },
         "dense": {
           "metrics": {
@@ -625,7 +625,7 @@
             "newton_ratio": 1.0356083086053411
           },
           "warnings": 0,
-          "wall_ms": 231.7
+          "wall_ms": 230.8
         },
         "impes": {
           "metrics": {
@@ -641,7 +641,7 @@
             "substeps": 213
           },
           "warnings": 0,
-          "wall_ms": 80.6
+          "wall_ms": 81.1
         }
       },
       "pairs": {
@@ -659,9 +659,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -687,7 +687,7 @@
             "newton_ratio": 1.606060606060606
           },
           "warnings": 0,
-          "wall_ms": 16.5
+          "wall_ms": 16.2
         },
         "dense": {
           "metrics": {
@@ -704,7 +704,7 @@
             "newton_ratio": 1.606060606060606
           },
           "warnings": 0,
-          "wall_ms": 44.2
+          "wall_ms": 44.1
         },
         "impes": {
           "metrics": {
@@ -719,7 +719,7 @@
             "substeps": 28
           },
           "warnings": 0,
-          "wall_ms": 7.7
+          "wall_ms": 7.9
         }
       },
       "pairs": {
@@ -737,9 +737,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -766,7 +766,7 @@
             "newton_ratio": 3.138996138996139
           },
           "warnings": 0,
-          "wall_ms": 514.8
+          "wall_ms": 523.5
         },
         "dense": {
           "metrics": {
@@ -784,7 +784,7 @@
             "newton_ratio": 3.138996138996139
           },
           "warnings": 0,
-          "wall_ms": 3979.7
+          "wall_ms": 3897.6
         },
         "impes": {
           "metrics": {
@@ -800,7 +800,7 @@
             "substeps": 632
           },
           "warnings": 0,
-          "wall_ms": 325.4
+          "wall_ms": 322.8
         }
       },
       "pairs": {
@@ -818,9 +818,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -847,7 +847,7 @@
             "newton_ratio": 2.2719298245614037
           },
           "warnings": 0,
-          "wall_ms": 492.3
+          "wall_ms": 480.7
         },
         "dense": {
           "metrics": {
@@ -865,7 +865,7 @@
             "newton_ratio": 2.2719298245614037
           },
           "warnings": 0,
-          "wall_ms": 3907.2
+          "wall_ms": 3830.9
         },
         "impes": {
           "metrics": {
@@ -881,7 +881,7 @@
             "substeps": 227
           },
           "warnings": 0,
-          "wall_ms": 412.4
+          "wall_ms": 407.1
         }
       },
       "pairs": {
@@ -899,9 +899,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -928,7 +928,7 @@
             "newton_ratio": 1.1274509803921569
           },
           "warnings": 0,
-          "wall_ms": 2188.2
+          "wall_ms": 2020.6
         },
         "dense": {
           "metrics": {
@@ -946,23 +946,23 @@
             "newton_ratio": 1.1274509803921569
           },
           "warnings": 0,
-          "wall_ms": 1997.1
+          "wall_ms": 2035.2
         },
         "impes": {
           "metrics": {
-            "p": 24.06835601893124,
-            "sw": 0.0002595255615100017,
-            "sg": 0.10908922892705611,
-            "final.p": 3.386097115946882,
-            "final.sw": 3.711441225956458e-05,
-            "final.sg": 0.012683219429345888,
-            "cum.FOPT": 3.209233753600816e-05,
-            "cum.FGPT": 0.0013206030130913456,
-            "cum.FGIT": 0.002728896538329728,
-            "substeps": 202
+            "p": 23.448276116931254,
+            "sw": 0.00025284687391000094,
+            "sg": 0.1101309712541361,
+            "final.p": 1.7762634254531235,
+            "final.sw": 1.9332223204771015e-05,
+            "final.sg": 0.010319433713654125,
+            "cum.FOPT": 0.0019127260848470782,
+            "cum.FGPT": 0.0010254894025468083,
+            "cum.FGIT": 0.0,
+            "substeps": 201
           },
           "warnings": 0,
-          "wall_ms": 4700.2
+          "wall_ms": 4601.1
         }
       },
       "pairs": {
@@ -974,15 +974,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 23.587647993899964,
-          "sw": 0.00025431820950000406,
-          "sg": 0.10345787208025001
+          "p": 22.967568091899977,
+          "sw": 0.00024763952190000327,
+          "sg": 0.10449961440733
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -1009,7 +1009,7 @@
             "newton_ratio": 1.4362017804154303
           },
           "warnings": 0,
-          "wall_ms": 3592.7
+          "wall_ms": 3306.6
         },
         "dense": {
           "metrics": {
@@ -1027,23 +1027,23 @@
             "newton_ratio": 1.4362017804154303
           },
           "warnings": 0,
-          "wall_ms": 3287.1
+          "wall_ms": 3371.2
         },
         "impes": {
           "metrics": {
-            "p": 21.597773439353148,
-            "sw": 0.00023253033468260964,
-            "sg": 0.06485928782745964,
-            "final.p": 0.3982721251968542,
-            "final.sw": 4.297608242415096e-06,
-            "final.sg": 0.00956693965391281,
-            "cum.FOPT": 0.00041537110426799516,
-            "cum.FGPT": 0.004110251498534565,
-            "cum.FGIT": 0.0029549094783513025,
-            "substeps": 374
+            "p": 21.570765413209358,
+            "sw": 0.00023198373912536319,
+            "sg": 0.06469583928615963,
+            "final.p": 0.9069445431968575,
+            "final.sw": 9.834339542422188e-06,
+            "final.sg": 0.009324464531312804,
+            "cum.FOPT": 0.000626169124955351,
+            "cum.FGPT": 0.0022360631018964855,
+            "cum.FGIT": 0.0,
+            "substeps": 368
           },
           "warnings": 0,
-          "wall_ms": 10722.5
+          "wall_ms": 10307.7
         }
       },
       "pairs": {
@@ -1055,15 +1055,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 23.787998930000015,
-          "sw": 0.0002561063496999971,
-          "sg": 0.045561594169803
+          "p": 23.23946695029997,
+          "sw": 0.00025020692199999306,
+          "sg": 0.0462603955930234
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -1090,7 +1090,7 @@
             "newton_ratio": 9.385365853658536
           },
           "warnings": 0,
-          "wall_ms": 8696.2
+          "wall_ms": 8454.7
         },
         "dense": {
           "metrics": {
@@ -1108,7 +1108,7 @@
             "newton_ratio": 9.385365853658536
           },
           "warnings": 0,
-          "wall_ms": 8476.5
+          "wall_ms": 8561.2
         },
         "impes": {
           "metrics": {
@@ -1124,7 +1124,7 @@
             "substeps": 1797
           },
           "warnings": 0,
-          "wall_ms": 15547.3
+          "wall_ms": 15668.7
         }
       },
       "pairs": {
@@ -1142,9 +1142,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -1171,7 +1171,7 @@
             "newton_ratio": 3.7963636363636364
           },
           "warnings": 0,
-          "wall_ms": 50830.6
+          "wall_ms": 50102.4
         },
         "dense": {
           "metrics": {
@@ -1189,7 +1189,7 @@
             "newton_ratio": 3.7963636363636364
           },
           "warnings": 0,
-          "wall_ms": 50304.8
+          "wall_ms": 50240.4
         },
         "impes": {
           "metrics": {
@@ -1205,7 +1205,7 @@
             "substeps": 2134
           },
           "warnings": 0,
-          "wall_ms": 167214.0
+          "wall_ms": 167297.1
         }
       },
       "pairs": {
@@ -1223,9 +1223,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -1252,7 +1252,7 @@
             "newton_ratio": 1.8012048192771084
           },
           "warnings": 0,
-          "wall_ms": 3744.1
+          "wall_ms": 3728.1
         },
         "dense": {
           "metrics": {
@@ -1270,7 +1270,7 @@
             "newton_ratio": 1.8012048192771084
           },
           "warnings": 0,
-          "wall_ms": 3743.3
+          "wall_ms": 3901.4
         },
         "impes": {
           "metrics": {
@@ -1286,7 +1286,7 @@
             "substeps": 707
           },
           "warnings": 0,
-          "wall_ms": 1325.7
+          "wall_ms": 1315.8
         }
       },
       "pairs": {
@@ -1304,9 +1304,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -1333,7 +1333,7 @@
             "newton_ratio": 1.3626016260162601
           },
           "warnings": 0,
-          "wall_ms": 2492.3
+          "wall_ms": 2514.0
         },
         "dense": {
           "metrics": {
@@ -1351,7 +1351,7 @@
             "newton_ratio": 1.3626016260162601
           },
           "warnings": 0,
-          "wall_ms": 2499.1
+          "wall_ms": 2523.7
         },
         "impes": {
           "metrics": {
@@ -1367,7 +1367,7 @@
             "substeps": 541
           },
           "warnings": 0,
-          "wall_ms": 992.9
+          "wall_ms": 981.0
         }
       },
       "pairs": {
@@ -1385,9 +1385,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -1414,7 +1414,7 @@
             "newton_ratio": 1.1491841491841492
           },
           "warnings": 0,
-          "wall_ms": 265.4
+          "wall_ms": 264.1
         },
         "dense": {
           "metrics": {
@@ -1432,7 +1432,7 @@
             "newton_ratio": 1.1491841491841492
           },
           "warnings": 0,
-          "wall_ms": 2103.1
+          "wall_ms": 1833.1
         },
         "impes": {
           "metrics": {
@@ -1448,7 +1448,7 @@
             "substeps": 764
           },
           "warnings": 0,
-          "wall_ms": 363.1
+          "wall_ms": 366.7
         }
       },
       "pairs": {
@@ -1466,9 +1466,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -1495,7 +1495,7 @@
             "newton_ratio": 2.566757493188011
           },
           "warnings": 0,
-          "wall_ms": 420.6
+          "wall_ms": 421.6
         },
         "dense": {
           "metrics": {
@@ -1513,7 +1513,7 @@
             "newton_ratio": 2.566757493188011
           },
           "warnings": 0,
-          "wall_ms": 1363.5
+          "wall_ms": 1322.5
         },
         "impes": {
           "metrics": {
@@ -1521,15 +1521,15 @@
             "sw": 0.3003409276186607,
             "sg": 0.0,
             "final.p": 0.03849212600781016,
-            "final.sw": 0.005834735131341251,
+            "final.sw": 0.005834735131541202,
             "final.sg": 0.0,
-            "cum.FOPT": 0.003333947642806492,
-            "cum.FWPT": 0.004277446331412725,
+            "cum.FOPT": 0.0033339476426648335,
+            "cum.FWPT": 0.004277446332042341,
             "cum.FWIT": 0.0002715676782204287,
             "substeps": 532
           },
           "warnings": 0,
-          "wall_ms": 222.7
+          "wall_ms": 213.6
         }
       },
       "pairs": {
@@ -1547,9 +1547,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -1768,7 +1768,7 @@
             "newton_ratio": 1.0576923076923077
           },
           "warnings": 0,
-          "wall_ms": 8.8
+          "wall_ms": 8.9
         },
         "impes": {
           "metrics": {
@@ -1783,7 +1783,7 @@
             "substeps": 26
           },
           "warnings": 0,
-          "wall_ms": 7.5
+          "wall_ms": 7.3
         }
       },
       "pairs": {
@@ -1801,9 +1801,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -1830,7 +1830,7 @@
             "newton_ratio": 2.08
           },
           "warnings": 0,
-          "wall_ms": 337.9
+          "wall_ms": 341.5
         },
         "dense": {
           "metrics": {
@@ -1848,23 +1848,23 @@
             "newton_ratio": 2.08
           },
           "warnings": 0,
-          "wall_ms": 340.2
+          "wall_ms": 348.5
         },
         "impes": {
           "metrics": {
-            "p": 8.440663873949973,
-            "sw": 0.00011300053179399971,
-            "sg": 0.10073760538557502,
-            "final.p": 8.440663873949973,
-            "final.sw": 0.00011300053179399971,
-            "final.sg": 0.03611396049591531,
-            "cum.FOPT": 0.00024736874348660906,
-            "cum.FGPT": 0.0002473687387905249,
-            "cum.FGIT": 0.07030940743625565,
-            "substeps": 27
+            "p": 8.450838900349993,
+            "sw": 0.00011313669729398623,
+            "sg": 0.10137116156937503,
+            "final.p": 8.450838900349993,
+            "final.sw": 0.00011313669729398623,
+            "final.sg": 0.03619703650061534,
+            "cum.FOPT": 0.00024786073392541293,
+            "cum.FGPT": 0.00024786073824770274,
+            "cum.FGIT": 0.07039631655071443,
+            "substeps": 24
           },
           "warnings": 0,
-          "wall_ms": 664.1
+          "wall_ms": 591.0
         }
       },
       "pairs": {
@@ -1876,15 +1876,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 0.8829434781000032,
-          "sw": 1.1812783900000401e-05,
-          "sg": 0.037317073836910006
+          "p": 0.8735148223000238,
+          "sw": 1.1686635099983356e-05,
+          "sg": 0.037310123400940004
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -1911,7 +1911,7 @@
             "newton_ratio": 10.5
           },
           "warnings": 0,
-          "wall_ms": 1186.5
+          "wall_ms": 1194.6
         },
         "dense": {
           "metrics": {
@@ -1929,7 +1929,7 @@
             "newton_ratio": 10.5
           },
           "warnings": 0,
-          "wall_ms": 1189.7
+          "wall_ms": 1188.2
         },
         "impes": {
           "metrics": {
@@ -1945,7 +1945,7 @@
             "substeps": 132
           },
           "warnings": 0,
-          "wall_ms": 7104.2
+          "wall_ms": 7016.8
         }
       },
       "pairs": {
@@ -1963,9 +1963,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -2008,7 +2008,7 @@
             "newton_ratio": 9.0
           },
           "warnings": 0,
-          "wall_ms": 2167.9
+          "wall_ms": 2247.0
         },
         "impes": {
           "metrics": {
@@ -2023,7 +2023,7 @@
             "substeps": 61
           },
           "warnings": 0,
-          "wall_ms": 5753.5
+          "wall_ms": 5686.3
         }
       },
       "pairs": {
@@ -2041,9 +2041,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -2069,7 +2069,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 600.9
+          "wall_ms": 597.7
         },
         "dense": {
           "metrics": {
@@ -2086,7 +2086,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 593.7
+          "wall_ms": 624.5
         },
         "impes": {
           "metrics": {
@@ -2101,7 +2101,7 @@
             "substeps": 71
           },
           "warnings": 0,
-          "wall_ms": 1848.1
+          "wall_ms": 1855.6
         }
       },
       "pairs": {
@@ -2119,9 +2119,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -2147,7 +2147,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 646.7
+          "wall_ms": 651.1
         },
         "dense": {
           "metrics": {
@@ -2164,7 +2164,7 @@
             "newton_ratio": 6.117647058823529
           },
           "warnings": 0,
-          "wall_ms": 647.0
+          "wall_ms": 654.9
         },
         "impes": {
           "metrics": {
@@ -2179,7 +2179,7 @@
             "substeps": 69
           },
           "warnings": 0,
-          "wall_ms": 1532.5
+          "wall_ms": 1577.4
         }
       },
       "pairs": {
@@ -2197,9 +2197,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -2262,7 +2262,7 @@
             "newton_ratio": 1.3013245033112584
           },
           "warnings": 0,
-          "wall_ms": 2476.9
+          "wall_ms": 2451.4
         },
         "dense": {
           "metrics": {
@@ -2280,7 +2280,7 @@
             "newton_ratio": 1.3013245033112584
           },
           "warnings": 0,
-          "wall_ms": 2446.2
+          "wall_ms": 2427.4
         },
         "impes": {
           "metrics": {
@@ -2290,13 +2290,13 @@
             "final.p": 0.8217843166374905,
             "final.sw": 0.013854106861322046,
             "final.sg": 0.0,
-            "cum.FOPT": 0.00041081469122327617,
+            "cum.FOPT": 0.0004108146912227274,
             "cum.FWPT": 0.0004821100686857387,
             "cum.FWIT": 0.00010514710911108577,
             "substeps": 516
           },
           "warnings": 0,
-          "wall_ms": 1317.6
+          "wall_ms": 1417.4
         }
       },
       "pairs": {
@@ -2314,9 +2314,9 @@
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -2343,7 +2343,7 @@
             "newton_ratio": 1.1754966887417218
           },
           "warnings": 0,
-          "wall_ms": 2048.5
+          "wall_ms": 2062.2
         },
         "dense": {
           "metrics": {
@@ -2361,7 +2361,7 @@
             "newton_ratio": 1.1754966887417218
           },
           "warnings": 0,
-          "wall_ms": 2052.7
+          "wall_ms": 2070.3
         },
         "impes": {
           "metrics": {
@@ -2371,13 +2371,13 @@
             "final.p": 0.4070162582031003,
             "final.sw": 0.008203524166194798,
             "final.sg": 0.0,
-            "cum.FOPT": 0.0003877216455293765,
+            "cum.FOPT": 0.00038772164553945755,
             "cum.FWPT": 0.00040315728358196636,
             "cum.FWIT": 0.00014614516796347413,
             "substeps": 520
           },
           "warnings": 0,
-          "wall_ms": 1339.9
+          "wall_ms": 1323.9
         }
       },
       "pairs": {
@@ -2389,15 +2389,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 2.9992002421000166,
+          "p": 2.999200242200004,
           "sw": 0.08355476550150001,
           "sg": 0.0
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -2424,7 +2424,7 @@
             "newton_ratio": 1.0252659574468086
           },
           "warnings": 0,
-          "wall_ms": 4343.0
+          "wall_ms": 4244.9
         },
         "dense": {
           "metrics": {
@@ -2442,23 +2442,23 @@
             "newton_ratio": 1.0252659574468086
           },
           "warnings": 0,
-          "wall_ms": 4233.0
+          "wall_ms": 4268.9
         },
         "impes": {
           "metrics": {
-            "p": 14.008638640156278,
-            "sw": 0.00015104606541976873,
-            "sg": 0.05929411142758841,
-            "final.p": 0.07796063234064832,
-            "final.sw": 8.055075391838473e-07,
-            "final.sg": 0.004130687158849164,
-            "cum.FOPT": 0.0003793471606399223,
-            "cum.FGPT": 0.0010735219819226914,
-            "cum.FGIT": 0.000962164976484203,
+            "p": 13.698211581056228,
+            "sw": 0.00014770141341977072,
+            "sg": 0.060275827758158415,
+            "final.p": 0.18519025574062198,
+            "final.sw": 1.9729063391871193e-06,
+            "final.sg": 0.004242231503949173,
+            "cum.FOPT": 0.00019416584061246884,
+            "cum.FGPT": 0.00039544877125933815,
+            "cum.FGIT": 0.0,
             "substeps": 378
           },
           "warnings": 0,
-          "wall_ms": 5830.8
+          "wall_ms": 5824.9
         }
       },
       "pairs": {
@@ -2470,15 +2470,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 14.344203805300026,
-          "sw": 0.00015464679969999506,
-          "sg": 0.05924539668321
+          "p": 14.033776746199976,
+          "sw": 0.00015130214769999706,
+          "sg": 0.060227113013780004
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }
@@ -2505,7 +2505,7 @@
             "newton_ratio": 1.062583222370173
           },
           "warnings": 0,
-          "wall_ms": 4379.4
+          "wall_ms": 4514.7
         },
         "dense": {
           "metrics": {
@@ -2523,23 +2523,23 @@
             "newton_ratio": 1.062583222370173
           },
           "warnings": 0,
-          "wall_ms": 4503.8
+          "wall_ms": 4544.6
         },
         "impes": {
           "metrics": {
-            "p": 21.262585742671888,
-            "sw": 0.00022906545153976443,
-            "sg": 0.05800187554785552,
-            "final.p": 0.09688011520938744,
-            "final.sw": 1.0231273291499976e-06,
-            "final.sg": 0.00644998760701565,
-            "cum.FOPT": 0.0008140385517142611,
-            "cum.FGPT": 0.0011305702510905518,
-            "cum.FGIT": 0.0010243448923704316,
-            "substeps": 494
+            "p": 21.890363641671854,
+            "sw": 0.0002358363425397636,
+            "sg": 0.05609311784085552,
+            "final.p": 0.2375449648093877,
+            "final.sw": 2.5540956291453254e-06,
+            "final.sg": 0.006230120956715657,
+            "cum.FOPT": 0.000710449146039797,
+            "cum.FGPT": 0.0004460078095699172,
+            "cum.FGIT": 0.0,
+            "substeps": 491
           },
           "warnings": 0,
-          "wall_ms": 8746.3
+          "wall_ms": 8680.6
         }
       },
       "pairs": {
@@ -2551,15 +2551,15 @@
         },
         "sparse_vs_impes": {
           "invariant": false,
-          "p": 19.254483238100022,
-          "sw": 0.00020748340140000487,
-          "sg": 0.029295765396047002
+          "p": 19.882261137099988,
+          "sw": 0.00021425429240000404,
+          "sg": 0.0300832783226491
         }
       },
       "measured": {
-        "commit": "53021739",
+        "commit": "63c127f4",
         "dirty": false,
-        "date": "2027-01-01",
+        "date": "2027-01-02",
         "flow": "flow 2026.10",
         "command": "bash scripts/validate-cross-solver.sh --update"
       }

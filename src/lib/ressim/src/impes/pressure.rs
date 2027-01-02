@@ -21,8 +21,6 @@ const VOLUME_BALANCE_PRESSURE_TOLERANCE_BAR: f64 = 1e-4;
 /// Floor on `c_t` [1/bar] when converting a volume residual to pressure, so a cell with almost
 /// no storage is not held to roundoff.
 const VOLUME_BALANCE_MIN_COMPRESSIBILITY: f64 = 1e-7;
-/// Converged when every implicit rate well meets its target to this rate [m³/day].
-const VOLUME_BALANCE_RATE_TOLERANCE_M3_DAY: f64 = 1e-6;
 /// Largest change in a cell's dissolved-gas ratio one substep may make, as a fraction of the
 /// oil's saturated Rs at the cell's pressure (#44).
 ///
@@ -299,8 +297,8 @@ impl ReservoirSimulator {
                         b_rhs[id] += explicit_rhs;
                     }
 
-                    // Only single-completion rate wells enter as a fixed source here. BHP
-                    // completions and multi-completion rate wells are `WellSystem` terms.
+                    // Only a rate well without a usable productivity index enters as a fixed
+                    // source here. Every other completion is a `WellSystem` term.
                     for (w_idx, w) in self.wells.iter().enumerate() {
                         if w.i == i && w.j == j && w.k == k && well_system.has_fixed_rate(w_idx) {
                             if let Some(ResolvedWellControl {
@@ -322,7 +320,7 @@ impl ReservoirSimulator {
         }
 
         // Solve with the active well terms, then let the solution revise which completions
-        // flow and which implicit wells hit their BHP limit, until both settle
+        // flow and which rate wells are at their BHP limit, until both settle
         // (`impes/wells.rs`, #10).
         #[cfg(test)]
         drop(assembly_profile);
@@ -335,7 +333,15 @@ impl ReservoirSimulator {
         let mut operator;
         let mut active_set_passes = 0;
         loop {
-            operator = well_system.assemble(&rows, &cols, &vals, &b_rhs, &diag_positions);
+            operator = well_system.assemble(
+                self,
+                &x0.as_slice()[..n_cells],
+                &rows,
+                &cols,
+                &vals,
+                &b_rhs,
+                &diag_positions,
+            );
             let (ext_rows, ext_cols, ext_vals, ext_rhs, ext_diag_inv) = &operator;
             let n = well_system.unknowns();
             let mut tri = TriMatI::<f64, usize>::new((n, n));
@@ -356,16 +362,16 @@ impl ReservoirSimulator {
             solution = solver_result.solution;
             active_set_passes += 1;
             let last_pass = active_set_passes >= MAX_ACTIVE_SET_PASSES;
-            let bounded_changed = well_system.update_bounded_producers(&solution);
+            let bounded_changed = well_system.update_bounded_wells(self, &solution);
             // The volume solve replaces the shared-BHP slopes in this operator, so after the last
             // assembly the wells keep the state it was assembled with.
-            let shared_changed = !last_pass && well_system.update_shared_bhp_producers(&solution);
-            let other_changed = well_system.update(&solution) || shared_changed;
+            let shared_changed = !last_pass && well_system.update_shared_bhp_wells(self, &solution);
+            let other_changed = well_system.update_active_terms(&solution) || shared_changed;
             if !bounded_changed && !other_changed {
                 break;
             }
             if last_pass {
-                // Retry a bounded producer whose constraints did not settle. Its
+                // Retry a bounded well whose constraints did not settle. Its
                 // last active set is not the one used to assemble this operator.
                 linear_converged &= !bounded_changed;
                 break;
@@ -374,11 +380,10 @@ impl ReservoirSimulator {
         }
         #[cfg(test)]
         drop(initial_profile);
-        let well_controls = well_system.step_controls(&well_controls);
         let (ext_rows, ext_cols, ext_vals, _, _) = &operator;
         let (p_new, deltas, well_controls, volume_balance_converged) = self.iterate_volume_balance(
             solution,
-            &mut well_system,
+            &well_system,
             &well_controls,
             dt_days,
             PressureOperator {
@@ -533,7 +538,7 @@ impl ReservoirSimulator {
             }
             // The bounded connection law has already applied the switch to the
             // pressure and transport solve. The usual rate limit still applies.
-            if !well_system.solves_producer_constraint(entry)
+            if !well_system.solves_constraint(entry)
                 && !Self::well_control_mode_matches(old_control, new_control)
             {
                 crossed_control_mode = true;
@@ -835,7 +840,7 @@ impl ReservoirSimulator {
     fn iterate_volume_balance(
         &self,
         x_initial: DVector<f64>,
-        well_system: &mut WellSystem,
+        well_system: &WellSystem,
         resolved_controls: &[Option<ResolvedWellControl>],
         dt_days: f64,
         operator: PressureOperator<'_>,
@@ -864,17 +869,16 @@ impl ReservoirSimulator {
             }
         }
 
-        let finish = |x: &DVector<f64>, well_system: &WellSystem| {
+        let finish = |x: &DVector<f64>| {
             let p = DVector::from_iterator(n_cells, x.iter().take(n_cells).copied());
-            let mut controls = well_system.step_controls(resolved_controls);
-            well_system.bounded_producer_controls(p.as_slice(), &mut controls);
+            let mut controls = resolved_controls.to_vec();
+            well_system.constrained_controls(self, p.as_slice(), &mut controls);
             let transport = self.transport_deltas(&p, &controls, dt_days);
             (p, transport, controls)
         };
 
         for _ in 0..MAX_VOLUME_BALANCE_ITERATIONS {
-            well_system.set_bhps(&x);
-            let (p, transport, controls) = finish(&x, well_system);
+            let (p, transport, controls) = finish(&x);
             let Transport {
                 deltas,
                 face_transmissibility,
@@ -910,24 +914,19 @@ impl ReservoirSimulator {
                     1.0
                 };
             }
-            well_system.correct_bounded_producer_slopes(
+            well_system.correct_well_slopes(
+                self,
                 p.as_slice(),
                 &mut vals,
                 operator.diag_positions,
                 &mut diag_inv,
             );
-            // Implicit wells: `Σ q_k − Q`, the right-hand side of the well rows' Newton step.
             #[cfg(test)]
             drop(flash_profile);
-            let mut wells_converged = true;
-            for (g, r) in well_system.rate_residuals(self, &p).into_iter().enumerate() {
-                residual[n_cells + g] = r;
-                wells_converged &= r.abs() <= VOLUME_BALANCE_RATE_TOLERANCE_M3_DAY;
-            }
             if !worst.is_finite() {
                 return (p, deltas, controls, false);
             }
-            if worst <= VOLUME_BALANCE_PRESSURE_TOLERANCE_BAR && wells_converged {
+            if worst <= VOLUME_BALANCE_PRESSURE_TOLERANCE_BAR {
                 return (p, deltas, controls, true);
             }
 
@@ -958,7 +957,7 @@ impl ReservoirSimulator {
                         vals[position];
                 }
             }
-            well_system.correct_shared_bhp_rows(p.as_slice(), matrix, &mut diag_inv);
+            well_system.correct_shared_bhp_rows(self, p.as_slice(), matrix, &mut diag_inv);
             #[cfg(test)]
             drop(matrix_profile);
             #[cfg(test)]
@@ -981,8 +980,7 @@ impl ReservoirSimulator {
             x += correction.solution;
         }
 
-        well_system.set_bhps(&x);
-        let (p, transport, controls) = finish(&x, well_system);
+        let (p, transport, controls) = finish(&x);
         (p, transport.deltas, controls, false)
     }
 }
